@@ -8,8 +8,16 @@
 import SwiftUI
 
 struct BookView: View {
+
+    @State private var book: Book = .init(version: "", conents: [])
+
     var body: some View {
-        Text(/*@START_MENU_TOKEN@*/"Hello, World!"/*@END_MENU_TOKEN@*/)
+        ScrollView {
+            ContentsView(book.conents)
+        }
+        .onAppear {
+            book = try! "TestBook".readJSON()
+        }
     }
 }
 

@@ -10,6 +10,20 @@
 		20207C302B779B1200C43D28 /* TabBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20207C2F2B779B1200C43D28 /* TabBarView.swift */; };
 		20207C372B779BC100C43D28 /* BookView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20207C362B779BC100C43D28 /* BookView.swift */; };
 		20207C3B2B779C8200C43D28 /* DictionaryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20207C3A2B779C8200C43D28 /* DictionaryView.swift */; };
+		20207C3D2B77A05B00C43D28 /* TestBook.json in Resources */ = {isa = PBXBuildFile; fileRef = 20207C3C2B77A05B00C43D28 /* TestBook.json */; };
+		20207C3F2B77A11300C43D28 /* BookContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20207C3E2B77A11300C43D28 /* BookContent.swift */; };
+		20207C412B77A14A00C43D28 /* TableContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20207C402B77A14A00C43D28 /* TableContent.swift */; };
+		20207C432B77A18200C43D28 /* Book.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20207C422B77A18200C43D28 /* Book.swift */; };
+		20207C462B77A6C100C43D28 /* String+Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20207C452B77A6C100C43D28 /* String+Extension.swift */; };
+		20207C482B77BB1400C43D28 /* Font+Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20207C472B77BB1400C43D28 /* Font+Extension.swift */; };
+		20207C4A2B77BC4C00C43D28 /* Color+Extension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20207C492B77BC4C00C43D28 /* Color+Extension.swift */; };
+		20207C4E2B77BD9900C43D28 /* TextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20207C4D2B77BD9900C43D28 /* TextView.swift */; };
+		20207C502B77C01D00C43D28 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20207C4F2B77C01D00C43D28 /* ContentView.swift */; };
+		20207C522B77C0C300C43D28 /* ListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20207C512B77C0C300C43D28 /* ListView.swift */; };
+		20207C542B77C3D500C43D28 /* VTableView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20207C532B77C3D500C43D28 /* VTableView.swift */; };
+		20207C562B77C49E00C43D28 /* HTableView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20207C552B77C49E00C43D28 /* HTableView.swift */; };
+		20207C582B77C70300C43D28 /* ContentsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20207C572B77C70300C43D28 /* ContentsView.swift */; };
+		20207C5A2B77C7FF00C43D28 /* ImageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20207C592B77C7FF00C43D28 /* ImageView.swift */; };
 		5F91097C27EB766A00210E03 /* TatarBookApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F91097B27EB766A00210E03 /* TatarBookApp.swift */; };
 		5F91098027EB766B00210E03 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5F91097F27EB766B00210E03 /* Assets.xcassets */; };
 		5F91098327EB766B00210E03 /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5F91098227EB766B00210E03 /* Preview Assets.xcassets */; };
@@ -19,6 +33,20 @@
 		20207C2F2B779B1200C43D28 /* TabBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabBarView.swift; sourceTree = "<group>"; };
 		20207C362B779BC100C43D28 /* BookView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookView.swift; sourceTree = "<group>"; };
 		20207C3A2B779C8200C43D28 /* DictionaryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictionaryView.swift; sourceTree = "<group>"; };
+		20207C3C2B77A05B00C43D28 /* TestBook.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = TestBook.json; sourceTree = "<group>"; };
+		20207C3E2B77A11300C43D28 /* BookContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookContent.swift; sourceTree = "<group>"; };
+		20207C402B77A14A00C43D28 /* TableContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TableContent.swift; sourceTree = "<group>"; };
+		20207C422B77A18200C43D28 /* Book.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Book.swift; sourceTree = "<group>"; };
+		20207C452B77A6C100C43D28 /* String+Extension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "String+Extension.swift"; sourceTree = "<group>"; };
+		20207C472B77BB1400C43D28 /* Font+Extension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Font+Extension.swift"; sourceTree = "<group>"; };
+		20207C492B77BC4C00C43D28 /* Color+Extension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Color+Extension.swift"; sourceTree = "<group>"; };
+		20207C4D2B77BD9900C43D28 /* TextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextView.swift; sourceTree = "<group>"; };
+		20207C4F2B77C01D00C43D28 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		20207C512B77C0C300C43D28 /* ListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListView.swift; sourceTree = "<group>"; };
+		20207C532B77C3D500C43D28 /* VTableView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VTableView.swift; sourceTree = "<group>"; };
+		20207C552B77C49E00C43D28 /* HTableView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HTableView.swift; sourceTree = "<group>"; };
+		20207C572B77C70300C43D28 /* ContentsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentsView.swift; sourceTree = "<group>"; };
+		20207C592B77C7FF00C43D28 /* ImageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageView.swift; sourceTree = "<group>"; };
 		5F91097827EB766A00210E03 /* Иске имля.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Иске имля.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		5F91097B27EB766A00210E03 /* TatarBookApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TatarBookApp.swift; sourceTree = "<group>"; };
 		5F91097F27EB766B00210E03 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -68,6 +96,7 @@
 			isa = PBXGroup;
 			children = (
 				20207C362B779BC100C43D28 /* BookView.swift */,
+				20207C4B2B77BD8900C43D28 /* Contents */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -75,6 +104,9 @@
 		20207C352B779B7C00C43D28 /* Models */ = {
 			isa = PBXGroup;
 			children = (
+				20207C3E2B77A11300C43D28 /* BookContent.swift */,
+				20207C402B77A14A00C43D28 /* TableContent.swift */,
+				20207C422B77A18200C43D28 /* Book.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -92,6 +124,30 @@
 				20207C3A2B779C8200C43D28 /* DictionaryView.swift */,
 			);
 			path = Views;
+			sourceTree = "<group>";
+		};
+		20207C442B77A6AF00C43D28 /* Helpers */ = {
+			isa = PBXGroup;
+			children = (
+				20207C452B77A6C100C43D28 /* String+Extension.swift */,
+				20207C472B77BB1400C43D28 /* Font+Extension.swift */,
+				20207C492B77BC4C00C43D28 /* Color+Extension.swift */,
+			);
+			path = Helpers;
+			sourceTree = "<group>";
+		};
+		20207C4B2B77BD8900C43D28 /* Contents */ = {
+			isa = PBXGroup;
+			children = (
+				20207C4F2B77C01D00C43D28 /* ContentView.swift */,
+				20207C572B77C70300C43D28 /* ContentsView.swift */,
+				20207C4D2B77BD9900C43D28 /* TextView.swift */,
+				20207C512B77C0C300C43D28 /* ListView.swift */,
+				20207C532B77C3D500C43D28 /* VTableView.swift */,
+				20207C552B77C49E00C43D28 /* HTableView.swift */,
+				20207C592B77C7FF00C43D28 /* ImageView.swift */,
+			);
+			path = Contents;
 			sourceTree = "<group>";
 		};
 		5F91096F27EB766A00210E03 = {
@@ -116,6 +172,7 @@
 				5FF2736627EBB3430075A855 /* TatarBook.entitlements */,
 				5F91098927EB794D00210E03 /* Project */,
 				20207C2E2B779AF600C43D28 /* Modules */,
+				20207C442B77A6AF00C43D28 /* Helpers */,
 				5F91098D27EB7A8400210E03 /* Resources */,
 				5F91098127EB766B00210E03 /* Preview Content */,
 			);
@@ -143,6 +200,7 @@
 			isa = PBXGroup;
 			children = (
 				5F91097F27EB766B00210E03 /* Assets.xcassets */,
+				20207C3C2B77A05B00C43D28 /* TestBook.json */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -206,6 +264,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				5F91098327EB766B00210E03 /* Preview Assets.xcassets in Resources */,
+				20207C3D2B77A05B00C43D28 /* TestBook.json in Resources */,
 				5F91098027EB766B00210E03 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -217,7 +276,20 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				20207C462B77A6C100C43D28 /* String+Extension.swift in Sources */,
+				20207C522B77C0C300C43D28 /* ListView.swift in Sources */,
+				20207C542B77C3D500C43D28 /* VTableView.swift in Sources */,
+				20207C5A2B77C7FF00C43D28 /* ImageView.swift in Sources */,
+				20207C4E2B77BD9900C43D28 /* TextView.swift in Sources */,
+				20207C502B77C01D00C43D28 /* ContentView.swift in Sources */,
+				20207C4A2B77BC4C00C43D28 /* Color+Extension.swift in Sources */,
+				20207C582B77C70300C43D28 /* ContentsView.swift in Sources */,
+				20207C412B77A14A00C43D28 /* TableContent.swift in Sources */,
 				20207C3B2B779C8200C43D28 /* DictionaryView.swift in Sources */,
+				20207C562B77C49E00C43D28 /* HTableView.swift in Sources */,
+				20207C432B77A18200C43D28 /* Book.swift in Sources */,
+				20207C3F2B77A11300C43D28 /* BookContent.swift in Sources */,
+				20207C482B77BB1400C43D28 /* Font+Extension.swift in Sources */,
 				20207C372B779BC100C43D28 /* BookView.swift in Sources */,
 				20207C302B779B1200C43D28 /* TabBarView.swift in Sources */,
 				5F91097C27EB766A00210E03 /* TatarBookApp.swift in Sources */,
