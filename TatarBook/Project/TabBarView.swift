@@ -2,45 +2,22 @@
 //  TabBarView.swift
 //  TatarBook
 //
-//  Created by Ha Sab on 23.03.2022.
+//  Created by Khalil Sabirov on 10.02.2024.
 //
 
 import SwiftUI
 
 struct TabBarView: View {
-    
-    @EnvironmentObject var appManager: AppManager
-    @Environment(\.scenePhase) var scenePhase
-    
     var body: some View {
         TabView {
             BookView()
-                .tabItem {
-                    Label("Китап", systemImage: "books.vertical")
-                }
-            TestView()
-                .tabItem {
-                    Label("Тест", systemImage: "list.number")
-                }
+                .tabItem { Label("Book", systemImage: "books.vertical.fill") }
             DictionaryView()
-                .tabItem {
-                    Label("Сүзлек", systemImage: "textformat")
-                }
-            SettingsView()
-                .tabItem {
-                    Label("Көйләнеш", systemImage: "gear")
-                }
-        }
-        .onChange(of: scenePhase) { newPhase in
-            if newPhase == .active, appManager.isNeedUpdateConfig {
-                appManager.updateConfig()
-            }
+                .tabItem { Label("Dictionary", systemImage: "book.pages") }
         }
     }
 }
 
-struct TabBarView_Previews: PreviewProvider {
-    static var previews: some View {
-        TabBarView()
-    }
+#Preview {
+    TabBarView()
 }
