@@ -2,36 +2,41 @@
   "version": "0.0.1",
   "conents": [
     {
-      "title": {
-        "text": "Title large text"
-      }
-    },
-    {
-      "divider": {}
-    },
-    {
-      "body": {
-        "text": "Body text"
-      }
-    },
-    {
-      "divider": {}
-    },
-    {
       "contents": {
+        "title": "Content 1",
         "contents": [
           {
             "title": {
-              "text": "Title text"
+              "text": "Title text 1"
             }
           },
           {
             "body": {
-              "text": "Body text"
+              "text": "Body text 1"
             }
           },
           {
             "divider": {}
+          }
+        ]
+      }
+    },
+    {
+      "contents": {
+        "title": "Content 2",
+        "contents": [
+          {
+            "title": {
+              "text": "Title text 2"
+            }
+          },
+          {
+            "spacer": {}
+          },
+          {
+            "body": {
+              "text": "Body text 2"
+            }
           }
         ]
       }

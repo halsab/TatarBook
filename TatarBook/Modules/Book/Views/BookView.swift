@@ -12,8 +12,10 @@ struct BookView: View {
     @State private var book: Book = .init(version: "", conents: [])
 
     var body: some View {
-        ScrollView {
-            ContentsView(book.conents)
+        NavigationStack {
+            ScrollView {
+                ContentsView(book.conents)
+            }
         }
         .onAppear {
             book = try! "TestBook".readJSON()

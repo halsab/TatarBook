@@ -19,5 +19,5 @@ enum BookContent: Codable, Hashable {
     case image(url: String)
     case divider
     case spacer
-    case contents(contents: [BookContent])
+    case contents(title: String, contents: [BookContent])
 }

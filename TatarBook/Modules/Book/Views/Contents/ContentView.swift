@@ -39,8 +39,13 @@ struct ContentView: View {
             Divider()
         case .spacer:
             Spacer().frame(height: 16)
-        case .contents(let contents):
-            ContentsView(contents)
+        case let .contents(title, contents):
+            NavigationLink {
+                ContentsView(contents)
+            } label: {
+                Text(title)
+            }
+
         }
     }
 }
