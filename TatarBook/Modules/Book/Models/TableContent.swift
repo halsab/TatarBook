@@ -7,7 +7,7 @@
 
 import Foundation
 
-struct TableContent: Decodable, Hashable {
+struct TableContent: Codable, Hashable {
     let head: String?
     let rows: [String]
 }

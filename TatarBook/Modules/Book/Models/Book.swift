@@ -7,7 +7,7 @@
 
 import Foundation
 
-struct Book: Decodable {
+struct Book: Codable {
     let version: String
     let conents: [BookContent]
 }

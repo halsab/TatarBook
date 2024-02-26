@@ -24,6 +24,9 @@
 		20207C562B77C49E00C43D28 /* HTableView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20207C552B77C49E00C43D28 /* HTableView.swift */; };
 		20207C582B77C70300C43D28 /* ContentsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20207C572B77C70300C43D28 /* ContentsView.swift */; };
 		20207C5A2B77C7FF00C43D28 /* ImageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20207C592B77C7FF00C43D28 /* ImageView.swift */; };
+		2052447C2B8D122C0099121D /* NavigationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2052447B2B8D122C0099121D /* NavigationStore.swift */; };
+		2052447F2B8D12940099121D /* Route.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2052447E2B8D12940099121D /* Route.swift */; };
+		205244822B8D14350099121D /* SceneStorageKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 205244812B8D14350099121D /* SceneStorageKey.swift */; };
 		5F91097C27EB766A00210E03 /* TatarBookApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F91097B27EB766A00210E03 /* TatarBookApp.swift */; };
 		5F91098027EB766B00210E03 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5F91097F27EB766B00210E03 /* Assets.xcassets */; };
 		5F91098327EB766B00210E03 /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5F91098227EB766B00210E03 /* Preview Assets.xcassets */; };
@@ -47,6 +50,9 @@
 		20207C552B77C49E00C43D28 /* HTableView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HTableView.swift; sourceTree = "<group>"; };
 		20207C572B77C70300C43D28 /* ContentsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentsView.swift; sourceTree = "<group>"; };
 		20207C592B77C7FF00C43D28 /* ImageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageView.swift; sourceTree = "<group>"; };
+		2052447B2B8D122C0099121D /* NavigationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationStore.swift; sourceTree = "<group>"; };
+		2052447E2B8D12940099121D /* Route.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Route.swift; sourceTree = "<group>"; };
+		205244812B8D14350099121D /* SceneStorageKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneStorageKey.swift; sourceTree = "<group>"; };
 		5F91097827EB766A00210E03 /* Иске имля.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Иске имля.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		5F91097B27EB766A00210E03 /* TatarBookApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TatarBookApp.swift; sourceTree = "<group>"; };
 		5F91097F27EB766B00210E03 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -150,6 +156,32 @@
 			path = Contents;
 			sourceTree = "<group>";
 		};
+		2052447A2B8D12190099121D /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				205244802B8D14190099121D /* Storage */,
+				2052447D2B8D12820099121D /* Navigation */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		2052447D2B8D12820099121D /* Navigation */ = {
+			isa = PBXGroup;
+			children = (
+				2052447B2B8D122C0099121D /* NavigationStore.swift */,
+				2052447E2B8D12940099121D /* Route.swift */,
+			);
+			path = Navigation;
+			sourceTree = "<group>";
+		};
+		205244802B8D14190099121D /* Storage */ = {
+			isa = PBXGroup;
+			children = (
+				205244812B8D14350099121D /* SceneStorageKey.swift */,
+			);
+			path = Storage;
+			sourceTree = "<group>";
+		};
 		5F91096F27EB766A00210E03 = {
 			isa = PBXGroup;
 			children = (
@@ -172,6 +204,7 @@
 				5FF2736627EBB3430075A855 /* TatarBook.entitlements */,
 				5F91098927EB794D00210E03 /* Project */,
 				20207C2E2B779AF600C43D28 /* Modules */,
+				2052447A2B8D12190099121D /* Services */,
 				20207C442B77A6AF00C43D28 /* Helpers */,
 				5F91098D27EB7A8400210E03 /* Resources */,
 				5F91098127EB766B00210E03 /* Preview Content */,
@@ -288,11 +321,14 @@
 				20207C3B2B779C8200C43D28 /* DictionaryView.swift in Sources */,
 				20207C562B77C49E00C43D28 /* HTableView.swift in Sources */,
 				20207C432B77A18200C43D28 /* Book.swift in Sources */,
+				205244822B8D14350099121D /* SceneStorageKey.swift in Sources */,
 				20207C3F2B77A11300C43D28 /* BookContent.swift in Sources */,
 				20207C482B77BB1400C43D28 /* Font+Extension.swift in Sources */,
 				20207C372B779BC100C43D28 /* BookView.swift in Sources */,
+				2052447C2B8D122C0099121D /* NavigationStore.swift in Sources */,
 				20207C302B779B1200C43D28 /* TabBarView.swift in Sources */,
 				5F91097C27EB766A00210E03 /* TatarBookApp.swift in Sources */,
+				2052447F2B8D12940099121D /* Route.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
