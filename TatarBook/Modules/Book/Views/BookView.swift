@@ -9,16 +9,22 @@ import SwiftUI
 
 struct BookView: View {
 
-    @State private var book: Book = .init(version: "", conents: [])
+    @State private var book: Book?
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                ContentsView(book.conents)
+            if let book {
+                ScrollView {
+                    ContentsView(book.conents)
+                }
+            } else {
+                Text("Failed to load book")
+                    .foregroundStyle(.red)
+                    .bold()
             }
         }
         .onAppear {
-            book = try! "TestBook".readJSON()
+            book = try? "TestBook".readJSON()
         }
     }
 }

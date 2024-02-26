@@ -7,7 +7,7 @@
 
 import Foundation
 
-enum BookContent: Codable, Hashable {
+enum BookContent: Decodable, Hashable {
     case title(text: String)
     case title2(text: String)
     case title3(text: String)

@@ -7,17 +7,21 @@
 
 import Foundation
 
+enum JSONReadError: Error {
+    case invalidFileName
+}
+
 extension String {
     func readJSON<T: Decodable>() throws -> T {
         guard let bundlePath = Bundle.main.path(forResource: self, ofType: "json") else {
-            fatalError("Invalid file name")
+            throw JSONReadError.invalidFileName
         }
 
         do {
             let jsonData = try String(contentsOfFile: bundlePath).data(using: .utf8)
             return try JSONDecoder().decode(T.self, from: jsonData!)
         } catch {
-            fatalError("Failed on decoding. \(error.localizedDescription)")
+            throw error
         }
     }
 }
