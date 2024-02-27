@@ -18,18 +18,7 @@ struct BookView: View {
             Group {
                 if let book {
                     ScrollView {
-                        VStack {
-                            ContentsView(book.conents)
-                                .environmentObject(navigation)
-                            if let path {
-                                Button {
-                                    print("path", path.count)
-                                    navigation.restore(from: path)
-                                } label: {
-                                    Text("Go to last path")
-                                }
-                            }
-                        }
+                        ContentsView(book.conents)
                     }
                 } else {
                     Text("Failed to load book")
@@ -44,9 +33,24 @@ struct BookView: View {
                     ContentsView(contents)
                 }
             }
+            .toolbar {
+                if let path {
+                    ToolbarItem(placement: .bottomBar) {
+                        Button {
+                            navigation.restore(from: path)
+                        } label: {
+                            Text("Continue reading")
+                                .underline()
+                        }
+                    }
+                }
+            }
         }
         .task {
             book = try? "TestBook".readJSON()
+        }
+        .sheet(isPresented: $navigation.showTableOfContents) {
+            TableOfContentsView()
         }
     }
 }

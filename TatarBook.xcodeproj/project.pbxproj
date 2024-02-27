@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		2019C0B32B8E011000F7B7DE /* TableOfContentsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2019C0B22B8E011000F7B7DE /* TableOfContentsView.swift */; };
 		20207C302B779B1200C43D28 /* TabBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20207C2F2B779B1200C43D28 /* TabBarView.swift */; };
 		20207C372B779BC100C43D28 /* BookView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20207C362B779BC100C43D28 /* BookView.swift */; };
 		20207C3B2B779C8200C43D28 /* DictionaryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20207C3A2B779C8200C43D28 /* DictionaryView.swift */; };
@@ -34,6 +35,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		2019C0B22B8E011000F7B7DE /* TableOfContentsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TableOfContentsView.swift; sourceTree = "<group>"; };
 		20207C2F2B779B1200C43D28 /* TabBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabBarView.swift; sourceTree = "<group>"; };
 		20207C362B779BC100C43D28 /* BookView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookView.swift; sourceTree = "<group>"; };
 		20207C3A2B779C8200C43D28 /* DictionaryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictionaryView.swift; sourceTree = "<group>"; };
@@ -104,6 +106,7 @@
 			isa = PBXGroup;
 			children = (
 				20207C362B779BC100C43D28 /* BookView.swift */,
+				2019C0B22B8E011000F7B7DE /* TableOfContentsView.swift */,
 				20207C4B2B77BD8900C43D28 /* Contents */,
 			);
 			path = Views;
@@ -328,6 +331,7 @@
 				205244822B8D14350099121D /* SceneStorageKey.swift in Sources */,
 				20207C3F2B77A11300C43D28 /* BookContent.swift in Sources */,
 				20207C482B77BB1400C43D28 /* Font+Extension.swift in Sources */,
+				2019C0B32B8E011000F7B7DE /* TableOfContentsView.swift in Sources */,
 				20207C372B779BC100C43D28 /* BookView.swift in Sources */,
 				2052447C2B8D122C0099121D /* NavigationStore.swift in Sources */,
 				20207C302B779B1200C43D28 /* TabBarView.swift in Sources */,

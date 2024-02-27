@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import OSLog
 
 struct ContentsView: View {
 
@@ -26,13 +27,6 @@ struct ContentsView: View {
         }
         .navigationBarBackButtonHidden()
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    navigation.popToRoot()
-                } label: {
-                    Text("Root")
-                }
-            }
             if !navigation.path.isEmpty {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
@@ -42,11 +36,20 @@ struct ContentsView: View {
                     }
                 }
             }
-        }
-        .onAppear {
-            if !navigation.path.isEmpty {
-                path = navigation.encoded()
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    navigation.showTableOfContents.toggle()
+                } label: {
+                    Image(systemName: "list.dash")
+                }
             }
+        }
+        .onAppear(perform: saveCurrentPath)
+    }
+
+    private func saveCurrentPath() {
+        if !navigation.path.isEmpty {
+            path = navigation.encoded()
         }
     }
 }

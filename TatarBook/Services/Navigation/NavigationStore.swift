@@ -9,6 +9,7 @@ import SwiftUI
 
 @MainActor final class NavigationStore<Route: Hashable>: ObservableObject {
     @Published var path: [Route] = []
+    @Published var showTableOfContents = false
 
     private let decoder = JSONDecoder()
     private let encoder = JSONEncoder()

@@ -8,11 +8,22 @@
 import SwiftUI
 
 struct TableOfContentsView: View {
+
+    @EnvironmentObject var navigation: NavigationStore<Route>
+    @Environment(\.dismiss) var dismiss
+
     var body: some View {
-        Text(/*@START_MENU_TOKEN@*/"Hello, World!"/*@END_MENU_TOKEN@*/)
+        Button {
+            dismiss()
+            navigation.popToRoot()
+        } label: {
+            Text("Pop to root")
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 
 #Preview {
     TableOfContentsView()
+        .environmentObject(NavigationStore<Route>())
 }
