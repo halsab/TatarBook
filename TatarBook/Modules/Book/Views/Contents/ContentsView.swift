@@ -44,10 +44,8 @@ struct ContentsView: View {
             }
         }
         .onAppear {
-            print("navigation.path", navigation.path)
             if !navigation.path.isEmpty {
                 path = navigation.encoded()
-                print("path changed", path!.count)
             }
         }
     }

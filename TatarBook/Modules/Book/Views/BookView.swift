@@ -53,4 +53,5 @@ struct BookView: View {
 
 #Preview {
     BookView()
+        .environmentObject(NavigationStore<Route>())
 }
