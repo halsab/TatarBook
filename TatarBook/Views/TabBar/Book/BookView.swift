@@ -10,7 +10,13 @@ import SwiftUI
 struct BookView: View {
     
     @EnvironmentObject var appManager: AppManager
-    @StateObject private var vm = BookViewModel()
+    @StateObject private var vm: BookViewModel
+    let session: ReadingDataSession
+
+    init(session: ReadingDataSession = ReadingDataSession(source: .prod)) {
+        self.session = session
+        _vm = StateObject(wrappedValue: BookViewModel(session: session))
+    }
     
     var body: some View {
         NavigationView {
@@ -26,11 +32,35 @@ struct BookView: View {
         .onAppear {
             updateIfNeed()
         }
+        .onChange(of: appManager.readingVersion(for: .book)) { _ in updateIfNeed() }
+        #if DEBUG
+        .safeAreaInset(edge: .bottom) {
+            if session.source == .dev && (vm.devLoadFailed || appManager.devConfigFailed) {
+                VStack(spacing: 4) {
+                    Text("Dev: мәгълүматны йөкләп булмады.")
+                        .font(.footnote)
+                    Button("Кабатларга") {
+                        if appManager.devConfigFailed {
+                            appManager.refreshDevReadingConfig()
+                        }
+                        if vm.devLoadFailed { updateIfNeed() }
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(.regularMaterial)
+            }
+        }
+        #endif
     }
-    
+
     private func updateIfNeed() {
-        appManager.updateFileIfNeed(.book, vm.currentVersion, isNoInfo: vm.needData) {
-            vm.update()
+        appManager.updateReadingFileIfNeed(.book, session: session, currentVersion: vm.currentVersion,
+                                           isNoInfo: vm.needData) { expectedVersion in
+            vm.update(expectedVersion: expectedVersion) {
+                let version = appManager.readingVersion(for: .book)
+                return version.isEmpty ? nil : version
+            }
         }
     }
 }
