@@ -28,8 +28,9 @@ class TestViewModel: ObservableObject {
         model = DataManager.shared.getLocalFile(type: .test, source: session.source) ?? TestModel(version: "", content: [])
         $model
             .sink { [unowned self] sinkModel in
-                tests = sinkModel.content
-                needData = tests.isEmpty
+                tests = sinkModel.content.filter { !$0.questions.isEmpty }
+                selectedTests.formIntersection(tests)
+                needData = sinkModel.version.isEmpty
                 currentVersion = sinkModel.version
             }
             .store(in: &cancellabels)

@@ -32,21 +32,22 @@ struct SettingsView: View {
                     }
                     #if DEBUG
                     Section {
-                        Picker("Китап һәм тест чыганагы", selection: Binding(
+                        Picker(selection: Binding(
                             get: { appManager.readingSession.source },
                             set: { appManager.selectReadingSource($0) }
                         )) {
                             Text("Prod").tag(ReadingDataSource.prod)
                             Text("Dev").tag(ReadingDataSource.dev)
+                        } label: {
+                            Text("Китап һәм тест чыганагы")
+                                .font(.system(.body, design: .rounded))
                         }
-                        .pickerStyle(.navigationLink)
+                        .pickerStyle(.menu)
                         if appManager.readingSession.source == .dev && appManager.devConfigFailed {
                             Text("Dev конфигурациясен йөкләп булмады. Китап һәм тест өчен Prod кулланылмады.")
                                 .foregroundStyle(.secondary)
                             Button("Кабатларга") { appManager.refreshDevReadingConfig() }
                         }
-                    } footer: {
-                        Text("Сүзлек һәрвакыт Prod чыганагыннан алына.")
                     }
                     #endif
                     Section {
