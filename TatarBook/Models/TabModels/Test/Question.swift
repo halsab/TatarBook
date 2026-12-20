@@ -12,7 +12,17 @@ struct Question: Serializable {
     let wrongAnswers: [String]
     let correctAnswer: String
     
-    var answers: [String] {
-        (wrongAnswers + [correctAnswer]).shuffled()
+    struct Option: Identifiable {
+        let id: Int
+        let text: String
+        let isCorrect: Bool
+    }
+
+    var shuffledOptions: [Option] {
+        let distractors = wrongAnswers.enumerated().map {
+            Option(id: $0.offset, text: $0.element, isCorrect: false)
+        }
+        let key = Option(id: wrongAnswers.count, text: correctAnswer, isCorrect: true)
+        return (distractors + [key]).shuffled()
     }
 }

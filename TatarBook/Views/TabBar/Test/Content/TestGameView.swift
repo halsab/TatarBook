@@ -19,52 +19,55 @@ struct TestGameView: View {
     
     var body: some View {
         ScrollView {
-            VStack() {
-                ZStack {
-                    ProgressBar(progress: $vm.progress, color: .accentColor)
-                    Text(vm.status)
-                        .padding(.vertical, 8)
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundColor(.secondary)
-                }
-                .padding([.horizontal, .top])
-                
-                Text(vm.question)
-                    .font(.system(.headline, design: .serif))
-                    .multilineTextAlignment(.center)
-                    .padding()
-                
+            if let round = vm.round {
                 VStack {
-                    ForEach(vm.answers, id: \.self) { answer in
-                        AnswerRowView(
-                            answer: answer,
-                            correctAnswer: vm.correctAnswer,
-                            selectedAnswer: $vm.selectedAnswer
-                        )
-                        .padding(.horizontal)
+                    ZStack {
+                        ProgressBar(progress: .constant(CGFloat(round.number) / CGFloat(vm.questionsCount)),
+                                    color: .accentColor)
+                        Text("\(round.number)/\(vm.questionsCount)")
+                            .padding(.vertical, 8)
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundColor(.secondary)
                     }
-                }
-                
-                if !vm.selectedAnswer.isEmpty {
-                    Button {
-                        withAnimation {
-                            vm.nextQuestion()
+                    .padding([.horizontal, .top])
+
+                    Text(round.question.text)
+                        .font(.system(.headline, design: .serif))
+                        .multilineTextAlignment(.center)
+                        .padding()
+
+                    VStack {
+                        ForEach(round.options) { option in
+                            AnswerRowView(
+                                answer: option.text,
+                                isSelected: round.selectedOptionID == option.id,
+                                isCorrect: option.isCorrect,
+                                isRevealed: round.selectedOptionID != nil
+                            ) {
+                                vm.select(optionID: option.id, roundID: round.id)
+                            }
+                            .padding(.horizontal)
                         }
-                    } label: {
-                        Text(vm.mainButtonTitle)
-                            .capsuleButtonStyle()
-                            .padding()
                     }
+                    .id(round.id)
+
+                    if round.selectedOptionID != nil {
+                        Button {
+                            withAnimation {
+                                vm.nextQuestion(roundID: round.id)
+                            }
+                        } label: {
+                            Text(round.number == vm.questionsCount ? "Тәмамларга" : "Киләсе сорау")
+                                .capsuleButtonStyle()
+                                .padding()
+                        }
+                    }
+                    Spacer()
                 }
-                
-                Spacer()
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            vm.tests = tests
-            vm.start()
-        }
+        .onAppear { vm.start(tests: tests) }
         .alert("Тест тәмам!", isPresented: $vm.gameOver, actions: {
             Button("Яхшы", role: .cancel) {
                 presentationMode.wrappedValue.dismiss()

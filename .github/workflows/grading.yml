@@ -1,0 +1,35 @@
+name: Grading and iOS build
+
+on:
+  pull_request:
+    paths:
+      - 'TatarBook/**'
+      - 'TatarBook.xcodeproj/**'
+      - 'scripts/test-grading.swift'
+      - '.github/workflows/grading.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  grading:
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Run grading regression against the app model
+        run: |
+          xcrun swiftc -swift-version 5 \
+            TatarBook/Protocols/Serializable.swift \
+            TatarBook/Models/TabModels/Test/Question.swift \
+            TatarBook/Models/TabModels/Test/Test.swift \
+            TatarBook/Views/TabBar/Test/Content/TestGameViewModel.swift \
+            scripts/test-grading.swift -o "$RUNNER_TEMP/tatarbook-grading"
+          "$RUNNER_TEMP/tatarbook-grading"
+      - name: Build iOS without signing
+        run: |
+          xcodebuild -project TatarBook.xcodeproj -target TatarBook \
+            -configuration Debug -sdk iphonesimulator \
+            CODE_SIGNING_ALLOWED=NO build
