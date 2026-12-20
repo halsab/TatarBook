@@ -11,12 +11,20 @@ struct TestContentView: View {
     @Binding var tests: [Test]
     @Binding var selectedTests: Set<Test>
     var body: some View {
+        if tests.isEmpty {
+            ContentUnavailableView("Әлегә тестлар юк", systemImage: "list.number")
+        } else {
+            testList
+        }
+    }
+
+    private var testList: some View {
         VStack {
             Text("Узарга теләгән тестларны сайлагыз")
                 .font(.system(.body, design: .serif))
                 .foregroundColor(.secondary)
             ScrollView {
-                ForEach(tests, id: \.id) { test in
+                ForEach(tests, id: \.self) { test in
                     TestSelectionRowView(selectedTests: $selectedTests, test: test)
                         .padding(.horizontal)
                         .padding(.top, 8)

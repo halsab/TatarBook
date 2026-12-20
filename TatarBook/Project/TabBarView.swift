@@ -15,12 +15,12 @@ struct TabBarView: View {
     var body: some View {
         TabView {
             BookView(session: appManager.readingSession)
-                .id(appManager.readingSession.id)
+                .id("book-\(appManager.readingSession.id)")
                 .tabItem {
                     Label("Китап", systemImage: "books.vertical")
                 }
             TestView(session: appManager.readingSession)
-                .id(appManager.readingSession.id)
+                .id("test-\(appManager.readingSession.id)")
                 .tabItem {
                     Label("Тест", systemImage: "list.number")
                 }

@@ -43,9 +43,9 @@ class TestGameViewModel: ObservableObject {
         
         $currntQuestionNumber
             .sink { [unowned self] currntQuestionNumber in
-                progress = CGFloat(currntQuestionNumber) / CGFloat(questionsCount)
+                progress = questionsCount > 0 ? CGFloat(currntQuestionNumber) / CGFloat(questionsCount) : 0
                 status = "\(currntQuestionNumber)/\(questionsCount)"
-                if !questions.isEmpty {
+                if currntQuestionNumber > 0 && currntQuestionNumber <= questions.count {
                     setupQuestion(by: currntQuestionNumber)
                 }
                 mainButtonTitle = currntQuestionNumber == questionsCount ? "Тәмамларга" : "Киләсе сорау"
@@ -54,6 +54,7 @@ class TestGameViewModel: ObservableObject {
     }
     
     func start() {
+        guard !questions.isEmpty else { return }
         currntQuestionNumber = 1
     }
     
