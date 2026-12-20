@@ -14,11 +14,13 @@ struct TabBarView: View {
     
     var body: some View {
         TabView {
-            BookView()
+            BookView(session: appManager.readingSession)
+                .id(appManager.readingSession.id)
                 .tabItem {
                     Label("Китап", systemImage: "books.vertical")
                 }
-            TestView()
+            TestView(session: appManager.readingSession)
+                .id(appManager.readingSession.id)
                 .tabItem {
                     Label("Тест", systemImage: "list.number")
                 }
@@ -31,10 +33,16 @@ struct TabBarView: View {
                     Label("Көйләнеш", systemImage: "gear")
                 }
         }
+        #if DEBUG
+        .onAppear { appManager.refreshDevReadingConfig() }
+        #endif
         .onChange(of: scenePhase) { newPhase in
             if newPhase == .active, appManager.isNeedUpdateConfig {
                 appManager.updateConfig()
             }
+            #if DEBUG
+            if newPhase == .active { appManager.refreshDevReadingConfig() }
+            #endif
         }
     }
 }

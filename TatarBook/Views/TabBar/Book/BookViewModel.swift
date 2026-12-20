@@ -16,10 +16,15 @@ class BookViewModel: ObservableObject {
     @Published var isLoading = false
     @Published var needData = false
     
+    #if DEBUG
+    @Published private(set) var devLoadFailed = false
+    #endif
+    private let session: ReadingDataSession
     private var cancellabels: Set<AnyCancellable> = []
     
-    init() {
-        model = DataManager.shared.getLocalFile(type: .book) ?? BookModel(version: "", content: [])
+    init(session: ReadingDataSession) {
+        self.session = session
+        model = DataManager.shared.getLocalFile(type: .book, source: session.source) ?? BookModel(version: "", content: [])
         $model
             .sink { [unowned self] sinkModel in
                 contents = sinkModel.content
@@ -29,15 +34,26 @@ class BookViewModel: ObservableObject {
             .store(in: &cancellabels)
     }
     
-    func update() {
+    func update(expectedVersion: String?, latestExpectedVersion: @escaping () -> String?) {
+        guard session.isActive, !isLoading else { return }
         isLoading = true
-        NetworkManager.shared.getModel(of: .book) { [weak self] (model: BookModel?) in
-            DispatchQueue.main.async {
-                self?.isLoading = false
-                if let model = model {
-                    self?.model = model
+        NetworkManager.shared.getModel(of: .book, in: session, validate: { (candidate: BookModel) in
+            expectedVersion.map { candidate.version == $0 && latestExpectedVersion() == $0 } ?? true
+        }) { [weak self] (model: BookModel?) in
+            guard let self, self.session.isActive else { return }
+            self.isLoading = false
+            // A manifest refresh may supersede this request while onChange sees isLoading.
+            // Retry only for the newly observed version; a failure at that version is final.
+            if let expectedVersion, let latest = latestExpectedVersion(), latest != expectedVersion {
+                if self.currentVersion != latest || self.needData {
+                    self.update(expectedVersion: latest, latestExpectedVersion: latestExpectedVersion)
                 }
+                return
             }
+            #if DEBUG
+            self.devLoadFailed = self.session.source == .dev && model == nil
+            #endif
+            if let model { self.model = model }
         }
     }
 }

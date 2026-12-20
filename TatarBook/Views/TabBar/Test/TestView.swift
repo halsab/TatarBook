@@ -10,7 +10,13 @@ import SwiftUI
 struct TestView: View {
     
     @EnvironmentObject var appManager: AppManager
-    @StateObject private var vm = TestViewModel()
+    @StateObject private var vm: TestViewModel
+    let session: ReadingDataSession
+
+    init(session: ReadingDataSession = ReadingDataSession(source: .prod)) {
+        self.session = session
+        _vm = StateObject(wrappedValue: TestViewModel(session: session))
+    }
     
     var body: some View {
             NavigationView {
@@ -33,11 +39,35 @@ struct TestView: View {
             .onAppear {
                 updateIfNeed()
             }
+        .onChange(of: appManager.readingVersion(for: .test)) { _ in updateIfNeed() }
+        #if DEBUG
+        .safeAreaInset(edge: .bottom) {
+            if session.source == .dev && (vm.devLoadFailed || appManager.devConfigFailed) {
+                VStack(spacing: 4) {
+                    Text("Dev: мәгълүматны йөкләп булмады.")
+                        .font(.footnote)
+                    Button("Кабатларга") {
+                        if appManager.devConfigFailed {
+                            appManager.refreshDevReadingConfig()
+                        }
+                        if vm.devLoadFailed { updateIfNeed() }
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(.regularMaterial)
+            }
+        }
+        #endif
     }
-    
+
     private func updateIfNeed() {
-        appManager.updateFileIfNeed(.test, vm.currentVersion, isNoInfo: vm.needData) {
-            vm.update()
+        appManager.updateReadingFileIfNeed(.test, session: session, currentVersion: vm.currentVersion,
+                                           isNoInfo: vm.needData) { expectedVersion in
+            vm.update(expectedVersion: expectedVersion) {
+                let version = appManager.readingVersion(for: .test)
+                return version.isEmpty ? nil : version
+            }
         }
     }
 }

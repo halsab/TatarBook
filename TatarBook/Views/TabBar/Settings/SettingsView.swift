@@ -30,6 +30,25 @@ struct SettingsView: View {
                             TintColorPicker(tintColor: $appManager.tintColor)
                         }
                     }
+                    #if DEBUG
+                    Section {
+                        Picker("Китап һәм тест чыганагы", selection: Binding(
+                            get: { appManager.readingSession.source },
+                            set: { appManager.selectReadingSource($0) }
+                        )) {
+                            Text("Prod").tag(ReadingDataSource.prod)
+                            Text("Dev").tag(ReadingDataSource.dev)
+                        }
+                        .pickerStyle(.navigationLink)
+                        if appManager.readingSession.source == .dev && appManager.devConfigFailed {
+                            Text("Dev конфигурациясен йөкләп булмады. Китап һәм тест өчен Prod кулланылмады.")
+                                .foregroundStyle(.secondary)
+                            Button("Кабатларга") { appManager.refreshDevReadingConfig() }
+                        }
+                    } footer: {
+                        Text("Сүзлек һәрвакыт Prod чыганагыннан алына.")
+                    }
+                    #endif
                     Section {
                         VStack(spacing: 8) {
                             Text("Бу кушымта «Иман» нәшрияте тарафыннан бастыралган «Иске татар имлясы буенча дәреслек» нигезендә ясалды.")
@@ -45,8 +64,8 @@ struct SettingsView: View {
                 Text(
                 """
                 A(\(appVersion)) \
-                B(\(appManager.config.files.first(where: { $0.name == FileType.book.rawValue })?.version ?? "")) \
-                T(\(appManager.config.files.first(where: { $0.name == FileType.test.rawValue })?.version ?? "")) \
+                B(\(appManager.readingVersion(for: .book))) \
+                T(\(appManager.readingVersion(for: .test))) \
                 D(\(appManager.config.files.first(where: { $0.name == FileType.dictionary.rawValue })?.version ?? ""))
                 """
                 )
