@@ -8,37 +8,26 @@
 import SwiftUI
 
 struct AnswerRowView: View {
-    
     let answer: String
-    let correctAnswer: String
-    @Binding var selectedAnswer: String
-    
-    private var backgroundColor: Color {
-        if isSelected {
-            return (answer == correctAnswer ? Color.green : Color.red).opacity(0.3)
-        }
-        return .clear
+    let isSelected: Bool
+    let isCorrect: Bool
+    let isRevealed: Bool
+    let onSelect: () -> Void
+
+    private var feedback: Color? {
+        guard isRevealed else { return nil }
+        if isCorrect { return .green }
+        return isSelected ? .red : nil
     }
-    private var isSelected: Bool {
-        answer == selectedAnswer
-    }
-    
+
     var body: some View {
-        Button {
-            if selectedAnswer.isEmpty {
-                selectedAnswer = answer
-            }
-        } label: {
+        Button(action: onSelect) {
             HStack(spacing: 0) {
-                if isSelected {
-                    Image(systemName: answer == correctAnswer ? "checkmark.circle" : "xmark.circle")
-                        .foregroundColor(answer == correctAnswer ? Color.green : Color.red)
-                        .padding()
-                } else {
-                    Image(systemName: "circle")
-                        .padding()
-                }
-                
+                Image(systemName: feedback == nil ? "circle" : (isCorrect ? "checkmark.circle" : "xmark.circle"))
+                    .foregroundColor(feedback)
+                    .padding()
+                    .accessibilityHidden(true)
+
                 Text(answer)
                     .font(.system(.body, design: .serif))
                     .foregroundColor(.primary)
@@ -50,9 +39,10 @@ struct AnswerRowView: View {
                 RoundedRectangle(cornerRadius: 8)
                     .stroke(.secondary, lineWidth: 2)
             )
+            .contentShape(Rectangle())
         }
-        .background(backgroundColor)
-        .animation(.easeIn(duration: 0.3), value: backgroundColor)
+        .background(feedback?.opacity(0.3) ?? .clear)
         .cornerRadius(8)
+        .accessibilityValue(Text(feedback == nil ? "" : (isCorrect ? "Дөрес җавап" : "Ялгыш җавап")))
     }
 }
