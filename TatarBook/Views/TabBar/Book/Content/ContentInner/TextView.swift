@@ -21,10 +21,14 @@ struct TextView: View {
             
             if let texts = textContent.texts {
                 VStack(alignment: .leading) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(texts, id: \.self) { text in
-                            Text(.init(text))
-                                .font(.system(.body, design: .serif))
+                    if textContent.usesArabicLayout {
+                        ArabicTextBlock(paragraphs: texts)
+                    } else {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(texts, id: \.self) { text in
+                                Text(.init(text))
+                                    .font(.system(.body, design: .serif))
+                            }
                         }
                     }
                     
@@ -37,6 +41,23 @@ struct TextView: View {
                 }
             }
         }
+    }
+}
+
+private struct ArabicTextBlock: View {
+    let paragraphs: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(paragraphs.indices, id: \.self) { index in
+                Text(verbatim: paragraphs[index])
+                    .font(.system(.body, design: .serif))
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        // Leading is visually right only inside the actual old-script content.
+        .environment(\.layoutDirection, .rightToLeft)
     }
 }
 
