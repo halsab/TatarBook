@@ -51,7 +51,7 @@ private struct ArabicTextBlock: View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(paragraphs.indices, id: \.self) { index in
                 Text(verbatim: paragraphs[index])
-                    .font(.system(.body, design: .serif))
+                    .font(.system(.title2, design: .serif))
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
