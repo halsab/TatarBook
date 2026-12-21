@@ -28,6 +28,14 @@ struct DictionaryView: View {
             }
             .navigationTitle(Text("Сүзлек"))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Text(vm.filteredWords.count, format: .number)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(Text("Сүзләр саны"))
+                        .accessibilityValue(Text(vm.filteredWords.count, format: .number))
+                }
+            }
         }
         .navigationViewStyle(.stack)
         .onAppear {
