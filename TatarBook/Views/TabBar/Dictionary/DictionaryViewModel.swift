@@ -26,9 +26,11 @@ class DictionaryViewModel: ObservableObject {
 
         init(_ word: Word) {
             self.word = word
-            forms = ([word.tatar, word.oldTatar] + (word.ru ?? []))
-                .map(DictionaryViewModel.searchForm)
-                .filter { !$0.isEmpty }
+            var values = [word.tatar, word.oldTatar] + (word.ru ?? [])
+            if let explanation = word.explanationTt {
+                values.append(explanation)
+            }
+            forms = values.map(DictionaryViewModel.searchForm).filter { !$0.isEmpty }
         }
     }
 
