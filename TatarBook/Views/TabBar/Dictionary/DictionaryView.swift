@@ -29,12 +29,22 @@ struct DictionaryView: View {
             .navigationTitle(Text("Сүзлек"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Text(vm.filteredWords.count, format: .number)
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel(Text("Сүзләр саны"))
-                        .accessibilityValue(Text(vm.filteredWords.count, format: .number))
+                #if compiler(>=6.2)
+                if #available(iOS 26.0, *) {
+                    ToolbarItem(placement: .principal) {
+                        dictionaryNavigationLabel
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .principal) {
+                        dictionaryNavigationLabel
+                    }
                 }
+                #else
+                ToolbarItem(placement: .principal) {
+                    dictionaryNavigationLabel
+                }
+                #endif
             }
         }
         .navigationViewStyle(.stack)
@@ -43,6 +53,18 @@ struct DictionaryView: View {
         }
     }
     
+    private var dictionaryNavigationLabel: some View {
+        let title = Text("Сүзлек").foregroundColor(.primary)
+        let count = Text(vm.filteredWords.count, format: .number).foregroundColor(.secondary)
+
+        return Text("\(title) \(count)")
+            .font(.headline)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .accessibilityLabel(Text("Сүзлек. Сүзләр саны"))
+            .accessibilityValue(Text(vm.filteredWords.count, format: .number))
+    }
+
     private func updateIfNeed() {
         appManager.updateFileIfNeed(.dictionary, vm.currentVersion, isNoInfo: vm.needData) {
             vm.update()
