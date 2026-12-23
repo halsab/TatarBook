@@ -7,14 +7,16 @@
 
 import Foundation
 
-struct Word: Serializable {
+struct Word: Serializable, Identifiable {
+    let id: String
     let tatar: String
     let oldTatar: String
     let ru: [String]?
     let explanationTt: String?
     let readingTt: String?
 
-    init(tatar: String, oldTatar: String, ru: [String]? = nil, explanationTt: String? = nil, readingTt: String? = nil) {
+    init(id: String, tatar: String, oldTatar: String, ru: [String]? = nil, explanationTt: String? = nil, readingTt: String? = nil) {
+        self.id = id
         self.tatar = tatar
         self.oldTatar = oldTatar
         self.ru = ru
@@ -23,11 +25,12 @@ struct Word: Serializable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case tatar, oldTatar, ru, explanationTt, readingTt
+        case id, tatar, oldTatar, ru, explanationTt, readingTt
     }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
         tatar = try values.decode(String.self, forKey: .tatar)
         oldTatar = try values.decode(String.self, forKey: .oldTatar)
         ru = try? values.decodeIfPresent([String].self, forKey: .ru)

@@ -7,7 +7,10 @@
 
 import Foundation
 
-struct ContentModel: Serializable {
+struct ContentModel: Serializable, Identifiable {
+    enum Kind: String, Codable { case chapter, block }
+    let id: String
+    let kind: Kind
     let title: String?
     
     let text: TextContent?

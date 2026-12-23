@@ -24,7 +24,7 @@ struct TestContentView: View {
                 .font(.system(.body, design: .serif))
                 .foregroundColor(.secondary)
             ScrollView {
-                ForEach(tests, id: \.self) { test in
+                ForEach(tests) { test in
                     TestSelectionRowView(selectedTests: $selectedTests, test: test)
                         .padding(.horizontal)
                         .padding(.top, 8)

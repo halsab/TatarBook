@@ -14,7 +14,7 @@ class TestGameViewModel: ObservableObject {
         let number: Int
         let question: Question
         let options: [Question.Option]
-        var selectedOptionID: Int?
+        var selectedOptionID: String?
 
         var selectedOption: Question.Option? {
             options.first { $0.id == selectedOptionID }
@@ -36,7 +36,7 @@ class TestGameViewModel: ObservableObject {
         showQuestion(number: 1)
     }
 
-    func select(optionID: Int, roundID: UUID) {
+    func select(optionID: String, roundID: UUID) {
         guard !hasFinished, var active = round, active.id == roundID,
               active.selectedOptionID == nil, active.options.contains(where: { $0.id == optionID })
         else { return }

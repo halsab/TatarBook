@@ -11,13 +11,11 @@ import Foundation
 
 class DictionaryViewModel: ObservableObject {
     
-    @Published var model: DictionaryModel = DictionaryModel(version: "", content: [])
-    @Published var currentVersion: String = ""
     @Published var filteredWords: [Word] = []
-    @Published var searchQuery = ""
-    @Published var isLoading = false
-    @Published var needData = false
-    
+    @Published var searchQuery = "" {
+        didSet { filter(searchQuery) }
+    }
+
     private var words: [IndexedWord] = []
 
     private struct IndexedWord {
@@ -42,36 +40,9 @@ class DictionaryViewModel: ObservableObject {
             entry.forms.contains(where: { $0.contains(form) }) ? entry.word : nil
         }
     }
-    private var cancellabels: Set<AnyCancellable> = []
-    
-    init() {
-        model = DataManager.shared.getLocalFile(type: .dictionary) ?? DictionaryModel(version: "", content: [])
-        $model
-            .sink { [unowned self] sinkModel in
-                words = sinkModel.content
-                    .sorted { $0.tatar.lowercased() < $1.tatar.lowercased() }
-                    .map(IndexedWord.init)
-                needData = words.isEmpty
-                filter(searchQuery)
-                currentVersion = sinkModel.version
-            }
-            .store(in: &cancellabels)
-        $searchQuery
-            .sink(receiveValue: { [unowned self] searchQueryValue in
-                filter(searchQueryValue)
-            })
-            .store(in: &cancellabels)
-    }
-    
-    func update() {
-        isLoading = true
-        NetworkManager.shared.getModel(of: .dictionary) { [weak self] (model: DictionaryModel?) in
-            DispatchQueue.main.async {
-                self?.isLoading = false
-                if let model = model {
-                    self?.model = model
-                }
-            }
-        }
+
+    func setWords(_ content: [Word]) {
+        words = content.sorted { $0.tatar.lowercased() < $1.tatar.lowercased() }.map(IndexedWord.init)
+        filter(searchQuery)
     }
 }

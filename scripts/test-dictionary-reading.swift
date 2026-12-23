@@ -9,7 +9,7 @@ struct DictionaryReadingRegression {
 
     static func main() throws {
         let decoder = JSONDecoder()
-        let oldData = #"{"tatar":"белем","oldTatar":"عِلْم","ru":["знание"],"explanationTt":"Кеше туплаган мәгълүмат."}"#.data(using: .utf8)!
+        let oldData = #"{"id":"w1","tatar":"белем","oldTatar":"عِلْم","ru":["знание"],"explanationTt":"Кеше туплаган мәгълүмат."}"#.data(using: .utf8)!
         let old = try decoder.decode(Word.self, from: oldData)
         precondition(old.readingTt == nil && old.visibleReadingTt == nil)
         precondition(matches(old, " БЕЛЕМ ") && matches(old, "علم") && matches(old, "ЗНАНИЕ"))
@@ -17,7 +17,7 @@ struct DictionaryReadingRegression {
         let oldEncoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as! [String: Any]
         precondition(!oldEncoded.keys.contains("readingTt"))
 
-        let newData = #"{"tatar":"белем","oldTatar":"عِلْم","ru":["знание"],"explanationTt":"Кеше туплаган мәгълүмат.","readingTt":"гыйлем"}"#.data(using: .utf8)!
+        let newData = #"{"id":"w1","tatar":"белем","oldTatar":"عِلْم","ru":["знание"],"explanationTt":"Кеше туплаган мәгълүмат.","readingTt":"гыйлем"}"#.data(using: .utf8)!
         let word = try decoder.decode(Word.self, from: newData)
         precondition(word.visibleReadingTt == "гыйлем")
         for query in ["белем", "علم", "знание", "мәгълүмат", " ГЫЙЛЕМ ", "[гыйлем]"] {
@@ -28,14 +28,14 @@ struct DictionaryReadingRegression {
         let roundTrip = try decoder.decode(Word.self, from: encoded)
         precondition(roundTrip == word)
 
-        precondition(Word(tatar: "гыйлем", oldTatar: "علم", readingTt: " ГЫЙЛЕМ ").visibleReadingTt == nil)
-        precondition(Word(tatar: "йолдыз", oldTatar: "يولدز", readingTt: " и\u{0306}олдыз ").visibleReadingTt == nil)
-        precondition(Word(tatar: "аб-и хәят", oldTatar: "آب حيات", readingTt: "аб-и   хәят").visibleReadingTt == nil)
-        precondition(Word(tatar: "белем", oldTatar: "علم", readingTt: " \n ").visibleReadingTt == nil)
-        precondition(Word(tatar: "белем", oldTatar: "علم", readingTt: " гыйлем ").visibleReadingTt == "гыйлем")
+        precondition(Word(id: "example", tatar: "гыйлем", oldTatar: "علم", readingTt: " ГЫЙЛЕМ ").visibleReadingTt == nil)
+        precondition(Word(id: "example", tatar: "йолдыз", oldTatar: "يولدز", readingTt: " и\u{0306}олдыз ").visibleReadingTt == nil)
+        precondition(Word(id: "example", tatar: "аб-и хәят", oldTatar: "آب حيات", readingTt: "аб-и   хәят").visibleReadingTt == nil)
+        precondition(Word(id: "example", tatar: "белем", oldTatar: "علم", readingTt: " \n ").visibleReadingTt == nil)
+        precondition(Word(id: "example", tatar: "белем", oldTatar: "علم", readingTt: " гыйлем ").visibleReadingTt == "гыйлем")
 
         for reading in ["null", "42", #"["гыйлем"]"#] {
-            let raw = "{\"tatar\":\"белем\",\"oldTatar\":\"علم\",\"readingTt\":" + reading + "}"
+            let raw = "{\"id\":\"w1\",\"tatar\":\"белем\",\"oldTatar\":\"علم\",\"readingTt\":" + reading + "}"
             let decoded = try decoder.decode(Word.self, from: Data(raw.utf8))
             precondition(decoded.readingTt == nil && decoded.visibleReadingTt == nil)
         }

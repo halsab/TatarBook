@@ -10,48 +10,34 @@ import SwiftUI
 struct TestView: View {
     
     @EnvironmentObject var appManager: AppManager
-    @StateObject private var vm: TestViewModel
-    let session: ReadingDataSession
-
-    init(session: ReadingDataSession = ReadingDataSession(source: .prod)) {
-        self.session = session
-        _vm = StateObject(wrappedValue: TestViewModel(session: session))
-    }
-    
+    @StateObject private var vm = TestViewModel()
     var body: some View {
             NavigationView {
                 MainContentView(
-                    isLoading: $vm.isLoading,
-                    showReloadButton: $vm.needData,
+                    isLoading: .constant(appManager.isLoading && appManager.course == nil),
+                    showReloadButton: .constant(appManager.course == nil),
                     contentView: AnyView(
                         TestContentView(
-                            tests: $vm.tests,
+                            tests: .constant(appManager.course?.tests.content ?? []),
                             selectedTests: $vm.selectedTests
                         )
                     )
                 ) {
-                    updateIfNeed()
+                    appManager.updateConfig()
                 }
                 .navigationTitle(Text("Тест"))
                 .navigationBarTitleDisplayMode(.inline)
             }
             .navigationViewStyle(.stack)
-            .onAppear {
-                updateIfNeed()
-            }
-        .onChange(of: appManager.readingVersion(for: .test)) { _ in updateIfNeed() }
+        .onChange(of: appManager.course?.manifest) { _, _ in
+            vm.selectedTests.formIntersection(appManager.course?.tests.content ?? [])
+        }
         #if DEBUG
         .safeAreaInset(edge: .bottom) {
-            if session.source == .dev && (vm.devLoadFailed || appManager.devConfigFailed) {
+            if appManager.updateFailed && appManager.source == .dev {
                 VStack(spacing: 4) {
-                    Text("Dev: мәгълүматны йөкләп булмады.")
-                        .font(.footnote)
-                    Button("Кабатларга") {
-                        if appManager.devConfigFailed {
-                            appManager.refreshDevReadingConfig()
-                        }
-                        if vm.devLoadFailed { updateIfNeed() }
-                    }
+                    Text("Dev: мәгълүматны йөкләп булмады.").font(.footnote)
+                    Button("Кабатларга") { appManager.updateConfig() }
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
@@ -59,16 +45,6 @@ struct TestView: View {
             }
         }
         #endif
-    }
-
-    private func updateIfNeed() {
-        appManager.updateReadingFileIfNeed(.test, session: session, currentVersion: vm.currentVersion,
-                                           isNoInfo: vm.needData) { expectedVersion in
-            vm.update(expectedVersion: expectedVersion) {
-                let version = appManager.readingVersion(for: .test)
-                return version.isEmpty ? nil : version
-            }
-        }
     }
 }
 

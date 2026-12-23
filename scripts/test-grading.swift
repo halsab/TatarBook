@@ -3,13 +3,22 @@ import Foundation
 @main
 struct GradingRegression {
     private static let rtl = "\u{2067}ب\u{2069}"
-    private static let identicalLabels = Question(text: "RTL choices", wrongAnswers: [rtl, "wrong"], correctAnswer: rtl)
-    private static let ordinary = Question(text: "Second question", wrongAnswers: ["wrong", "another"], correctAnswer: "correct")
+    private static let identicalLabels = fixture(text: "RTL choices", wrongAnswers: [rtl, "wrong"], correctAnswer: rtl)
+    private static let ordinary = fixture(text: "Second question", wrongAnswers: ["wrong", "another"], correctAnswer: "correct")
+
+    private static func fixture(text: String, wrongAnswers: [String], correctAnswer: String) -> Question {
+        let options = wrongAnswers.enumerated().map {
+            Question.Option(id: "wrong-\($0.offset)", text: $0.element, isCorrect: false)
+        }
+        return Question(id: text, text: text, options: options + [
+            .init(id: "correct", text: correctAnswer, isCorrect: true)
+        ])
+    }
 
     static func main() {
         for _ in 0..<24 {
             let vm = TestGameViewModel()
-            let tests: Set<Test> = [Test(name: "Regression", questions: [identicalLabels, ordinary])]
+            let tests: Set<Test> = [Test(id: "test", name: "Regression", questions: [identicalLabels, ordinary])]
             vm.start(tests: [])
             precondition(vm.round == nil && vm.questionsCount == 0)
             vm.start(tests: tests)
@@ -43,7 +52,7 @@ struct GradingRegression {
             precondition(!vm.gameOver && vm.score == 1)
 
             let correctFinish = TestGameViewModel()
-            correctFinish.start(tests: [Test(name: "Final", questions: [identicalLabels])])
+            correctFinish.start(tests: [Test(id: "test", name: "Final", questions: [identicalLabels])])
             let only = correctFinish.round!
             let keyed = only.options.first { $0.isCorrect }!
             correctFinish.select(optionID: keyed.id, roundID: only.id)

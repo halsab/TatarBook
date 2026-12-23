@@ -1,10 +1,13 @@
 name: Grading and iOS build
 
 on:
+  push:
+    branches: [dev]
   pull_request:
     paths:
       - 'TatarBook/**'
       - 'TatarBook.xcodeproj/**'
+      - 'scripts/test-course.swift'
       - 'scripts/test-grading.swift'
       - 'scripts/test-dictionary-reading.swift'
       - '.github/workflows/grading.yml'
@@ -20,6 +23,17 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+      - name: Check published course contract
+        run: |
+          mkdir -p "$RUNNER_TEMP/course"
+          for file in manifest book test dictionary; do
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/halsab/Database/f6e98ee07f6e84ac5087f46ce714c046066b9464/TatarBook/$file.json" -o "$RUNNER_TEMP/course/$file.json"
+          done
+          xcrun swiftc -swift-version 5 TatarBook/Protocols/Serializable.swift \
+            $(find TatarBook/Models -name '*.swift') \
+            TatarBook/Services/{DataManager,NetworkManager}.swift scripts/test-course.swift \
+            -o "$RUNNER_TEMP/check-course"
+          "$RUNNER_TEMP/check-course" "$RUNNER_TEMP/course"
       - name: Run grading regression against the app model
         run: |
           xcrun swiftc -swift-version 5 \
@@ -40,4 +54,7 @@ jobs:
         run: |
           xcodebuild -project TatarBook.xcodeproj -target TatarBook \
             -configuration Debug -sdk iphonesimulator \
+            CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -project TatarBook.xcodeproj -target TatarBook \
+            -configuration Release -sdk iphonesimulator \
             CODE_SIGNING_ALLOWED=NO build

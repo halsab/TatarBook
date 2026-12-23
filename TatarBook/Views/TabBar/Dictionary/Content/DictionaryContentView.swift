@@ -12,11 +12,10 @@ struct DictionaryContentView: View {
     @Binding var searchQuery: String
     var body: some View {
         List {
-            ForEach(filteredWords, id: \.self) { word in
+            ForEach(filteredWords) { word in
                 WordView(word: word)
             }
         }
-        .id(UUID())
         .listStyle(.plain)
         .searchable(text: $searchQuery, prompt: Text("Сүзне яза башлагыз...")) {}
     }

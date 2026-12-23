@@ -33,20 +33,20 @@ struct SettingsView: View {
                     #if DEBUG
                     Section {
                         Picker(selection: Binding(
-                            get: { appManager.readingSession.source },
+                            get: { appManager.source },
                             set: { appManager.selectReadingSource($0) }
                         )) {
                             Text("Prod").tag(ReadingDataSource.prod)
                             Text("Dev").tag(ReadingDataSource.dev)
                         } label: {
-                            Text("Китап һәм тест чыганагы")
+                            Text("Мәгълүмат чыганагы")
                                 .font(.system(.body, design: .rounded))
                         }
                         .pickerStyle(.menu)
-                        if appManager.readingSession.source == .dev && appManager.devConfigFailed {
-                            Text("Dev конфигурациясен йөкләп булмады. Китап һәм тест өчен Prod кулланылмады.")
+                        if appManager.updateFailed {
+                            Text("Мәгълүматны яңартып булмады.")
                                 .foregroundStyle(.secondary)
-                            Button("Кабатларга") { appManager.refreshDevReadingConfig() }
+                            Button("Кабатларга") { appManager.updateConfig() }
                         }
                     }
                     #endif
@@ -67,7 +67,7 @@ struct SettingsView: View {
                 A(\(appVersion)) \
                 B(\(appManager.readingVersion(for: .book))) \
                 T(\(appManager.readingVersion(for: .test))) \
-                D(\(appManager.config.files.first(where: { $0.name == FileType.dictionary.rawValue })?.version ?? ""))
+                D(\(appManager.readingVersion(for: .dictionary)))
                 """
                 )
                 .font(.system(.footnote, design: .monospaced))

@@ -8,6 +8,6 @@
 import Foundation
 
 struct TestModel: Serializable {
-    let version: String
+    let revision: Int
     let content: [Test]
 }

@@ -15,8 +15,8 @@ struct DictionaryView: View {
     var body: some View {
         NavigationView {
             MainContentView(
-                isLoading: $vm.isLoading,
-                showReloadButton: $vm.needData,
+                isLoading: .constant(false),
+                showReloadButton: .constant(appManager.course == nil),
                 contentView: AnyView(
                     DictionaryContentView(
                         filteredWords: $vm.filteredWords,
@@ -24,7 +24,7 @@ struct DictionaryView: View {
                     )
                 )
             ) {
-                updateIfNeed()
+                appManager.updateConfig()
             }
             .navigationTitle(Text("Сүзлек"))
             .navigationBarTitleDisplayMode(.inline)
@@ -48,8 +48,8 @@ struct DictionaryView: View {
             }
         }
         .navigationViewStyle(.stack)
-        .onAppear {
-            updateIfNeed()
+        .onChange(of: appManager.course?.manifest.file(.dictionary)?.sha256, initial: true) { _, _ in
+            vm.setWords(appManager.course?.dictionary.content ?? [])
         }
     }
     
@@ -65,11 +65,6 @@ struct DictionaryView: View {
             .accessibilityValue(Text(vm.filteredWords.count, format: .number))
     }
 
-    private func updateIfNeed() {
-        appManager.updateFileIfNeed(.dictionary, vm.currentVersion, isNoInfo: vm.needData) {
-            vm.update()
-        }
-    }
 }
 
 struct DictionaryView_Previews: PreviewProvider {

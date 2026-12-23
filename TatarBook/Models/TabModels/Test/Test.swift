@@ -7,7 +7,8 @@
 
 import Foundation
 
-struct Test: Serializable {
+struct Test: Serializable, Identifiable {
+    let id: String
     let name: String
     let questions: [Question]
 }

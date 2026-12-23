@@ -83,12 +83,12 @@ struct WordView: View {
 struct WordView_Previews: PreviewProvider {
     static var previews: some View {
         Group {
-            WordView(word: Word(tatar: "tatar", oldTatar: "old tatar"))
+            WordView(word: Word(id: "example", tatar: "tatar", oldTatar: "old tatar"))
                 .previewLayout(.sizeThatFits)
-            WordView(word: Word(tatar: "белем", oldTatar: "عِلْم", ru: ["знание"], explanationTt: "Кеше туплаган мәгълүмат.", readingTt: "гыйлем"))
+            WordView(word: Word(id: "example", tatar: "белем", oldTatar: "عِلْم", ru: ["знание"], explanationTt: "Кеше туплаган мәгълүмат.", readingTt: "гыйлем"))
                 .frame(width: 320)
                 .previewLayout(.sizeThatFits)
-            WordView(word: Word(tatar: "тереклек суы", oldTatar: "آب حيات", ru: ["живая вода", "вода бессмертия"], readingTt: "аб-и хәят"))
+            WordView(word: Word(id: "example", tatar: "тереклек суы", oldTatar: "آب حيات", ru: ["живая вода", "вода бессмертия"], readingTt: "аб-и хәят"))
                 .frame(width: 320)
                 .environment(\.dynamicTypeSize, .accessibility2)
                 .previewLayout(.sizeThatFits)
