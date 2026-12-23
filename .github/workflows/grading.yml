@@ -6,6 +6,7 @@ on:
       - 'TatarBook/**'
       - 'TatarBook.xcodeproj/**'
       - 'scripts/test-grading.swift'
+      - 'scripts/test-dictionary-reading.swift'
       - '.github/workflows/grading.yml'
 
 permissions:
@@ -28,6 +29,13 @@ jobs:
             TatarBook/Views/TabBar/Test/Content/TestGameViewModel.swift \
             scripts/test-grading.swift -o "$RUNNER_TEMP/tatarbook-grading"
           "$RUNNER_TEMP/tatarbook-grading"
+      - name: Run dictionary reading regression against the app model
+        run: |
+          xcrun swiftc -swift-version 5 \
+            TatarBook/Protocols/Serializable.swift \
+            TatarBook/Models/TabModels/Dictionary/Word.swift \
+            scripts/test-dictionary-reading.swift -o "$RUNNER_TEMP/tatarbook-reading"
+          "$RUNNER_TEMP/tatarbook-reading"
       - name: Build iOS without signing
         run: |
           xcodebuild -project TatarBook.xcodeproj -target TatarBook \

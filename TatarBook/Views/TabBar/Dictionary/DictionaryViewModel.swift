@@ -26,23 +26,8 @@ class DictionaryViewModel: ObservableObject {
 
         init(_ word: Word) {
             self.word = word
-            var values = [word.tatar, word.oldTatar] + (word.ru ?? [])
-            if let explanation = word.explanationTt {
-                values.append(explanation)
-            }
-            forms = values.map(DictionaryViewModel.searchForm).filter { !$0.isEmpty }
+            forms = word.indexedSearchForms
         }
-    }
-
-    private static func searchForm(_ value: String) -> String {
-        let canonical = value
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .precomposedStringWithCanonicalMapping
-            .lowercased()
-        // Ignore Arabic vowel, shadda and sukun marks, not letters or hamza.
-        return String(String.UnicodeScalarView(canonical.unicodeScalars.filter {
-            !(0x064B...0x0652).contains($0.value) && $0.value != 0x0670
-        }))
     }
 
     private func filter(_ query: String) {
@@ -52,7 +37,7 @@ class DictionaryViewModel: ObservableObject {
             return
         }
 
-        let form = Self.searchForm(trimmed)
+        let form = Word.searchForm(trimmed)
         filteredWords = form.isEmpty ? [] : words.compactMap { entry in
             entry.forms.contains(where: { $0.contains(form) }) ? entry.word : nil
         }
