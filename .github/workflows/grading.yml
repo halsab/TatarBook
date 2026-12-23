@@ -27,11 +27,11 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/course"
           for file in manifest book test dictionary; do
-            curl -fsSL --retry 3 "https://raw.githubusercontent.com/halsab/Database/f6e98ee07f6e84ac5087f46ce714c046066b9464/TatarBook/$file.json" -o "$RUNNER_TEMP/course/$file.json"
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/halsab/Database/f7d80d29612b1679cd4205a6115f70d9a2e245c5/TatarBook/$file.json" -o "$RUNNER_TEMP/course/$file.json"
           done
           xcrun swiftc -swift-version 5 TatarBook/Protocols/Serializable.swift \
             $(find TatarBook/Models -name '*.swift') \
-            TatarBook/Services/{DataManager,NetworkManager}.swift scripts/test-course.swift \
+            TatarBook/Services/{DataManager,NetworkManager}.swift TatarBook/Views/TabBar/Book/BookViewModel.swift scripts/test-course.swift \
             -o "$RUNNER_TEMP/check-course"
           "$RUNNER_TEMP/check-course" "$RUNNER_TEMP/course"
       - name: Run grading regression against the app model

@@ -14,6 +14,8 @@ struct TextView: View {
             if let title = textContent.title {
                 Text(.init(title))
                     .font(.system(.title3, design: .serif))
+                    .padding(.horizontal, 40)
+                    .frame(minHeight: 40)
                     .bold()
                     .multilineTextAlignment(.center)
                     .padding(.bottom, 8)

@@ -9,6 +9,8 @@ import Foundation
 
 struct ContentModel: Serializable, Identifiable {
     enum Kind: String, Codable { case chapter, block }
+    enum Role: String, Codable { case section, lesson, practice, answer, reading, reference }
+    let role: Role?
     let id: String
     let kind: Kind
     let title: String?

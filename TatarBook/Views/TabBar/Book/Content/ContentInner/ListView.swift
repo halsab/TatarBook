@@ -14,6 +14,8 @@ struct ListView: View {
             if let title = textContent.title {
                 Text(.init(title))
                     .font(.system(.headline, design: .serif))
+                    .padding(.horizontal, 40)
+                    .frame(minHeight: 40)
             }
             
             if let texts = textContent.texts {

@@ -13,6 +13,8 @@ struct RuleView: View {
         VStack(spacing: 8) {
             Text(.init("Кагыйдә"))
                 .font(.system(.headline, design: .serif))
+                .padding(.horizontal, 40)
+                .frame(minHeight: 40)
             VStack(alignment: .leading) {
                 ForEach(rule, id: \.self) { text in
                     Text(.init(text))

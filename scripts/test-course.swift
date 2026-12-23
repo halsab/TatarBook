@@ -2,6 +2,53 @@ import Foundation
 
 @main
 struct CourseRegression {
+    static func checkReader(_ book: BookModel) {
+        let suite = "book.test." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let reader = BookViewModel(book, source: "Dev", defaults: defaults)
+        let index = reader.index
+        precondition(index.chapters.count == 102 && index.nodes.count == 346)
+        let route = index.chapters.filter { index.nodes[$0]!.inSequence }
+        precondition(route.count == 57 && route.first == "l006" && route.last == "l100")
+        precondition(index.neighbor("l008", step: 1)?.id == "l010")
+        precondition(index.neighbor("l010", step: -1)?.id == "l008")
+        precondition(index.neighbor("l100", step: 1) == nil)
+        precondition(index.nodes["l007"]?.role == .answer)
+        precondition(index.results("ХӘРЕФНЕ ТАНУ").first?.id == "l008")
+        for (query, block) in [("Муса", "b0076"), ("قامش", "b0206"), ("Бә: аста бер", "b0031"),
+                                ("ت", "b0031"), ("тоташу һәм ара", "b0032")] {
+            let hits = index.results(query)
+            precondition(hits.contains { $0.id == block }, query)
+            precondition(hits.allSatisfy { BookSearch.match(query, in: $0.text) != nil })
+        }
+        let marked = "⁧عِلْم⁩"
+        let range = BookSearch.match("علم", in: marked)!
+        precondition(String(marked[range]) == "عِلْم")
+        precondition(index.results("  ").isEmpty)
+        precondition(reader.last == nil && reader.saved.isEmpty)
+        reader.toggle("b0076")
+        reader.toggle("b0031")
+        var place = index.place("b0032")!
+        place.fraction = 0.41
+        reader.remember(place)
+        let restored = BookViewModel(book, source: "Dev", defaults: defaults)
+        precondition(restored.last == place && restored.saved == ["b0031", "b0076"])
+        precondition(BookViewModel(book, source: "Prod", defaults: defaults).saved.isEmpty)
+        restored.toggle("b0031")
+        precondition(restored.saved == ["b0076"])
+        restored.open("b0076")
+        precondition(restored.path == [.page(index.place("b0076")!)])
+        place.chapter = "moved"
+        precondition(index.restored(place)?.chapter == "l008")
+        place.block = "removed"
+        place.parents = ["l021", "l013"]
+        precondition(index.restored(place)?.chapter == "l013")
+        place.chapter = "l008"
+        precondition(index.restored(place)?.block == nil)
+        print("PASS: outline, reading order, search, Unicode, marks, position and fallback")
+    }
+
     static func main() async throws {
         let root = URL(fileURLWithPath: CommandLine.arguments[1])
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -11,6 +58,7 @@ struct CourseRegression {
             try Data(contentsOf: root.appendingPathComponent(path))
         }
         let course = try await loader.update(fetch: read)
+        checkReader(course.book)
         precondition(course.book.content.count == 7 && course.dictionary.content.count == 6019)
         precondition(course.tests.content.flatMap(\.questions).count == 308)
         let saved = try loader.store.read()
