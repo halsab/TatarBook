@@ -52,6 +52,7 @@ jobs:
             scripts/test-dictionary-reading.swift -o "$RUNNER_TEMP/tatarbook-reading"
           "$RUNNER_TEMP/tatarbook-reading"
       - name: Build iOS without signing
+        if: ${{ !cancelled() }}
         run: |
           xcodebuild -project TatarBook.xcodeproj -target TatarBook \
             -configuration Debug -sdk iphonesimulator \

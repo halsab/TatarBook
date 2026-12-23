@@ -47,12 +47,12 @@ struct CourseRegression {
         precondition(restored.saved == ["b0076"])
         restored.open("b0076")
         precondition(restored.path == [.page(index.place("b0076")!)])
-        place.chapter = "moved"
+        place = ReadingPlace(chapter: "moved", block: place.block)
         precondition(index.restored(place)?.chapter == "l008")
         place.block = "removed"
         place.parents = ["l021", "l013"]
         precondition(index.restored(place)?.chapter == "l013")
-        place.chapter = "l008"
+        place = ReadingPlace(chapter: "l008", block: "removed")
         precondition(index.restored(place)?.block == nil)
         print("PASS: outline, reading order, search, Unicode, marks, position and fallback")
     }
