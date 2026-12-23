@@ -53,7 +53,7 @@ struct ContentsView: View {
                 frames = values
                 guard !restored, let id = place.block, let rect = values[id], rect.height > 0 else { return }
                 restored = true
-                scroll.scrollTo(y: max(0, rect.minY + rect.height * CGFloat(place.fraction) - 8))
+                scroll.scrollTo(y: place.offset(in: rect))
             }
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 max(0, geometry.contentOffset.y + geometry.contentInsets.top)
@@ -91,16 +91,9 @@ struct ContentsView: View {
         guard reader.path.last == .page(place, highlight: highlight) || reader.path.isEmpty else { return }
         guard reader.index.nodes[place.chapter]?.contents?.contains(where: { $0.kind == .block }) == true else { return }
         guard moved, !frames.isEmpty else { reader.remember(place); return }
-        let line = top + 8
-        let ordered = frames.sorted { $0.value.minY < $1.value.minY }
-        guard let entry = ordered.first(where: { $0.value.maxY > line }) ?? ordered.last,
-              var target = reader.index.place(entry.key) else { return }
-        if top <= 1 {
-            target.block = nil
-        } else {
-            target.fraction = Double(max(0, min(1, (line - entry.value.minY) / max(entry.value.height, 1))))
+        if let visible = reader.index.visiblePlace(chapter: place.chapter, top: top, frames: frames) {
+            reader.remember(visible)
         }
-        reader.remember(target)
     }
 }
 

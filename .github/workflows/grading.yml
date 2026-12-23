@@ -17,7 +17,8 @@ permissions:
 
 jobs:
   grading:
-    runs-on: macos-26
+    # Exercise both architectures across dev pushes and PR validation.
+    runs-on: ${{ github.event_name == 'push' && 'macos-15-intel' || 'macos-26' }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2

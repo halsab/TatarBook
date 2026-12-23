@@ -29,6 +29,13 @@ struct CourseRegression {
         precondition(reader.last == nil && reader.saved.isEmpty)
         reader.toggle("b0076")
         reader.toggle("b0031")
+        let frames = ["b0029": CGRect(x: 0, y: 80, width: 320, height: 100),
+                      "b0030": CGRect(x: 0, y: 200, width: 320, height: 600)]
+        let half = index.visiblePlace(chapter: "l008", top: 492, frames: frames)!
+        precondition(half.block == "b0030" && half.fraction == 0.5)
+        precondition(half.offset(in: CGRect(x: 0, y: 110, width: 390, height: 400)) == 302)
+        precondition(index.visiblePlace(chapter: "l008", top: 0, frames: frames)?.block == nil)
+        precondition(index.visiblePlace(chapter: "l008", top: 181, frames: frames)?.fraction == 0)
         var place = index.place("b0032")!
         place.fraction = 0.41
         reader.remember(place)

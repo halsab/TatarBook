@@ -6,6 +6,10 @@ struct ReadingPlace: Hashable, Codable {
     var block: String?
     var fraction: Double = 0
     var parents: [String] = []
+
+    func offset(in bounds: CGRect) -> CGFloat {
+        max(0, bounds.minY + bounds.height * CGFloat(fraction) - 8)
+    }
 }
 
 enum BookRoute: Hashable {
@@ -152,6 +156,16 @@ struct BookIndex {
             return place(id)
         }
         return nil
+    }
+
+    func visiblePlace(chapter: String, top: CGFloat, frames: [String: CGRect]) -> ReadingPlace? {
+        guard top > 1 else { return place(chapter) }
+        let line = top + 8
+        let ordered = frames.filter { $0.value.height > 0 }.sorted { $0.value.minY < $1.value.minY }
+        guard let entry = ordered.first(where: { $0.value.maxY > line }) ?? ordered.last,
+              var target = place(entry.key), target.chapter == chapter else { return nil }
+        target.fraction = Double(max(0, min(1, (line - entry.value.minY) / entry.value.height)))
+        return target
     }
 
     func neighbor(_ id: String, step: Int) -> ContentModel? {
