@@ -53,7 +53,25 @@ struct WordView: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
+    @ViewBuilder
     private var historicalSpelling: some View {
+        if let reading = word.visibleReadingTt {
+            VStack(alignment: .trailing, spacing: 4) {
+                historicalWord
+                Text(verbatim: "[" + reading + "]")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing)
+                    .environment(\.layoutDirection, .leftToRight)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(Text("Укылышы: \(reading)"))
+            }
+        } else {
+            historicalWord
+        }
+    }
+
+    private var historicalWord: some View {
         Text(.init(word.oldTatar))
             .font(.system(.title, design: .serif))
             .foregroundColor(.accentColor)
@@ -64,6 +82,16 @@ struct WordView: View {
 
 struct WordView_Previews: PreviewProvider {
     static var previews: some View {
-        WordView(word: Word(tatar: "tatar", oldTatar: "old tatar"))
+        Group {
+            WordView(word: Word(tatar: "tatar", oldTatar: "old tatar"))
+                .previewLayout(.sizeThatFits)
+            WordView(word: Word(tatar: "белем", oldTatar: "عِلْم", ru: ["знание"], explanationTt: "Кеше туплаган мәгълүмат.", readingTt: "гыйлем"))
+                .frame(width: 320)
+                .previewLayout(.sizeThatFits)
+            WordView(word: Word(tatar: "тереклек суы", oldTatar: "آب حيات", ru: ["живая вода", "вода бессмертия"], readingTt: "аб-и хәят"))
+                .frame(width: 320)
+                .environment(\.dynamicTypeSize, .accessibility2)
+                .previewLayout(.sizeThatFits)
+        }
     }
 }
