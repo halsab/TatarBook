@@ -23,6 +23,20 @@ extension ContentModel {
     var blockLabel: String {
         heading ?? ((hTable ?? vTable) != nil ? "Таблица" : "Өзек")
     }
+    // Bookmarks use authored headings only, never the synthesized block label.
+    var bookmarkHeading: String? {
+        [title, text?.title, list?.title].compactMap { $0 }.first {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
+    var bookmarkExcerpt: String? {
+        let headings = [title, text?.title, list?.title].compactMap { $0 }
+        return passages.first {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !headings.contains($0)
+        }
+    }
+
     var inSequence: Bool {
         guard kind == .chapter else { return false }
         switch role {

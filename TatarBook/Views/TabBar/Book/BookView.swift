@@ -7,6 +7,7 @@ struct BookView: View {
         if let course = app.course {
             BookContentView(book: course.book, source: app.source.rawValue)
                 .id("\(app.source.rawValue)-\(course.book.revision)")
+                .tint(app.tintColor)
                 #if DEBUG
                 .safeAreaInset(edge: .bottom) {
                     if app.updateFailed && app.source == .dev {
@@ -26,6 +27,18 @@ struct BookView: View {
     }
 }
 
+// Use the system's floating glass bar and scroll-edge effect on iOS 26.
+// On older systems remove the bar background, not the native bar or controls.
+struct BookNavigationBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.toolbarBackground(.automatic, for: .navigationBar)
+        } else {
+            content.toolbarBackground(.hidden, for: .navigationBar)
+        }
+    }
+}
+
 struct BookToolbar: ViewModifier {
     @EnvironmentObject private var reader: BookViewModel
     let current: String?
@@ -36,6 +49,7 @@ struct BookToolbar: ViewModifier {
         content
             .navigationTitle("Китап")
             .navigationBarTitleDisplayMode(.inline)
+            .modifier(BookNavigationBackground())
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button("Эчтәлек", systemImage: "list.bullet") { showOutline = true }
@@ -60,6 +74,7 @@ struct BookToolbar: ViewModifier {
 }
 
 struct BookOutline: View {
+    @EnvironmentObject private var app: AppManager
     @Environment(\.dismiss) private var dismiss
     let current: String?
     let index: BookIndex
@@ -89,30 +104,36 @@ struct BookOutline: View {
                     let open = expanded.contains(item.id)
                     let children = item.contents ?? []
                     let expandable = children.contains { $0.kind == .chapter || (current == item.id && $0.heading != nil) }
-                    HStack(spacing: 4) {
+                    HStack {
+                        Button {
+                            select(item.id)
+                        } label: {
+                            Text(.init(item.title ?? item.blockLabel))
+                                .font(.system(item.kind == .chapter ? .body : .callout, design: .serif))
+                                .fontWeight(current == item.id ? .semibold : .regular)
+                                .foregroundStyle(current == item.id ? app.tintColor :
+                                    (item.kind == .chapter ? Color.primary : Color.secondary))
+                                .multilineTextAlignment(.leading)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(current == item.id ? .isSelected : [])
+
                         if expandable {
                             Button {
                                 if open { expanded.remove(item.id) } else { expanded.insert(item.id) }
                             } label: {
                                 Image(systemName: open ? "chevron.down" : "chevron.forward")
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(app.tintColor)
                                     .frame(width: 44, height: 44)
                                     .contentShape(Rectangle())
                             }
+                            .buttonStyle(.borderless)
                             .accessibilityLabel((open ? "Ябарга: " : "Ачарга: ") + (item.title ?? ""))
                         }
-                        Button {
-                            select(item.id)
-                        } label: {
-                            Text(verbatim: item.title ?? item.blockLabel)
-                                .font(item.kind == .chapter ? .body : .callout)
-                                .fontWeight(current == item.id ? .bold : .regular)
-                                .foregroundStyle(current == item.id ? Color.accentColor : Color.primary)
-                                .multilineTextAlignment(.leading)
-                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                .contentShape(Rectangle())
-                        }
                     }
-                    .buttonStyle(.borderless)
                     .padding(.leading, CGFloat(index.parents[item.id]?.count ?? 0) * 12)
                     .id(item.id)
                 }
@@ -126,6 +147,7 @@ struct BookOutline: View {
             }
             .navigationTitle("Эчтәлек")
             .navigationBarTitleDisplayMode(.inline)
+            .modifier(BookNavigationBackground())
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Ябарга", systemImage: "xmark") { dismiss() }
@@ -134,5 +156,6 @@ struct BookOutline: View {
                 }
             }
         }
+        .tint(app.tintColor)
     }
 }

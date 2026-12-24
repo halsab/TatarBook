@@ -27,6 +27,23 @@ struct CourseRegression {
         let range = BookSearch.match("علم", in: marked)!
         precondition(String(marked[range]) == "عِلْم")
         precondition(index.results("  ").isEmpty)
+        // A saved excerpt must not acquire an invented heading or repeat its real heading.
+        func bookmarkBlock(text: TextContent? = nil, list: TextContent? = nil,
+                           table: [TableSimpleCellContent]? = nil, rule: [String]? = nil) -> ContentModel {
+            ContentModel(role: nil, id: "bookmark-fixture", kind: .block, title: nil,
+                         text: text, list: list, vTable: table, hTable: nil, rule: rule, contents: nil)
+        }
+        let titled = bookmarkBlock(text: TextContent(title: "Башлам", texts: ["Башлам", "Өзекнең эчтәлеге"], footer: nil))
+        precondition(titled.bookmarkHeading == "Башлам" && titled.bookmarkExcerpt == "Өзекнең эчтәлеге")
+        let untitled = bookmarkBlock(text: TextContent(title: nil, texts: ["   ", "Өзек"], footer: nil))
+        precondition(untitled.bookmarkHeading == nil && untitled.bookmarkExcerpt == "Өзек")
+        let list = bookmarkBlock(list: TextContent(title: "Исемлек", texts: ["Беренче юл"], footer: nil))
+        precondition(list.bookmarkHeading == "Исемлек" && list.bookmarkExcerpt == "Беренче юл")
+        let rule = bookmarkBlock(rule: ["Кагыйдәнең чын тексты"])
+        precondition(rule.heading == "Кагыйдә" && rule.bookmarkHeading == nil && rule.bookmarkExcerpt == "Кагыйдәнең чын тексты")
+        let table = bookmarkBlock(table: [TableSimpleCellContent(head: "Хәреф", rows: ["А"])])
+        precondition(table.bookmarkHeading == nil && table.bookmarkExcerpt == "Хәреф")
+        precondition(index.neighbor(route.first!, step: -1) == nil)
         precondition(reader.last == nil && reader.saved.isEmpty)
         reader.toggle("b0076")
         reader.toggle("b0031")

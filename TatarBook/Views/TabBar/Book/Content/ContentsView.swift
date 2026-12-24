@@ -105,11 +105,10 @@ private struct BookBlock: View {
         let saved = reader.saved.contains(item.id)
         let label = saved ? "Кыстыргычны бетерергә" : "Кыстыргыч өстәргә"
         let symbol = saved ? "bookmark.fill" : "bookmark"
-        let visible = saved || item.heading != nil
         ContentView(title: item.blockLabel, content: item)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 4)
-            .padding(.top, visible && item.heading == nil ? 44 : 4)
+            .padding(.top, saved && item.heading == nil ? 44 : 4)
             .padding(.bottom, 6)
             .contentShape(Rectangle())
             .contextMenu {
@@ -119,10 +118,10 @@ private struct BookBlock: View {
             }
             .accessibilityAction(named: Text(label)) { reader.toggle(item.id) }
             .overlay(alignment: .topTrailing) {
-                if visible {
+                if saved {
                     Button { reader.toggle(item.id) } label: {
-                        Image(systemName: symbol)
-                            .foregroundStyle(saved ? Color.accentColor : Color.secondary)
+                        Image(systemName: "bookmark.fill")
+                            .foregroundStyle(.tint)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
@@ -140,32 +139,32 @@ private struct LessonLinks: View {
     var body: some View {
         let previous = reader.index.neighbor(chapter, step: -1)
         let next = reader.index.neighbor(chapter, step: 1)
-        if previous != nil || next != nil {
-            Divider()
-            VStack(spacing: 10) {
-                if let next {
-                    Button { reader.open(next.id) } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text("Киләсе дәрес").font(.caption)
-                                Text(verbatim: next.title ?? "").font(.system(.headline, design: .serif))
-                            }
-                            .multilineTextAlignment(.leading)
-                            Spacer()
-                            Image(systemName: "chevron.forward")
-                        }
-                        .padding(8)
-                    }
-                    .buttonStyle(.bordered)
+        Divider()
+        HStack {
+            Button {
+                if let previous { reader.open(previous.id) }
+            } label: {
+                HStack {
+                    Image(systemName: "chevron.backward")
+                    Text("Алдагы дәрес")
                 }
-                if let previous {
-                    Button { reader.open(previous.id) } label: {
-                        Label("Алдагы дәрес", systemImage: "chevron.backward")
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    }
-                    .accessibilityHint(previous.title ?? "")
-                }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, minHeight: 44)
             }
+            .disabled(previous == nil)
+
+            Button {
+                if let next { reader.open(next.id) }
+            } label: {
+                HStack {
+                    Text("Киләсе дәрес")
+                    Image(systemName: "chevron.forward")
+                }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .disabled(next == nil)
         }
+        .buttonStyle(.bordered)
     }
 }
