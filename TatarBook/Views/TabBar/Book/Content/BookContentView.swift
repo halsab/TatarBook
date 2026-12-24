@@ -12,29 +12,16 @@ struct BookContentView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     BookTitle(text: "Иске имля")
-                    if let place = reader.last, let chapter = reader.index.nodes[place.chapter] {
+                    if let place = reader.last, reader.index.nodes[place.chapter] != nil {
                         Button {
                             reader.path.append(.page(place))
                         } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Label("Дәвам итәргә", systemImage: "book")
-                                        .font(.subheadline)
-                                    Text(verbatim: chapter.title ?? "")
-                                        .font(.system(.headline, design: .serif))
-                                        .foregroundStyle(.primary)
-                                    if let id = place.block, let block = reader.index.nodes[id] {
-                                        Text(verbatim: block.heading ?? block.passages.first ?? block.blockLabel)
-                                            .font(.callout).foregroundStyle(.secondary).lineLimit(2)
-                                    }
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.forward")
-                            }
-                            .multilineTextAlignment(.leading)
-                            .padding()
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(.secondary.opacity(0.35)))
+                            Text("Дәвам итәргә")
+                                .underline()
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.borderless)
                     }
                     ForEach(reader.index.roots) { node in
                         NavigationLinkView(node: node)
