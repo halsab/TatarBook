@@ -128,7 +128,9 @@ struct BookOutline: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Ябарга") { dismiss() }
+                    Button("Ябарга", systemImage: "xmark") { dismiss() }
+                        .labelStyle(.iconOnly)
+                        .accessibilityLabel("Ябарга")
                 }
             }
         }
