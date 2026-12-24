@@ -25,9 +25,14 @@ struct BookmarksPage: View {
                 if let item = reader.index.nodes[id] {
                     Button { reader.open(id) } label: {
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(verbatim: reader.index.path(id)).font(.caption).foregroundStyle(.secondary)
-                            Text(verbatim: item.blockLabel).font(.system(.headline, design: .serif))
-                            if let text = item.passages.first(where: { $0 != item.heading }) {
+                            let path = reader.index.path(id)
+                            if !path.isEmpty {
+                                Text(verbatim: path).font(.caption).foregroundStyle(.secondary)
+                            }
+                            if let title = item.bookmarkHeading {
+                                Text(verbatim: title).font(.system(.headline, design: .serif))
+                            }
+                            if let text = item.bookmarkExcerpt {
                                 Text(verbatim: text).font(.system(.body, design: .serif)).lineLimit(2)
                             }
                         }
@@ -48,11 +53,12 @@ struct BookmarksPage: View {
         .overlay {
             if reader.saved.isEmpty {
                 ContentUnavailableView("Кыстыргычлар юк", systemImage: "bookmark",
-                    description: Text("Китапта кыстыргыч билгесенә басыгыз яки өзекне басып тотыгыз."))
+                    description: Text("Кыстыргыч өстәр өчен китаптагы өзеккә басып торыгыз."))
             }
         }
         .navigationTitle("Кыстыргычлар")
         .navigationBarTitleDisplayMode(.inline)
+        .modifier(BookNavigationBackground())
     }
 }
 
@@ -61,8 +67,12 @@ struct BookSearchPage: View {
     @State private var hits: [BookIndex.Hit] = []
     @State private var applied = ""
 
+    private var query: String {
+        reader.query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     var body: some View {
-        List(hits) { hit in
+        List(query == applied ? hits : []) { hit in
             Button { reader.open(hit.id, highlight: true) } label: {
                 VStack(alignment: .leading, spacing: 6) {
                     let path = reader.index.path(hit.id)
@@ -88,13 +98,18 @@ struct BookSearchPage: View {
         .textInputAutocapitalization(.never)
         .navigationTitle("Китаптан эзләү")
         .navigationBarTitleDisplayMode(.inline)
+        .modifier(BookNavigationBackground())
         .overlay {
-            if hits.isEmpty && !applied.isEmpty {
-                ContentUnavailableView("Бернәрсә дә табылмады", systemImage: "magnifyingglass")
+            if query.isEmpty {
+                ContentUnavailableView("Китаптан эзләү", systemImage: "magnifyingglass",
+                    description: Text("Эзләү өчен сүз яки сүзтезмә кертегез."))
+            } else if query == applied && hits.isEmpty {
+                ContentUnavailableView("Бернәрсә дә табылмады", systemImage: "magnifyingglass",
+                    description: Text("Башка сүз яки сүзтезмә белән эзләп карагыз."))
             }
         }
         .task(id: reader.query) {
-            let query = reader.query.trimmingCharacters(in: .whitespacesAndNewlines)
+            let query = self.query
             guard query != applied else { return }
             if !query.isEmpty { try? await Task.sleep(for: .milliseconds(130)) }
             guard !Task.isCancelled else { return }
