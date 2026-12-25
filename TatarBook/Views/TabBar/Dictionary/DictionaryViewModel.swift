@@ -17,6 +17,7 @@ final class DictionaryViewModel {
     @ObservationIgnored private var searchTask: Task<Void, Never>?
     @ObservationIgnored private var indexGeneration = UUID()
     @ObservationIgnored private var searchGeneration = UUID()
+    @ObservationIgnored private var lastRequestedQuery: DictionarySearchQuery?
 
     deinit {
         indexTask?.cancel()
@@ -29,9 +30,10 @@ final class DictionaryViewModel {
         let generation = UUID()
         indexGeneration = generation
         searchGeneration = UUID()
+        lastRequestedQuery = nil
         index = nil
-        filteredWords = []
         isSearching = !content.isEmpty
+        filteredWords = []
         guard !content.isEmpty else { return }
 
         indexTask = Task.detached(priority: .userInitiated) { [weak self] in
@@ -48,22 +50,24 @@ final class DictionaryViewModel {
     }
 
     private func filter() {
+        guard let index else { return }
+        let query = DictionarySearchQuery(searchQuery)
+        guard query != lastRequestedQuery else { return }
+        lastRequestedQuery = query
         searchTask?.cancel()
         let generation = UUID()
         searchGeneration = generation
-        guard let index else { return }
 
-        if searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if query == .all {
             filteredWords = index.words
             isSearching = false
             return
         }
 
-        let query = searchQuery
-        filteredWords = []
         isSearching = true
+        filteredWords = []
         searchTask = Task.detached(priority: .userInitiated) { [weak self] in
-            guard let matches = index.matches(query, isCancelled: { Task.isCancelled }),
+            guard let matches = index.matches(query: query, isCancelled: { Task.isCancelled }),
                   !Task.isCancelled else { return }
             await self?.publish(matches, generation: generation)
         }
