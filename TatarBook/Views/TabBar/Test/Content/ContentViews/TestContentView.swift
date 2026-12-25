@@ -8,8 +8,12 @@
 import SwiftUI
 
 struct TestContentView: View {
-    @Binding var tests: [Test]
-    @Binding var selectedTests: Set<Test>
+    let tests: [Test]
+    @Binding var selectedTestIDs: Set<Test.ID>
+
+    private var selectedTests: [Test] {
+        tests.filter { selectedTestIDs.contains($0.id) }
+    }
     var body: some View {
         if tests.isEmpty {
             ContentUnavailableView("Әлегә тестлар юк", systemImage: "list.number")
@@ -19,23 +23,33 @@ struct TestContentView: View {
     }
 
     private var testList: some View {
-        VStack {
+        let selection = selectedTests
+        return VStack {
             Text("Узарга теләгән тестларны сайлагыз")
                 .font(.system(.body, design: .serif))
                 .foregroundColor(.secondary)
             ScrollView {
                 ForEach(tests) { test in
-                    TestSelectionRowView(selectedTests: $selectedTests, test: test)
-                        .padding(.horizontal)
-                        .padding(.top, 8)
+                    TestSelectionRowView(
+                        test: test,
+                        isSelected: selectedTestIDs.contains(test.id)
+                    ) {
+                        if selectedTestIDs.contains(test.id) {
+                            selectedTestIDs.remove(test.id)
+                        } else {
+                            selectedTestIDs.insert(test.id)
+                        }
+                    }
+                    .padding(.horizontal)
+                    .padding(.top, 8)
                 }
             }
             Spacer()
-            if !selectedTests.isEmpty {
+            if !selection.isEmpty {
                 NavigationLink {
-                    TestGameView(tests: selectedTests)
+                    TestGameView(tests: selection)
                 } label: {
-                    Text(.init("Тестны башларга (\(selectedTests.count)/\(tests.count))"))
+                    Text(.init("Тестны башларга (\(selection.count)/\(tests.count))"))
                         .font(.system(.title3, design: .serif))
                         .bold()
                         .frame(maxWidth: .infinity)
@@ -50,9 +64,8 @@ struct TestContentView: View {
 }
 
 struct TestContentView_Previews: PreviewProvider {
-    @State private static var tests: [Test] = []
-    @State private static var selectedTests: Set<Test> = []
+    @State private static var selectedTestIDs: Set<Test.ID> = []
     static var previews: some View {
-        TestContentView(tests: $tests, selectedTests: $selectedTests)
+        TestContentView(tests: [], selectedTestIDs: $selectedTestIDs)
     }
 }

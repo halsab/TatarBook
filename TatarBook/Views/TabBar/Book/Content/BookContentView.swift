@@ -2,8 +2,10 @@ import SwiftUI
 
 struct BookContentView: View {
     @StateObject private var reader: BookViewModel
+    private let book: BookModel
 
     init(book: BookModel, source: String) {
+        self.book = book
         _reader = StateObject(wrappedValue: BookViewModel(book, source: source))
     }
 
@@ -30,6 +32,7 @@ struct BookContentView: View {
             }
         }
         .environmentObject(reader)
+        .onChange(of: book.version) { _, _ in reader.replaceBook(book) }
     }
 }
 

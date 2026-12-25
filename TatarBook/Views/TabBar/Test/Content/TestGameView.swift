@@ -11,9 +11,9 @@ struct TestGameView: View {
     
     @Environment(\.presentationMode) var presentationMode
     @StateObject private var vm = TestGameViewModel()
-    private let tests: Set<Test>
+    private let tests: [Test]
     
-    init(tests: Set<Test>) {
+    init(tests: [Test]) {
         self.tests = tests
     }
     

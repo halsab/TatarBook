@@ -3,7 +3,7 @@ import Foundation
 
 @main
 struct CourseRegression {
-    static func checkReader(_ book: BookModel) {
+    static func checkSnapshotReader(_ book: BookModel) {
         let suite = "book.test." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -28,7 +28,7 @@ struct CourseRegression {
         ]
         let actualAnswers = Set(index.nodes.values.filter { $0.role == .answer }.map(\.id))
         precondition(actualAnswers == Set(expectedAnswerAnchors.keys))
-        precondition(index.answerAnchors == expectedAnswerAnchors)
+        precondition(index.revealAnchors.filter { index.nodes[$0.key]?.role == .answer } == expectedAnswerAnchors)
         var visibleIDs = Set<String>()
         func collectVisible(_ items: [ContentModel]) {
             for item in items {
@@ -40,12 +40,11 @@ struct CourseRegression {
         for (answer, anchor) in expectedAnswerAnchors {
             precondition(!visibleIDs.contains(answer) && visibleIDs.contains(anchor))
             precondition(!index.chapters.contains(answer))
-            precondition(index.answers(at: anchor).contains { $0.id == answer })
-            precondition(index.reveals(at: anchor).contains { $0.id == answer })
-            precondition(index.reveals(at: answer).isEmpty)
+            precondition(index.reveal(at: anchor)?.id == answer)
+            precondition(index.reveal(at: answer) == nil)
             let target = index.place(answer)!
             precondition(target.reveal == answer && target.withoutReveal == index.place(anchor))
-            precondition(index.reveals(on: target.chapter).contains { $0.id == answer && $0.kind == .answer })
+            precondition(index.reveal(at: anchor)?.kind == .answer)
             let contents = index.nodes[answer]!.contents!
             precondition(!contents.isEmpty)
             for block in contents {
@@ -61,17 +60,15 @@ struct CourseRegression {
         }
         // A genuine lesson whose title happens to mention answers stays visible.
         precondition(visibleIDs.contains("l016") && visibleIDs.contains("l083"))
-        let twoAnswers = index.reveals(on: "l020")
-        precondition(twoAnswers.map(\.id) == ["l018", "l019"])
-        precondition(twoAnswers.map(\.typeLabel) == ["Җавап 1", "Җавап 2"])
-        precondition(twoAnswers.map(\.title) == ["Йә турындагы җавап", "Соңгы тамга турындагы җавап"])
+        precondition(index.reveal(at: "b0068")?.title == "Йә турындагы җавап")
+        precondition(index.reveal(at: "b0071")?.title == "Соңгы тамга турындагы җавап")
         // Different questions on the same page must not share a reveal button.
-        precondition(index.reveals(at: "b0068").map(\.id) == ["l018"])
-        precondition(index.reveals(at: "b0071").map(\.id) == ["l019"])
-        precondition(index.reveals(at: "l020").isEmpty)
-        precondition(index.reveals(at: "l011").map(\.id) == ["l012"])
+        precondition(index.reveal(at: "b0068")?.id == "l018")
+        precondition(index.reveal(at: "b0071")?.id == "l019")
+        precondition(index.reveal(at: "l020") == nil)
+        precondition(index.reveal(at: "l011")?.id == "l012")
         // Check the marked translations when testing the exact current dev package.
-        if book.revision >= 3 {
+        do {
             let expected = Dictionary(uniqueKeysWithValues: stride(from: 201, through: 243, by: 2).map {
                 (String(format: "b%04d", $0), String(format: "b%04d", $0 - 1))
             })
@@ -80,39 +77,11 @@ struct CourseRegression {
             // Every published reveal belongs to its own block or chapter heading.
             precondition(Set(index.revealAnchors.values).count == index.revealAnchors.count)
             for (id, anchor) in expected {
-                precondition(index.reveals(at: anchor).map(\.id) == [id])
+                precondition(index.reveal(at: anchor)?.id == id)
                 precondition(visibleIDs.contains(anchor) && !visibleIDs.contains(id))
                 precondition(index.place(id)?.withoutReveal == index.place(anchor))
             }
         }
-        // Typed blocks use an optional wire field, and no title heuristics.
-        let typedJSON = """
-        {"revision":1,"links":[],"content":[{"id":"l1","kind":"chapter","role":"reading","title":"Уку","contents":[
-          {"id":"b1","kind":"block","text":{"title":"Иске имля","texts":["علم"],"style":"arabic"}},
-          {"id":"b2","kind":"block","reveal":"translation","text":{"title":"Хәзерге татарча","texts":["Белем"]}},
-          {"id":"b3","kind":"block","reveal":"answer","text":{"title":"Бер үк исем","texts":["Җавап"]}},
-          {"id":"b4","kind":"block","reveal":"answer","text":{"title":"Бер үк исем","texts":["Икенче җавап"]}},
-          {"id":"b5","kind":"block","reveal":"hint","text":{"texts":["Киңәш"]}},
-          {"id":"b6","kind":"block","text":{"title":"Хәзерге татарча","texts":["Гадәти текст"]}},
-          {"id":"b7","kind":"block","reveal":"future","text":{"texts":["Киләчәк"]}}
-        ]}]}
-        """
-        let typedBook = try! JSONDecoder().decode(BookModel.self, from: Data(typedJSON.utf8))
-        let typed = BookIndex(typedBook)
-        precondition(typed.children(of: "l1").map(\.id) == ["b1", "b6", "b7"])
-        let helpers = typed.reveals(on: "l1")
-        precondition(helpers.map(\.id) == ["b2", "b3", "b4", "b5"])
-        precondition(helpers.map(\.kind) == [.translation, .answer, .answer, .hint])
-        precondition(helpers.map(\.typeLabel) == ["Тәрҗемә", "Җавап 1", "Җавап 2", "Ярдәм"])
-        precondition(helpers[1].title == helpers[2].title && helpers[3].title == nil)
-        precondition(typed.place("b2")?.reveal == "b2")
-        precondition(typed.restored(ReadingPlace(chapter: "l1", block: "b2")) == typed.place("b2"))
-        precondition(typed.results("Белем", scope: "l1").contains { $0.id == "b2" })
-        precondition(typed.reveals(on: "missing").isEmpty)
-        precondition(typed.reveals(at: "b1").map(\.id) == helpers.map(\.id))
-        precondition(typed.reveals(at: "l1").isEmpty && typed.reveals(at: "b6").isEmpty)
-        precondition(typed.reveals(at: "b1").map(\.typeLabel) == ["Тәрҗемә", "Җавап 1", "Җавап 2", "Ярдәм"])
-
         precondition(index.results("ХӘРЕФНЕ ТАНУ", scope: "l008").first?.id == "l008")
         precondition(index.results("ХӘРЕФНЕ ТАНУ", scope: "l013").isEmpty)
         precondition(index.results("камыш", scope: "l102").contains { $0.id == "l082" })
@@ -186,7 +155,201 @@ struct CourseRegression {
         precondition(index.restored(place)?.block == nil)
         reader.remember(index.place("b0048")!)
         precondition(reader.last == index.place("l011"))
-        print("PASS: outline, reading order, all 25 answer associations, saved references, scoped search, Unicode, marks, position and fallback")
+        print("PASS: explicit course snapshot")
+    }
+
+    // Exercise every published package without freezing its authoring counts or identifiers.
+    static func checkReaderInvariants(_ book: BookModel) {
+        let index = BookIndex(book)
+        var raw: [String: ContentModel] = [:]
+        func visitRaw(_ nodes: [ContentModel]) {
+            for node in nodes {
+                precondition(raw.updateValue(node, forKey: node.id) == nil)
+                visitRaw(node.contents ?? [])
+            }
+        }
+        visitRaw(book.content)
+        precondition(Set(index.nodes.keys) == Set(raw.keys))
+        var visible = Set<String>()
+        func visitVisible(_ nodes: [ContentModel]) {
+            for node in nodes {
+                precondition(visible.insert(node.id).inserted)
+                visitVisible(index.children(of: node.id))
+            }
+        }
+        visitVisible(index.roots)
+        precondition(Set(index.revealAnchors.values).count == index.revealAnchors.count)
+        for (id, node) in raw {
+            if let anchor = node.revealFor, node.revealKind != nil {
+                precondition(index.revealAnchors[id] == anchor, "Incorrect explicit reveal: " + id)
+            }
+            if let owner = index.revealContaining(id) {
+                guard let anchor = index.revealAnchors[owner],
+                      let place = index.place(id) else { preconditionFailure("Lost reveal " + id) }
+                precondition(visible.contains(anchor) && !visible.contains(id))
+                precondition(index.reveal(at: anchor)?.id == owner)
+                precondition(place.reveal == owner && place.withoutReveal == index.place(anchor))
+            } else {
+                precondition(visible.contains(id), "Lost content " + id)
+                precondition(index.place(id) != nil)
+            }
+        }
+        let route = index.chapters.filter { index.nodes[$0]?.inSequence == true }
+        for (position, id) in route.enumerated() {
+            let previous = position > 0 ? route[position - 1] : nil
+            let next = position + 1 < route.count ? route[position + 1] : nil
+            precondition(index.neighbor(id, step: -1)?.id == previous)
+            precondition(index.neighbor(id, step: 1)?.id == next)
+        }
+        // Every stored ID resolves; deletion/reordering are exercised separately in fixtures.
+        for id in raw.keys {
+            if let place = index.place(id) {
+                precondition(index.restored(place) == place)
+            }
+        }
+        print("PASS: general course invariants")
+    }
+
+    static func checkSyntheticReader() {
+        let json = """
+        {"version":"0.0.1","links":[],"content":[
+          {"id":"l1","kind":"chapter","role":"reading","title":"Уку","contents":[
+            {"id":"b1","kind":"block","text":{"title":"Иске имля","texts":["⁧عِلْم⁩"],"style":"arabic"}},
+            {"id":"b3","kind":"block","text":{"texts":["Икенче күнегү"]}},
+            {"id":"b2","kind":"block","reveal":"translation","revealFor":"b1","text":{"title":"Хәзерге татарча","texts":["Белем"]}},
+            {"id":"b4","kind":"block","reveal":"answer","revealFor":"b3","text":{"texts":["Җавап"]}},
+            {"id":"b5","kind":"block","text":{"title":"Хәзерге татарча","texts":["Гадәти текст"]}},
+            {"id":"b6","kind":"block","reveal":"hint","revealFor":"b5","text":{"texts":["Киңәш"]}},
+            {"id":"b7","kind":"block","reveal":"future","text":{"texts":["Киләчәк"]}}
+          ]},
+          {"id":"l2","kind":"chapter","role":"practice","title":"Күнегү","contents":[{"id":"b8","kind":"block","text":{"texts":["Бирем"]}}]},
+          {"id":"l3","kind":"chapter","role":"answer","revealFor":"l2","title":"Җаваплар","contents":[{"id":"b9","kind":"block","text":{"texts":["Чишелеш"]}}]}
+        ]}
+        """
+        let book = try! JSONDecoder().decode(BookModel.self, from: Data(json.utf8))
+        checkReaderInvariants(book)
+        let suite = "book.test." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let reader = BookViewModel(book, source: "Dev", defaults: defaults)
+        let index = reader.index
+        precondition(index.children(of: "l1").map(\.id) == ["b1", "b3", "b5", "b7"])
+        precondition(index.revealAnchors == ["b2":"b1", "b4":"b3", "b6":"b5", "l3":"l2"])
+        precondition(index.reveal(at: "b1")?.kind == .translation)
+        precondition(index.reveal(at: "b3")?.kind == .answer)
+        precondition(index.reveal(at: "b5")?.kind == .hint)
+        precondition(index.reveal(at: "b6") == nil)
+        precondition(index.place("b2")?.reveal == "b2")
+        precondition(index.results("Белем", scope: "l1").contains { $0.id == "b2" })
+        precondition(index.results("Белем", scope: "l2").isEmpty)
+        precondition(index.results("Чишелеш", scope: "l2").contains { $0.id == "b9" })
+        precondition(index.path("b9").contains("Күнегү"))
+        precondition(index.results("  ").isEmpty)
+        // A saved excerpt must not acquire an invented heading or repeat its real heading.
+        func bookmarkBlock(text: TextContent? = nil, list: TextContent? = nil,
+                           table: [TableSimpleCellContent]? = nil, rule: [String]? = nil) -> ContentModel {
+            ContentModel(role: nil, id: "bookmark-fixture", kind: .block, title: nil,
+                         text: text, list: list, vTable: table, hTable: nil, rule: rule, contents: nil)
+        }
+        let titled = bookmarkBlock(text: TextContent(title: "Башлам", texts: ["Башлам", "Өзекнең эчтәлеге"], footer: nil))
+        precondition(titled.bookmarkHeading == "Башлам" && titled.bookmarkExcerpt == "Өзекнең эчтәлеге")
+        let untitled = bookmarkBlock(text: TextContent(title: nil, texts: ["   ", "Өзек"], footer: nil))
+        precondition(untitled.bookmarkHeading == nil && untitled.bookmarkExcerpt == "Өзек")
+        let list = bookmarkBlock(list: TextContent(title: "Исемлек", texts: ["Беренче юл"], footer: nil))
+        precondition(list.bookmarkHeading == "Исемлек" && list.bookmarkExcerpt == "Беренче юл")
+        let rule = bookmarkBlock(rule: ["Кагыйдәнең чын тексты"])
+        precondition(rule.heading == "Кагыйдә" && rule.bookmarkHeading == nil && rule.bookmarkExcerpt == "Кагыйдәнең чын тексты")
+        let table = bookmarkBlock(table: [TableSimpleCellContent(head: "Хәреф", rows: ["А"])])
+        precondition(table.bookmarkHeading == nil && table.bookmarkExcerpt == "Хәреф")
+        let marked = "⁧عِلْم⁩"
+        let range = BookSearch.match("علم", in: marked)!
+        precondition(String(marked[range]) == "عِلْم")
+        precondition(index.results("علم").contains { $0.id == "b1" })
+        precondition(index.restored(ReadingPlace(chapter: "l3", block: "b9")) == index.place("b9"))
+        var place = index.place("b3")!
+        place.fraction = 0.41
+        reader.remember(place)
+        reader.toggle("b1")
+        let restored = BookViewModel(book, source: "Dev", defaults: defaults)
+        precondition(restored.last == place && restored.saved == ["b1"])
+        precondition(BookViewModel(book, source: "Prod", defaults: defaults).saved.isEmpty)
+        precondition(index.restored(ReadingPlace(chapter: "l1", block: "removed"))?.block == nil)
+        let frames = ["b1": CGRect(x: 0, y: 80, width: 320, height: 100),
+                      "b3": CGRect(x: 0, y: 200, width: 320, height: 600)]
+        let half = index.visiblePlace(chapter: "l1", top: 492, frames: frames)!
+        precondition(half.block == "b3" && half.fraction == 0.5)
+        precondition(half.offset(in: CGRect(x: 0, y: 110, width: 390, height: 400)) == 302)
+        reader.open("l1")
+        reader.step(from: "l1", step: 1)
+        precondition(reader.path == [.page(index.place("l2")!)])
+        reader.step(from: "l2", step: -1)
+        precondition(reader.path == [.page(index.place("l1")!)])
+
+        // Invalid or duplicate associations are never silently lost
+        // by the renderer (strict publisher/client validation is tested separately).
+        let duplicate = json.replacingOccurrences(of: "\"revealFor\":\"b3\"", with: "\"revealFor\":\"b1\"")
+        let duplicateBook = try! JSONDecoder().decode(BookModel.self, from: Data(duplicate.utf8))
+        let duplicateIndex = BookIndex(duplicateBook)
+        precondition(duplicateIndex.reveal(at: "b1")?.id == "b2")
+        precondition(duplicateIndex.children(of: "l1").contains { $0.id == "b4" })
+        let missing = json.replacingOccurrences(of: "\"revealFor\":\"b3\"", with: "\"revealFor\":\"missing\"")
+        let missingBook = try! JSONDecoder().decode(BookModel.self, from: Data(missing.utf8))
+        let missingIndex = BookIndex(missingBook)
+        precondition(missingIndex.children(of: "l1").contains { $0.id == "b4" })
+        // A foreground package change must retain route and reading-place IDs.
+        let changedJSON = json.replacingOccurrences(of: "\"0.0.1\"", with: "\"0.0.2\"")
+            .replacingOccurrences(of: "Икенче күнегү", with: "Яңартылган күнегү")
+        let changedBook = try! JSONDecoder().decode(BookModel.self, from: Data(changedJSON.utf8))
+        reader.replaceBook(changedBook)
+        precondition(reader.path == [.page(place)])
+        precondition(reader.last == place && reader.saved == ["b1"])
+        precondition(reader.index.results("Яңартылган").contains { $0.id == "b3" })
+        let unspecified = json.replacingOccurrences(of: ",\"revealFor\":\"b5\"", with: "")
+        let unspecifiedBook = try! JSONDecoder().decode(BookModel.self, from: Data(unspecified.utf8))
+        let unspecifiedIndex = BookIndex(unspecifiedBook)
+        precondition(unspecifiedIndex.reveal(at: "b5") == nil)
+        precondition(unspecifiedIndex.children(of: "l1").contains { $0.id == "b6" })
+        print("PASS: independent reader fixture, reveal anchors, navigation, search and restoration")
+    }
+
+    static func checkRevealValidation(_ course: Course) throws {
+        let json = """
+        {"version":"\(course.book.version)","links":[],"content":[
+          {"id":"fixture-l1","kind":"chapter","role":"reading","title":"Уку","contents":[
+            {"id":"fixture-b1","kind":"block","text":{"texts":["Бер"]}},
+            {"id":"fixture-b2","kind":"block","text":{"texts":["Ике"]}},
+            {"id":"fixture-b3","kind":"block","reveal":"translation","revealFor":"fixture-b1","text":{"texts":["Тәрҗемә"]}},
+            {"id":"fixture-b4","kind":"block","reveal":"hint","revealFor":"fixture-b2","text":{"texts":["Киңәш"]}}
+          ]},
+          {"id":"fixture-l2","kind":"chapter","role":"reading","title":"Икенче","contents":[
+            {"id":"fixture-b5","kind":"block","text":{"texts":["Өч"]}}
+          ]}
+        ]}
+        """
+        func candidate(_ text: String) throws -> Course {
+            let book = try JSONDecoder().decode(BookModel.self, from: Data(text.utf8))
+            return Course(manifest: course.manifest, book: book, tests: course.tests, dictionary: course.dictionary)
+        }
+        try candidate(json).validate()
+        for invalid in [
+            json.replacingOccurrences(of: "\"revealFor\":\"fixture-b2\"", with: "\"revealFor\":\"fixture-b1\""),
+            json.replacingOccurrences(of: "\"revealFor\":\"fixture-b2\"", with: "\"revealFor\":\"missing\""),
+            json.replacingOccurrences(of: "\"revealFor\":\"fixture-b2\"", with: "\"revealFor\":\"fixture-b4\""),
+            json.replacingOccurrences(of: "\"revealFor\":\"fixture-b2\"", with: "\"revealFor\":\"fixture-b5\""),
+            json.replacingOccurrences(of: "\"revealFor\":\"fixture-b2\"", with: "\"revealFor\":\"fixture-b3\""),
+            json.replacingOccurrences(of: ",\"revealFor\":\"fixture-b2\"", with: "")
+        ] {
+            do {
+                try candidate(invalid).validate()
+                fatalError("accepted invalid helper anchor")
+            } catch CourseError.invalidContent {}
+        }
+        print("PASS: explicit anchor validation and rejection of invalid relationships")
+    }
+
+    static func incrementPatch(_ version: String) -> String {
+        let components = version.split(separator: ".").map { Int($0)! }
+        return "\(components[0]).\(components[1]).\(components[2] + 1)"
     }
 
     static func main() async throws {
@@ -197,10 +360,23 @@ struct CourseRegression {
         func read(_ path: String) throws -> Data {
             try Data(contentsOf: root.appendingPathComponent(path))
         }
+        let initial = await loader.cachedCourse()
+        precondition(initial == nil)
         let course = try await loader.update(fetch: read)
-        checkReader(course.book)
-        precondition(course.book.content.count == 7 && course.dictionary.content.count == 6019)
-        precondition(course.tests.content.flatMap(\.questions).count == 308)
+        let installed = await loader.cachedCourse()
+        precondition(installed?.manifest == course.manifest)
+        let restarted = CourseLoader(source: .prod, directory: tmp)
+        let offline = await restarted.cachedCourse()
+        precondition(offline?.manifest == course.manifest)
+        checkReaderInvariants(course.book)
+        checkSyntheticReader()
+        try checkRevealValidation(course)
+        // Snapshot expectations are deliberately opt-in; new content is not a regression.
+        if CommandLine.arguments.dropFirst(2).contains("--snapshot") {
+            checkSnapshotReader(course.book)
+            precondition(course.book.content.count == 7 && course.dictionary.content.count == 6019)
+            precondition(course.tests.content.flatMap(\.questions).count == 308)
+        }
         let saved = try loader.store.read()
         let cached = try saved.validated()
         precondition(cached.manifest == course.manifest)
@@ -209,12 +385,18 @@ struct CourseRegression {
             return try read(path)
         }
 
+        precondition(CourseVersion("0.0.10")! > CourseVersion("0.0.9")!)
+        precondition(CourseVersion("0.1.0")! > CourseVersion("0.0.999")!)
+        for noncanonical in ["01.0.0", "1.0", "1.0.0-beta", "-1.0.0", "1.0.9007199254740992"] {
+            precondition(CourseVersion(noncanonical) == nil)
+        }
+
         let old = saved.manifest
         let changed = old.files.map { file in
-            file.name == .test ? Manifest.File(name: .test, path: file.path, revision: file.revision + 1,
+            file.name == .test ? Manifest.File(name: .test, path: file.path, version: incrementPatch(file.version),
                                                sha256: CourseArchive.checksum(Data("valid".utf8))) : file
         }
-        let next = Manifest(schemaVersion: 1, revision: old.revision + 1, files: changed)
+        let next = Manifest(schemaVersion: 1, version: incrementPatch(old.version), files: changed)
         do {
             _ = try await loader.update { path in
                 if path == "manifest.json" { return try JSONEncoder().encode(next) }
@@ -223,14 +405,60 @@ struct CourseRegression {
             }
             fatalError("accepted corrupt update")
         } catch CourseError.invalidDownload {}
+        let retained = await loader.cachedCourse()
+        precondition(retained?.manifest == old)
         let after = try loader.store.read().validated()
         precondition(after.manifest == old)
+        // A changed file with unchanged version must be rejected before downloading.
+        let staleFiles = old.files.map { file in
+            file.name == .test ? Manifest.File(name: .test, path: file.path, version: file.version,
+                                               sha256: CourseArchive.checksum(Data("different".utf8))) : file
+        }
+        let stale = Manifest(schemaVersion: 1, version: incrementPatch(old.version), files: staleFiles)
+        do {
+            _ = try await loader.update { path in
+                precondition(path == "manifest.json")
+                return try JSONEncoder().encode(stale)
+            }
+            fatalError("accepted stale file version")
+        } catch CourseError.staleVersion {}
+        let kept = await loader.cachedCourse()
+        precondition(kept?.manifest == old)
+
         let bad = CourseLink(from: "missing", to: "other", kind: .word, surface: nil)
-        let book = BookModel(revision: course.book.revision, links: [bad], content: course.book.content)
+        let book = BookModel(version: course.book.version, links: [bad], content: course.book.content)
         do {
             try Course(manifest: old, book: book, tests: course.tests, dictionary: course.dictionary).validate()
             fatalError("accepted broken link")
         } catch CourseError.invalidContent {}
-        print("PASS: real package, offline read, reuse, integrity, failed update and reference checks")
+        // Exercise an actual partial upgrade without relying on fixed course contents.
+        let priorTest = old.file(.test)!
+        let newTests = TestModel(version: incrementPatch(priorTest.version), content: course.tests.content)
+        let testBytes = try JSONEncoder().encode(newTests)
+        let newEntries = old.files.map { file in
+            file.name == .test ? Manifest.File(name: .test, path: file.path, version: newTests.version,
+                                               sha256: CourseArchive.checksum(testBytes)) : file
+        }
+        let upgraded = Manifest(schemaVersion: 1, version: incrementPatch(old.version), files: newEntries)
+        let upgradedCourse = try await loader.update { path in
+            if path == "manifest.json" { return try JSONEncoder().encode(upgraded) }
+            precondition(path == "test.json")
+            return testBytes
+        }
+        precondition(upgradedCourse.manifest == upgraded)
+        precondition(upgradedCourse.tests.version == newTests.version)
+        let newCache = await loader.cachedCourse()
+        precondition(newCache?.manifest == upgraded)
+        let newLoader = CourseLoader(source: .prod, directory: tmp)
+        let storedUpgrade = await newLoader.cachedCourse()
+        precondition(storedUpgrade?.manifest == upgraded)
+        do {
+            _ = try await loader.update { path in
+                precondition(path == "manifest.json")
+                return try JSONEncoder().encode(old)
+            }
+            fatalError("accepted stale manifest version")
+        } catch CourseError.staleVersion {}
+        print("PASS: real package, offline read, hash reuse, semver, atomic upgrade and rejection")
     }
 }

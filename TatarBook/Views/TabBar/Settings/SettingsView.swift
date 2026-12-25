@@ -43,13 +43,23 @@ struct SettingsView: View {
                                 .font(.system(.body, design: .rounded))
                         }
                         .pickerStyle(.menu)
-                        if appManager.updateFailed {
-                            Text("Мәгълүматны яңартып булмады.")
-                                .foregroundStyle(.secondary)
-                            Button("Кабатларга") { appManager.updateConfig() }
-                        }
                     }
                     #endif
+                    Section("Мәгълүматны яңарту") {
+                        if appManager.isLoading {
+                            ProgressView("Яңартуларны тикшерү…")
+                        } else if appManager.updateFailed {
+                            Text("Мәгълүматны яңартып булмады. Сакланган мәгълүмат күрсәтелә.")
+                                .foregroundStyle(.secondary)
+                        }
+                        if let lastSuccess = appManager.lastSuccess {
+                            LabeledContent("Соңгы тикшерү", value: lastSuccess.formatted(date: .abbreviated, time: .shortened))
+                        }
+                        Button(appManager.updateFailed ? "Кабатларга" : "Яңартуларны тикшерергә") {
+                            appManager.updateConfig()
+                        }
+                        .disabled(appManager.isLoading)
+                    }
                     Section {
                         VStack(spacing: 8) {
                             Text("Бу кушымта «Иман» нәшрияте тарафыннан бастыралган «Иске татар имлясы буенча дәреслек» нигезендә ясалды.")
@@ -79,9 +89,6 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .navigationViewStyle(.stack)
-        .onAppear {
-            appManager.updateConfig()
-        }
     }
 }
 

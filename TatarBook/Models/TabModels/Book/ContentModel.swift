@@ -24,9 +24,11 @@ struct ContentModel: Serializable, Identifiable {
     let rule: [String]?
     
     let contents: [ContentModel]?
-    // Optional on the wire: old data has no marker and unknown future values
-    // remain ordinary readable content instead of invalidating the course.
+    // Ordinary content has no reveal marker. Course validation requires
+    // a recognized reveal type and an explicit owner for each helper.
     var reveal: String? = nil
+    // Required for a recognized reveal; ordinary content omits this field.
+    var revealFor: String? = nil
 
     var revealKind: BookRevealKind? {
         if kind == .chapter, role == .answer { return .answer }

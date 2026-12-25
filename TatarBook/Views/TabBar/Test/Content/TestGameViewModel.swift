@@ -30,7 +30,7 @@ class TestGameViewModel: ObservableObject {
 
     var questionsCount: Int { questions.count }
 
-    func start(tests: Set<Test>) {
+    func start(tests: [Test]) {
         guard round == nil else { return }
         questions = tests.flatMap { $0.questions }.shuffled()
         showQuestion(number: 1)

@@ -8,7 +8,7 @@
 import Foundation
 
 struct BookModel: Serializable {
-    let revision: Int
+    let version: String
     let links: [CourseLink]
     let content: [ContentModel]
 }
