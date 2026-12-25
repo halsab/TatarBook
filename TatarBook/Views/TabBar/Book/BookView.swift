@@ -27,15 +27,20 @@ struct BookView: View {
     }
 }
 
-// Use the system's floating glass bar and scroll-edge effect on iOS 26.
-// On older systems remove the bar background, not the native bar or controls.
+// Keep native navigation controls and let iOS 26 render its own glass surfaces.
+// Hide the bar background and the top scroll-edge blur in the reader.
 struct BookNavigationBackground: ViewModifier {
     func body(content: Content) -> some View {
+        #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            content.toolbarBackground(.automatic, for: .navigationBar)
+            content.toolbarBackground(.hidden, for: .navigationBar)
+                .scrollEdgeEffectHidden(true, for: .top)
         } else {
             content.toolbarBackground(.hidden, for: .navigationBar)
         }
+        #else
+        content.toolbarBackground(.hidden, for: .navigationBar)
+        #endif
     }
 }
 
@@ -51,9 +56,18 @@ struct BookToolbar: ViewModifier {
             .navigationBarTitleDisplayMode(.inline)
             .modifier(BookNavigationBackground())
             .toolbar {
+                if current == nil, let place = reader.last {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Дәвам итәргә", systemImage: "clock.arrow.circlepath") {
+                            reader.path.append(.page(place))
+                        }
+                        .labelStyle(.iconOnly)
+                        .accessibilityLabel("Дәвам итәргә")
+                    }
+                }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button("Эчтәлек", systemImage: "list.bullet") { showOutline = true }
-                    Button("Эзләү", systemImage: "magnifyingglass") { reader.path.append(.search) }
+                    Button("Эзләү", systemImage: "magnifyingglass") { reader.path.append(.search(scope: current)) }
                     Button("Кыстыргычлар", systemImage: "bookmark") { reader.path.append(.bookmarks) }
                 }
             }
@@ -87,7 +101,7 @@ struct BookOutline: View {
             for item in nodes {
                 if item.kind == .chapter {
                     result.append(item)
-                    if expanded.contains(item.id) { result += flatten(item.contents ?? []) }
+                    if expanded.contains(item.id) { result += flatten(index.children(of: item.id)) }
                 } else if index.parents[item.id]?.last == current, item.heading != nil {
                     result.append(item)
                 }
@@ -102,7 +116,7 @@ struct BookOutline: View {
             ScrollViewReader { proxy in
                 List(rows) { item in
                     let open = expanded.contains(item.id)
-                    let children = item.contents ?? []
+                    let children = index.children(of: item.id)
                     let expandable = children.contains { $0.kind == .chapter || (current == item.id && $0.heading != nil) }
                     HStack {
                         Button {

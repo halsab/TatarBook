@@ -9,13 +9,98 @@ struct CourseRegression {
         defer { defaults.removePersistentDomain(forName: suite) }
         let reader = BookViewModel(book, source: "Dev", defaults: defaults)
         let index = reader.index
-        precondition(index.chapters.count == 102 && index.nodes.count == 346)
+        precondition(index.chapters.count == 77 && index.nodes.count == 346)
         let route = index.chapters.filter { index.nodes[$0]!.inSequence }
         precondition(route.count == 57 && route.first == "l006" && route.last == "l100")
         precondition(index.neighbor("l008", step: 1)?.id == "l010")
         precondition(index.neighbor("l010", step: -1)?.id == "l008")
         precondition(index.neighbor("l100", step: 1) == nil)
         precondition(index.nodes["l007"]?.role == .answer)
+        // The published role identifies answers; validate every association against the
+        // actual content, including sibling practice pages and multiple answers in one lesson.
+        let expectedAnswerAnchors = [
+            "l007": "b0035", "l009": "b0040", "l012": "l011", "l014": "b0059",
+            "l015": "b0056", "l018": "b0068", "l019": "b0071", "l024": "l023",
+            "l027": "b0092", "l032": "l031", "l034": "b0106", "l036": "b0111",
+            "l039": "b0122", "l041": "b0128", "l046": "l045", "l048": "b0142",
+            "l050": "b0147", "l054": "b0160", "l056": "b0164", "l060": "l059",
+            "l063": "l062", "l067": "l066", "l070": "l069", "l073": "l072", "l077": "l076"
+        ]
+        let actualAnswers = Set(index.nodes.values.filter { $0.role == .answer }.map(\.id))
+        precondition(actualAnswers == Set(expectedAnswerAnchors.keys))
+        precondition(index.answerAnchors == expectedAnswerAnchors)
+        var visibleIDs = Set<String>()
+        func collectVisible(_ items: [ContentModel]) {
+            for item in items {
+                precondition(visibleIDs.insert(item.id).inserted)
+                collectVisible(index.children(of: item.id))
+            }
+        }
+        collectVisible(index.roots)
+        for (answer, anchor) in expectedAnswerAnchors {
+            precondition(!visibleIDs.contains(answer) && visibleIDs.contains(anchor))
+            precondition(!index.chapters.contains(answer))
+            precondition(index.answers(at: anchor).contains { $0.id == answer })
+            let target = index.place(answer)!
+            precondition(target.reveal == answer && target.withoutReveal == index.place(anchor))
+            precondition(index.reveals(on: target.chapter).contains { $0.id == answer && $0.kind == .answer })
+            let contents = index.nodes[answer]!.contents!
+            precondition(!contents.isEmpty)
+            for block in contents {
+                precondition(!visibleIDs.contains(block.id))
+                let bookmark = index.place(block.id)!
+                precondition(bookmark.reveal == answer && bookmark.revealBlock == block.id)
+                precondition(bookmark.withoutReveal == target.withoutReveal)
+                // Persisted reading state from before the answer-sheet update.
+                let legacy = ReadingPlace(chapter: answer, block: block.id)
+                precondition(index.restored(legacy) == bookmark)
+            }
+            precondition(index.restored(ReadingPlace(chapter: answer)) == target)
+        }
+        // A genuine lesson whose title happens to mention answers stays visible.
+        precondition(visibleIDs.contains("l016") && visibleIDs.contains("l083"))
+        let twoAnswers = index.reveals(on: "l020")
+        precondition(twoAnswers.map(\.id) == ["l018", "l019"])
+        precondition(twoAnswers.map(\.typeLabel) == ["Җавап 1", "Җавап 2"])
+        precondition(twoAnswers.map(\.title) == ["Йә турындагы җавап", "Соңгы тамга турындагы җавап"])
+        // Typed blocks use an optional wire field, and no title heuristics.
+        let typedJSON = """
+        {"revision":1,"links":[],"content":[{"id":"l1","kind":"chapter","role":"reading","title":"Уку","contents":[
+          {"id":"b1","kind":"block","text":{"title":"Иске имля","texts":["علم"],"style":"arabic"}},
+          {"id":"b2","kind":"block","reveal":"translation","text":{"title":"Хәзерге татарча","texts":["Белем"]}},
+          {"id":"b3","kind":"block","reveal":"answer","text":{"title":"Бер үк исем","texts":["Җавап"]}},
+          {"id":"b4","kind":"block","reveal":"answer","text":{"title":"Бер үк исем","texts":["Икенче җавап"]}},
+          {"id":"b5","kind":"block","reveal":"hint","text":{"texts":["Киңәш"]}},
+          {"id":"b6","kind":"block","text":{"title":"Хәзерге татарча","texts":["Гадәти текст"]}},
+          {"id":"b7","kind":"block","reveal":"future","text":{"texts":["Киләчәк"]}}
+        ]}]}
+        """
+        let typedBook = try! JSONDecoder().decode(BookModel.self, from: Data(typedJSON.utf8))
+        let typed = BookIndex(typedBook)
+        precondition(typed.children(of: "l1").map(\.id) == ["b1", "b6", "b7"])
+        let helpers = typed.reveals(on: "l1")
+        precondition(helpers.map(\.id) == ["b2", "b3", "b4", "b5"])
+        precondition(helpers.map(\.kind) == [.translation, .answer, .answer, .hint])
+        precondition(helpers.map(\.typeLabel) == ["Тәрҗемә", "Җавап 1", "Җавап 2", "Ярдәм"])
+        precondition(helpers[1].title == helpers[2].title && helpers[3].title == nil)
+        precondition(typed.place("b2")?.reveal == "b2")
+        precondition(typed.restored(ReadingPlace(chapter: "l1", block: "b2")) == typed.place("b2"))
+        precondition(typed.results("Белем", scope: "l1").contains { $0.id == "b2" })
+        precondition(typed.reveals(on: "missing").isEmpty)
+
+        precondition(index.results("ХӘРЕФНЕ ТАНУ", scope: "l008").first?.id == "l008")
+        precondition(index.results("ХӘРЕФНЕ ТАНУ", scope: "l013").isEmpty)
+        precondition(index.results("камыш", scope: "l102").contains { $0.id == "l082" })
+        precondition(!index.results("камыш", scope: "l008").contains { $0.id == "l082" })
+        // A sibling answer belongs to its corresponding practice page, not another section.
+        let answerQuery = index.nodes["b0048"]!.passages.first!
+        precondition(index.results(answerQuery, scope: "l011").contains { $0.id == "b0048" })
+        precondition(!index.results(answerQuery, scope: "l008").contains { $0.id == "b0048" })
+        reader.toggle("b0048")
+        reader.open("b0048")
+        precondition(reader.path.last == .page(index.place("b0048")!))
+        reader.path.removeAll()
+        reader.toggle("b0048")
         precondition(index.results("ХӘРЕФНЕ ТАНУ").first?.id == "l008")
         for (query, block) in [("Муса", "b0076"), ("قامش", "b0206"), ("Бә: аста бер", "b0031"),
                                 ("ت", "b0031"), ("тоташу һәм ара", "b0032")] {
@@ -71,7 +156,9 @@ struct CourseRegression {
         precondition(index.restored(place)?.chapter == "l013")
         place = ReadingPlace(chapter: "l008", block: "removed")
         precondition(index.restored(place)?.block == nil)
-        print("PASS: outline, reading order, search, Unicode, marks, position and fallback")
+        reader.remember(index.place("b0048")!)
+        precondition(reader.last == index.place("l011"))
+        print("PASS: outline, reading order, all 25 answer associations, saved references, scoped search, Unicode, marks, position and fallback")
     }
 
     static func main() async throws {

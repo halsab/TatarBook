@@ -19,6 +19,7 @@ struct ContentsView: View {
     @State private var moved = false
     @State private var flash = false
     @State private var visited = false
+    @State private var revealDestination: RevealDestination?
     @Namespace private var space
 
     var body: some View {
@@ -27,7 +28,7 @@ struct ContentsView: View {
                 VStack(spacing: 16) {
                     BookTitle(text: page.title ?? "")
                         .background(highlightColor(page.id), in: RoundedRectangle(cornerRadius: 12))
-                    ForEach(page.contents ?? []) { item in
+                    ForEach(reader.index.children(of: page.id)) { item in
                         if item.kind == .chapter {
                             NavigationLinkView(node: item)
                         } else {
@@ -41,13 +42,13 @@ struct ContentsView: View {
                                 }
                         }
                     }
-                    if page.inSequence {
-                        LessonLinks(chapter: page.id)
-                    }
                 }
                 .padding()
                 .coordinateSpace(name: space)
             }
+            .modifier(LessonToolbar(chapter: page) {
+                revealDestination = RevealDestination(id: page.id, selection: nil, block: nil)
+            })
             .scrollPosition($scroll)
             .onPreferenceChange(BlockFrames.self) { values in
                 frames = values
@@ -71,10 +72,16 @@ struct ContentsView: View {
                 if !visited {
                     visited = true
                     flash = highlight
+                    if let id = place.reveal {
+                        revealDestination = RevealDestination(id: page.id, selection: id, block: place.revealBlock)
+                    }
                 }
                 save()
             }
             .onDisappear { save() }
+            .sheet(item: $revealDestination) { destination in
+                BookRevealSheet(destination: destination, items: reader.index.reveals(on: page.id))
+            }
             .task(id: flash) {
                 guard flash else { return }
                 try? await Task.sleep(for: .milliseconds(1650))
@@ -89,7 +96,7 @@ struct ContentsView: View {
 
     private func save() {
         guard reader.path.last == .page(place, highlight: highlight) || reader.path.isEmpty else { return }
-        guard reader.index.nodes[place.chapter]?.contents?.contains(where: { $0.kind == .block }) == true else { return }
+        guard reader.index.children(of: place.chapter).contains(where: { $0.kind == .block }) else { return }
         guard moved, !frames.isEmpty else { reader.remember(place); return }
         if let visible = reader.index.visiblePlace(chapter: place.chapter, top: top, frames: frames) {
             reader.remember(visible)
@@ -132,39 +139,186 @@ private struct BookBlock: View {
     }
 }
 
-private struct LessonLinks: View {
+private struct LessonToolbar: ViewModifier {
     @EnvironmentObject private var reader: BookViewModel
-    let chapter: String
+    let chapter: ContentModel
+    let reveal: () -> Void
+
+    func body(content: Content) -> some View {
+        let hasReveal = !reader.index.reveals(on: chapter.id).isEmpty
+        if chapter.inSequence || hasReveal {
+            content
+                .toolbar {
+                    ToolbarItemGroup(placement: .bottomBar) {
+                        if chapter.inSequence { previousButton }
+                        Spacer()
+                        if hasReveal {
+                            Button("Ярдәм", systemImage: "lightbulb", action: reveal)
+                                .labelStyle(.iconOnly)
+                                .accessibilityLabel("Ярдәм")
+                            Spacer()
+                        }
+                        if chapter.inSequence { nextButton }
+                    }
+                }
+                .modifier(LessonToolbarBackground())
+        } else {
+            content
+        }
+    }
+
+    private var previousButton: some View {
+        let previous = reader.index.neighbor(chapter.id, step: -1)
+        return Button {
+            if let previous { reader.open(previous.id) }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.backward")
+                Text("Артка")
+            }
+        }
+        .disabled(previous == nil)
+        .accessibilityLabel("Алдагы дәрес")
+    }
+
+    private var nextButton: some View {
+        let next = reader.index.neighbor(chapter.id, step: 1)
+        return Button {
+            if let next { reader.open(next.id) }
+        } label: {
+            HStack(spacing: 6) {
+                Text("Алга")
+                Image(systemName: "chevron.forward")
+            }
+        }
+        .disabled(next == nil)
+        .accessibilityLabel("Киләсе дәрес")
+    }
+}
+
+private struct LessonToolbarBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            // Let the system provide Liquid Glass for native toolbar items.
+            content.toolbarBackground(.hidden, for: .bottomBar)
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
+private struct RevealDestination: Identifiable {
+    let id: String
+    let selection: String?
+    let block: String?
+}
+
+private struct BookRevealSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    let destination: RevealDestination
+    let items: [BookIndex.RevealItem]
+    @State private var path: [String]
+
+    init(destination: RevealDestination, items: [BookIndex.RevealItem]) {
+        self.destination = destination
+        self.items = items
+        _path = State(initialValue: items.count > 1 ? destination.selection.map { [$0] } ?? [] : [])
+    }
 
     var body: some View {
-        let previous = reader.index.neighbor(chapter, step: -1)
-        let next = reader.index.neighbor(chapter, step: 1)
-        Divider()
-        HStack {
-            Button {
-                if let previous { reader.open(previous.id) }
-            } label: {
-                HStack {
-                    Image(systemName: "chevron.backward")
-                    Text("Алдагы дәрес")
+        NavigationStack(path: $path) {
+            Group {
+                if items.count == 1, let item = items.first {
+                    detail(item)
+                } else {
+                    List(items) { item in
+                        NavigationLink(value: item.id) {
+                            Label {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(item.heading).foregroundStyle(.primary)
+                                    if item.title != nil {
+                                        Text(item.typeLabel).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                            } icon: {
+                                Image(systemName: item.kind.symbol).foregroundStyle(.tint)
+                            }
+                        }
+                    }
+                    .listStyle(.plain)
+                    .navigationTitle("Ярдәм")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { closeButton }
                 }
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, minHeight: 44)
             }
-            .disabled(previous == nil)
-
-            Button {
-                if let next { reader.open(next.id) }
-            } label: {
-                HStack {
-                    Text("Киләсе дәрес")
-                    Image(systemName: "chevron.forward")
+            .navigationDestination(for: String.self) { id in
+                if let item = items.first(where: { $0.id == id }) {
+                    detail(item)
                 }
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, minHeight: 44)
             }
-            .disabled(next == nil)
         }
-        .buttonStyle(.bordered)
+        .modifier(RevealSheetSizing(regular: sizeClass == .regular))
+    }
+
+    @ToolbarContentBuilder
+    private var closeButton: some ToolbarContent {
+        ToolbarItem(placement: .confirmationAction) {
+            Button("Ябарга", systemImage: "xmark") { dismiss() }
+                .labelStyle(.iconOnly)
+        }
+    }
+
+    private func detail(_ item: BookIndex.RevealItem) -> some View {
+        RevealDetail(item: item, block: item.id == destination.selection ? destination.block : nil)
+            .navigationTitle(item.heading)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { closeButton }
+    }
+}
+
+private struct RevealDetail: View {
+    @EnvironmentObject private var reader: BookViewModel
+    let item: BookIndex.RevealItem
+    let block: String?
+
+    var body: some View {
+        if let node = reader.index.nodes[item.id] {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 16) {
+                        ForEach(node.kind == .chapter ? node.contents ?? [] : [node]) { block in
+                            BookBlock(item: block).id(block.id)
+                        }
+                    }
+                    .padding()
+                }
+                .task {
+                    if let block {
+                        await Task.yield()
+                        proxy.scrollTo(block, anchor: .top)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct RevealSheetSizing: ViewModifier {
+    let regular: Bool
+
+    func body(content: Content) -> some View {
+        // Fit on regular-width presentations. On iPhone the native sheet starts
+        // at half-height and can expand if a list or explanation needs room.
+        if regular {
+            content.presentationSizing(.fitted)
+        } else {
+            content.presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
     }
 }

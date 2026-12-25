@@ -27,11 +27,15 @@ struct TextView: View {
                         ArabicTextBlock(paragraphs: texts)
                     } else {
                         VStack(alignment: .leading, spacing: 8) {
-                            ForEach(texts, id: \.self) { text in
-                                Text(.init(text))
+                            ForEach(texts.indices, id: \.self) { index in
+                                Text(.init(texts[index]))
                                     .font(.system(.body, design: .serif))
+                                    .multilineTextAlignment(.leading)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .environment(\.layoutDirection, .leftToRight)
                     }
                     
                     if let footer = textContent.footer {
