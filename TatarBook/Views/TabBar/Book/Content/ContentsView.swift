@@ -20,19 +20,29 @@ struct ContentsView: View {
     @State private var flash = false
     @State private var visited = false
     @State private var revealDestination: RevealDestination?
+    @State private var readerHeight: CGFloat = 0
     @Namespace private var space
 
     var body: some View {
         if let page = reader.index.nodes[place.chapter] {
             ScrollView {
                 VStack(spacing: 16) {
-                    BookTitle(text: page.title ?? "")
+                    BookTitle(text: page.title ?? "", hasLeadingAction: !reader.index.reveals(at: page.id).isEmpty)
                         .background(highlightColor(page.id), in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(alignment: .leading) {
+                            if !reader.index.reveals(at: page.id).isEmpty {
+                                RevealButton(items: reader.index.reveals(at: page.id), anchor: page.id) {
+                                    openReveal(at: page.id)
+                                }
+                            }
+                        }
                     ForEach(reader.index.children(of: page.id)) { item in
                         if item.kind == .chapter {
                             NavigationLinkView(node: item)
                         } else {
-                            BookBlock(item: item)
+                            BookBlock(item: item, reveal: {
+                                openReveal(at: item.id)
+                            })
                                 .background(highlightColor(item.id), in: RoundedRectangle(cornerRadius: 10))
                                 .background {
                                     GeometryReader { geo in
@@ -46,9 +56,8 @@ struct ContentsView: View {
                 .padding()
                 .coordinateSpace(name: space)
             }
-            .modifier(LessonToolbar(chapter: page) {
-                revealDestination = RevealDestination(id: page.id, selection: nil, block: nil)
-            })
+            .modifier(LessonToolbar(chapter: page))
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { readerHeight = $0 }
             .scrollPosition($scroll)
             .onPreferenceChange(BlockFrames.self) { values in
                 frames = values
@@ -72,15 +81,16 @@ struct ContentsView: View {
                 if !visited {
                     visited = true
                     flash = highlight
-                    if let id = place.reveal {
-                        revealDestination = RevealDestination(id: page.id, selection: id, block: place.revealBlock)
+                    if let id = place.reveal, let anchor = reader.index.revealAnchors[id] {
+                        revealDestination = RevealDestination(id: anchor, selection: id, block: place.revealBlock)
                     }
                 }
                 save()
             }
             .onDisappear { save() }
             .sheet(item: $revealDestination) { destination in
-                BookRevealSheet(destination: destination, items: reader.index.reveals(on: page.id))
+                BookRevealSheet(destination: destination, items: reader.index.reveals(at: destination.id),
+                                readerHeight: readerHeight)
             }
             .task(id: flash) {
                 guard flash else { return }
@@ -88,6 +98,10 @@ struct ContentsView: View {
                 withAnimation(.easeOut(duration: 0.25)) { flash = false }
             }
         }
+    }
+
+    private func openReveal(at anchor: String) {
+        revealDestination = RevealDestination(id: anchor, selection: nil, block: nil)
     }
 
     private func highlightColor(_ id: String) -> Color {
@@ -107,15 +121,19 @@ struct ContentsView: View {
 private struct BookBlock: View {
     @EnvironmentObject private var reader: BookViewModel
     let item: ContentModel
+    var navigationHeading: String? = nil
+    var reveal: (() -> Void)? = nil
 
     var body: some View {
+        let helpers = reveal == nil ? [] : reader.index.reveals(at: item.id)
         let saved = reader.saved.contains(item.id)
         let label = saved ? "Кыстыргычны бетерергә" : "Кыстыргыч өстәргә"
         let symbol = saved ? "bookmark.fill" : "bookmark"
-        ContentView(title: item.blockLabel, content: item)
+        let visibleHeading = item.heading != nil && item.heading != navigationHeading
+        ContentView(title: item.blockLabel, content: item, navigationHeading: navigationHeading)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 4)
-            .padding(.top, saved && item.heading == nil ? 44 : 4)
+            .padding(.top, (saved || !helpers.isEmpty) && !visibleHeading ? 44 : 4)
             .padding(.bottom, 6)
             .contentShape(Rectangle())
             .contextMenu {
@@ -124,6 +142,11 @@ private struct BookBlock: View {
                 } label: { Label(label, systemImage: symbol) }
             }
             .accessibilityAction(named: Text(label)) { reader.toggle(item.id) }
+            .overlay(alignment: .topLeading) {
+                if let reveal, !helpers.isEmpty {
+                    RevealButton(items: helpers, anchor: item.id, action: reveal)
+                }
+            }
             .overlay(alignment: .topTrailing) {
                 if saved {
                     Button { reader.toggle(item.id) } label: {
@@ -139,17 +162,30 @@ private struct BookBlock: View {
     }
 }
 
+private struct RevealButton: View {
+    let items: [BookIndex.RevealItem]
+    let anchor: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "lightbulb")
+                .foregroundStyle(.tint)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(items.count == 1 ? items[0].kind.label : "Ярдәм")
+        .accessibilityIdentifier("reveal." + anchor)
+    }
+}
+
 private struct LessonToolbar: ViewModifier {
     @EnvironmentObject private var reader: BookViewModel
     let chapter: ContentModel
-    let reveal: () -> Void
-
-    private var hasReveal: Bool {
-        !reader.index.reveals(on: chapter.id).isEmpty
-    }
 
     func body(content: Content) -> some View {
-        if chapter.inSequence || hasReveal {
+        if chapter.inSequence {
             // A navigation toolbar's bottomBar is hosted at the same edge as TabView.
             // A local safe-area bar instead sits above the tab bar and gives the
             // scroll view real bottom clearance, including the last line of a lesson.
@@ -180,31 +216,15 @@ private struct LessonToolbar: ViewModifier {
     }
 
     private var controls: some View {
-        HStack(spacing: 8) {
-            Group {
-                if chapter.inSequence { previousButton } else { Spacer(minLength: 0) }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if hasReveal {
-                Button(action: reveal) {
-                    Image(systemName: "lightbulb")
-                        .frame(minWidth: 30, minHeight: 30)
-                }
-                .buttonBorderShape(.circle)
-                .accessibilityLabel("Ярдәм")
-                .accessibilityIdentifier("lesson.help")
-            }
-
-            Group {
-                if chapter.inSequence { nextButton } else { Spacer(minLength: 0) }
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
+        HStack {
+            previousButton
+            Spacer(minLength: 8)
+            nextButton
         }
-        .controlSize(.large)
+        .font(.callout.weight(.semibold))
+        .controlSize(.regular)
         .padding(.horizontal)
-        .padding(.vertical, 6)
-        .accessibilityIdentifier("lesson.controls")
+        .padding(.vertical, 4)
     }
 
     private var previousButton: some View {
@@ -216,7 +236,7 @@ private struct LessonToolbar: ViewModifier {
                 Image(systemName: "chevron.backward")
                 Text("Артка")
             }
-            .frame(minHeight: 30)
+            .frame(minHeight: 24)
         }
         .buttonBorderShape(.capsule)
         .disabled(previous == nil)
@@ -233,7 +253,7 @@ private struct LessonToolbar: ViewModifier {
                 Text("Алга")
                 Image(systemName: "chevron.forward")
             }
-            .frame(minHeight: 30)
+            .frame(minHeight: 24)
         }
         .buttonBorderShape(.capsule)
         .disabled(next == nil)
@@ -251,14 +271,29 @@ private struct RevealDestination: Identifiable {
 private struct BookRevealSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     let destination: RevealDestination
     let items: [BookIndex.RevealItem]
+    let readerHeight: CGFloat
     @State private var path: [String]
+    @State private var measuredHeight: CGFloat = 0
+    @State private var expanded = false
 
-    init(destination: RevealDestination, items: [BookIndex.RevealItem]) {
+    init(destination: RevealDestination, items: [BookIndex.RevealItem], readerHeight: CGFloat) {
         self.destination = destination
         self.items = items
+        self.readerHeight = readerHeight
         _path = State(initialValue: items.count > 1 ? destination.selection.map { [$0] } ?? [] : [])
+    }
+
+    private var fittedDetent: PresentationDetent {
+        guard measuredHeight > 0, readerHeight > 0 else { return .medium }
+        // Fit short content. Keep longer content scrollable, with room to expand.
+        return .height(ceil(min(max(140, measuredHeight), max(140, readerHeight * 0.85))))
+    }
+
+    private var currentID: String? {
+        items.count == 1 ? items.first?.id : path.last
     }
 
     var body: some View {
@@ -267,21 +302,38 @@ private struct BookRevealSheet: View {
                 if items.count == 1, let item = items.first {
                     detail(item)
                 } else {
-                    List(items) { item in
-                        NavigationLink(value: item.id) {
-                            Label {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(item.heading).foregroundStyle(.primary)
-                                    if item.title != nil {
-                                        Text(item.typeLabel).font(.caption).foregroundStyle(.secondary)
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            ForEach(items) { item in
+                                NavigationLink(value: item.id) {
+                                    HStack {
+                                        Label {
+                                            VStack(alignment: .leading, spacing: 4) {
+                                                Text(item.heading).foregroundStyle(.primary)
+                                                if item.title != nil {
+                                                    Text(item.typeLabel).font(.caption).foregroundStyle(.secondary)
+                                                }
+                                            }
+                                        } icon: {
+                                            Image(systemName: item.kind.symbol).foregroundStyle(.tint)
+                                        }
+                                        Spacer()
+                                        Image(systemName: "chevron.forward")
+                                            .font(.footnote.weight(.semibold))
+                                            .foregroundStyle(.secondary)
                                     }
+                                    .padding(.vertical, 12)
+                                    .contentShape(Rectangle())
                                 }
-                            } icon: {
-                                Image(systemName: item.kind.symbol).foregroundStyle(.tint)
+                                .buttonStyle(.plain)
+                                if item.id != items.last?.id { Divider() }
                             }
                         }
+                        .padding(.horizontal)
                     }
-                    .listStyle(.plain)
+                    .modifier(RevealContentMeasurement { height in
+                        if currentID == nil { measuredHeight = height }
+                    })
                     .navigationTitle("Ярдәм")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar { closeButton }
@@ -293,12 +345,14 @@ private struct BookRevealSheet: View {
                 }
             }
         }
-        .modifier(RevealSheetSizing(regular: sizeClass == .regular))
+        .modifier(RevealSheetSizing(regular: sizeClass == .regular,
+                                    compactHeight: verticalSizeClass == .compact,
+                                    fitted: fittedDetent, expanded: $expanded))
     }
 
     @ToolbarContentBuilder
     private var closeButton: some ToolbarContent {
-        ToolbarItem(placement: .confirmationAction) {
+        ToolbarItem(placement: .topBarTrailing) {
             Button("Ябарга", systemImage: "xmark") { dismiss() }
                 .labelStyle(.iconOnly)
         }
@@ -306,6 +360,9 @@ private struct BookRevealSheet: View {
 
     private func detail(_ item: BookIndex.RevealItem) -> some View {
         RevealDetail(item: item, block: item.id == destination.selection ? destination.block : nil)
+            .modifier(RevealContentMeasurement { height in
+                if currentID == item.id { measuredHeight = height }
+            })
             .navigationTitle(item.heading)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { closeButton }
@@ -322,8 +379,10 @@ private struct RevealDetail: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 16) {
-                        ForEach(node.kind == .chapter ? node.contents ?? [] : [node]) { block in
-                            BookBlock(item: block).id(block.id)
+                        let blocks = node.kind == .chapter ? node.contents ?? [] : [node]
+                        ForEach(blocks) { block in
+                            BookBlock(item: block, navigationHeading: block.id == blocks.first?.id ? item.heading : nil)
+                                .id(block.id)
                         }
                     }
                     .padding()
@@ -339,17 +398,38 @@ private struct RevealDetail: View {
     }
 }
 
-private struct RevealSheetSizing: ViewModifier {
-    let regular: Bool
+// Measure the actual scroll content rather than guessing from character count.
+// The navigation bar is native; include its reported top inset (at least its
+// standard compact height) and the bottom inset in the initial detent.
+private struct RevealContentMeasurement: ViewModifier {
+    let report: (CGFloat) -> Void
 
     func body(content: Content) -> some View {
-        // Fit on regular-width presentations. On iPhone the native sheet starts
-        // at half-height and can expand if a list or explanation needs room.
+        content.onScrollGeometryChange(for: CGFloat.self) { geometry in
+            ceil(geometry.contentSize.height + max(44, geometry.contentInsets.top) + geometry.contentInsets.bottom)
+        } action: { _, height in
+            if height.isFinite, height > 0 { report(height) }
+        }
+    }
+}
+
+private struct RevealSheetSizing: ViewModifier {
+    let regular: Bool
+    let compactHeight: Bool
+    let fitted: PresentationDetent
+    @Binding var expanded: Bool
+
+    func body(content: Content) -> some View {
         if regular {
-            content.presentationSizing(.fitted)
+            content.presentationSizing(.form.fitted(horizontal: false, vertical: true))
+        } else if compactHeight {
+            content.presentationDetents([.large])
         } else {
-            content.presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+            content.presentationDetents([fitted, .large], selection: Binding(
+                get: { expanded ? .large : fitted },
+                set: { expanded = $0 == .large }
+            ))
+            .presentationDragIndicator(.visible)
         }
     }
 }

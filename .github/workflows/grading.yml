@@ -28,7 +28,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/course"
           for file in manifest book test dictionary; do
-            curl -fsSL --retry 3 "https://raw.githubusercontent.com/halsab/Database/f7d80d29612b1679cd4205a6115f70d9a2e245c5/TatarBook/$file.json" -o "$RUNNER_TEMP/course/$file.json"
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/halsab/Database/eaeca49ddd9b7633537aa4c3dfaca884293cef4c/TatarBook/$file.json" -o "$RUNNER_TEMP/course/$file.json"
           done
           xcrun swiftc -swift-version 5 TatarBook/Protocols/Serializable.swift \
             $(find TatarBook/Models -name '*.swift') \

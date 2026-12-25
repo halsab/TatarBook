@@ -192,8 +192,18 @@ struct BookIndex {
     }
 
     func reveals(on chapter: String) -> [RevealItem] {
+        revealItems { anchor in place(anchor)?.chapter == chapter }
+    }
+
+    // Only the helpers linked to this visible question, reading block or chapter.
+    // Number repeated types within the local list, in source order.
+    func reveals(at anchor: String) -> [RevealItem] {
+        revealItems { $0 == anchor }
+    }
+
+    private func revealItems(where matches: (String) -> Bool) -> [RevealItem] {
         let entries = revealOrder.compactMap { id -> ContentModel? in
-            guard let anchor = revealAnchors[id], place(anchor)?.chapter == chapter else { return nil }
+            guard let anchor = revealAnchors[id], matches(anchor) else { return nil }
             return nodes[id]
         }
         var counts: [BookRevealKind: Int] = [:]
