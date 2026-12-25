@@ -155,6 +155,19 @@ struct CourseRegression {
         precondition(index.restored(place)?.block == nil)
         reader.remember(index.place("b0048")!)
         precondition(reader.last == index.place("l011"))
+        // Regressions specifically observed in this immutable published snapshot.
+        precondition(index.results("муттәсыйлә» 26-ты").contains { $0.id == "b0025" })
+        precondition(!index.results("**").contains { $0.id == "b0025" })
+        precondition(index.results("اويرهتهسى").contains { $0.id == "b0228" })
+        reader.path.removeAll()
+        reader.open("l021")
+        reader.open("l017")
+        reader.open("l016")
+        reader.step(from: "l016", step: -1)
+        precondition(reader.path == [.page(index.place("l021")!), .page(index.place("l017")!)])
+        let childFrames = ["l082": CGRect(x: 0, y: 100, width: 320, height: 80)]
+        let childRow = index.visiblePlace(chapter: "l101", top: 132, frames: childFrames)!
+        precondition(childRow.chapter == "l101" && childRow.child == "l082" && childRow.fraction == 0.5)
         print("PASS: explicit course snapshot")
     }
 
@@ -347,9 +360,347 @@ struct CourseRegression {
         print("PASS: explicit anchor validation and rejection of invalid relationships")
     }
 
+    static func checkReaderUpdates() throws {
+        let json = """
+        {"version":"1.0.0","links":[],"content":[
+          {"id":"section","kind":"chapter","role":"section","title":"Section","contents":[
+            {"id":"parent","kind":"chapter","role":"lesson","title":"Parent","contents":[
+              {"id":"block1","kind":"block","text":{"texts":["**Bold** phrase", "⁧اويرهته‌سى⁩", "مُدّ"]}},
+              {"id":"child","kind":"chapter","role":"lesson","title":"Child","contents":[
+                {"id":"block2","kind":"block","text":{"texts":["Old search value"]}}]}]}]}]}
+        """
+        let decoder = JSONDecoder()
+        let book = try decoder.decode(BookModel.self, from: Data(json.utf8))
+        checkReaderInvariants(book)
+        let suite = "book.updates." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let first = BookViewModel(book, source: "Dev", defaults: defaults)
+        let second = BookViewModel(book, source: "Dev", defaults: defaults)
+        let prod = BookViewModel(book, source: "Prod", defaults: defaults)
+
+        first.open("section")
+        first.open("parent")
+        first.open("child")
+        first.step(from: "child", step: -1)
+        precondition(first.path == [.page(first.index.place("section")!), .page(first.index.place("parent")!)])
+        precondition(second.path.isEmpty)
+        first.toggle("block1")
+        precondition(second.saved == ["block1"] && prod.saved.isEmpty)
+        second.toggle("block2")
+        precondition(first.saved == ["block2", "block1"])
+        first.toggle("block1")
+        precondition(second.saved == ["block2"] && prod.saved.isEmpty)
+
+        let frames: [String: CGRect] = [
+            "block1": CGRect(x: 0, y: 100, width: 320, height: 100),
+            "child": CGRect(x: 0, y: 200, width: 320, height: 80)
+        ]
+        let row = first.index.visiblePlace(chapter: "parent", top: 232, frames: frames)!
+        precondition(row.chapter == "parent" && row.child == "child" && row.block == nil &&
+                     row.viewportAnchor == "child" && row.fraction == 0.5)
+        first.remember(row)
+        let relaunched = BookViewModel(book, source: "Dev", defaults: defaults)
+        precondition(relaunched.last == row && second.last == nil)
+
+        precondition(first.index.results("bold phrase").first?.id == "block1")
+        precondition(first.index.results("**").isEmpty)
+        precondition(first.index.results("اويرهتهسى").first?.id == "block1")
+        precondition(first.index.results("\u{0651}").first?.id == "block1")
+        precondition(first.index.results("\u{200F}").isEmpty)
+        precondition(BookSearch.visible("**Bold** phrase") == "Bold phrase")
+        precondition(BookSearch.visible("**Bold** phrase", verbatim: true) == "**Bold** phrase")
+        precondition(SearchNormalization.key("  ا وير \u{200C} ") == "ا وير")
+        let shadda = "مُدّ"
+        let signRange = BookSearch.match("\u{0651}", in: shadda)!
+        precondition(String(shadda[signRange]) == "دّ")
+        let mixed = "prefix \u{2067}" + String(repeating: "ب", count: 120) + "علم" +
+            String(repeating: "ت", count: 120) + "\u{2069} suffix"
+        let match = BookSearch.match("علم", in: mixed)!
+        let snippet = String(mixed[BookSearch.excerptBounds(in: mixed, match: match)])
+        precondition(snippet.hasPrefix("\u{2067}") && snippet.hasSuffix("\u{2069}"))
+
+        // Same input + revised scope/model must use the changed index; generic
+        // tests exercise the model revision, not the SwiftUI task lifecycle.
+        first.path.append(.search(scope: "parent"))
+        precondition(first.index.results("Old search value", scope: "parent").first?.id == "block2")
+        let grownJSON = json.replacingOccurrences(of: "1.0.0", with: "1.0.1")
+            .replacingOccurrences(of: "Old search value", with: "New search value")
+            .replacingOccurrences(of: #"["New search value"]"#, with: #"["New search value","Extra authored paragraph"]"#)
+        let grown = try decoder.decode(BookModel.self, from: Data(grownJSON.utf8))
+        first.replaceBook(grown)
+        precondition(first.bookVersion == "1.0.1" && first.path.last == .search(scope: "parent"))
+        precondition(first.index.results("Old search value", scope: "parent").isEmpty)
+        precondition(first.index.results("New search value", scope: "parent").first?.id == "block2")
+        precondition(first.index.results("Extra authored paragraph", scope: "parent").first?.id == "block2")
+        precondition(first.last == row && first.saved == ["block2"])
+        checkReaderInvariants(grown)
+        print("PASS: revised index, visible text, grapheme highlights, child-row restoration and shared marks")
+    }
+
+    // Keep these negatives independent of the published IDs and package sizes.
+    // CI must also run the generic entry point against new authoring revisions.
+    static func checkStrictContent(_ course: Course) throws {
+        let version = course.book.version
+        let blockID = "contract-fixture-block"
+        let validBlock = #"{"id":"contract-fixture-block","kind":"block","text":{"texts":["Body"]}}"#
+        func decodeBook(_ body: String, title: String = "Chapter", id: String = "contract-fixture-chapter") throws -> BookModel {
+            let json = """
+            {"version":"\(version)","content":[{"id":"\(id)","kind":"chapter","role":"lesson","title":"\(title)","contents":[\(body)]}],"links":[]}
+            """
+            return try JSONDecoder().decode(BookModel.self, from: Data(json.utf8))
+        }
+        func validate(_ book: BookModel, tests: TestModel? = nil, dictionary: DictionaryModel? = nil) throws {
+            try Course(manifest: course.manifest, book: book, tests: tests ?? course.tests,
+                       dictionary: dictionary ?? course.dictionary).validate()
+        }
+        func reject(_ message: String, _ operation: () throws -> Void) {
+            do {
+                try operation()
+                preconditionFailure("Accepted invalid content: " + message)
+            } catch CourseError.invalidContent {
+                // Correctly rejected after decoding.
+            } catch is DecodingError {
+                // A wrong wire type can be rejected by the decoder.
+            } catch {
+                preconditionFailure("Unexpected rejection for " + message + ": " + String(describing: error))
+            }
+        }
+
+        let book = try decodeBook(validBlock)
+        try validate(book)
+        let footnoteOnly = #"{"id":"contract-fixture-block","kind":"block","text":{"footer":"Footnote only"}}"#
+        let footnoteBook = try decodeBook(footnoteOnly)
+        try validate(footnoteBook)
+        precondition(BookIndex(footnoteBook).results("Footnote only").first?.id == blockID)
+
+        let blankBodies = [
+            #"{"text":{}}"#, #"{"rule":[]}"#, #"{"vTable":[]}"#, #"{"hTable":[]}"#,
+            #"{"text":{"texts":[]}}"#, #"{"text":{"texts":[""]}}"#,
+            #"{"text":{"title":"\u200f \u200c"}}"#, #"{"list":{"texts":[" "]}}"#,
+            #"{"hTable":[{"head":"\u200f"}]}"#, #"{"vTable":[{"head":"Visible","rows":[]}]}"#,
+            #"{"text":{"texts":["Visible"],"style":"unknown"}}"#,
+            #"{"text":{"texts":["Visible"],"style":42}}"#
+        ]
+        for body in blankBodies {
+            let invalid = #"{"id":"contract-fixture-block","kind":"block","# + String(body.dropFirst())
+            reject(body) { try validate(decodeBook(String(invalid))) }
+        }
+        reject("invisible title") { try validate(decodeBook(validBlock, title: "\u{200F} ")) }
+        reject("invalid stable ID") { try validate(decodeBook(validBlock, id: "INVALID")) }
+
+        let nestedAnswer = validBlock + #",{"id":"contract-fixture-answer","kind":"chapter","role":"answer","revealFor":"contract-fixture-block","title":"Answer","contents":[{"id":"contract-fixture-inner","kind":"chapter","title":"Inner","contents":[{"id":"contract-fixture-inner-block","kind":"block","text":{"texts":["Hidden"]}}]}]}"#
+        reject("nested chapter inside answer") { try validate(decodeBook(nestedAnswer)) }
+        let flatAnswer = validBlock + #",{"id":"contract-fixture-answer","kind":"chapter","role":"answer","revealFor":"contract-fixture-block","title":"Answer","contents":[{"id":"contract-fixture-inner-block","kind":"block","text":{"texts":["Visible in answer"]}}]}"#
+        try validate(decodeBook(flatAnswer))
+
+        let correct = Question.Option(id: "contract-a1", text: "Answer", isCorrect: true)
+        let wrong = Question.Option(id: "contract-a2", text: "Different answer", isCorrect: false)
+        func quiz(_ options: [Question.Option]) -> TestModel {
+            TestModel(version: course.tests.version,
+                content: [Test(id: "contract-test", name: "Test", questions: [
+                    Question(id: "contract-question", text: "Question", options: options)])])
+        }
+        try validate(book, tests: quiz([correct, wrong]))
+        for display in ["Answer", " Answer ", "An\u{200C}swer", " \u{200F} "] {
+            let choice = Question.Option(id: "contract-a2", text: display, isCorrect: false)
+            reject("ambiguous or invisible option " + display) {
+                try validate(book, tests: quiz([correct, choice]))
+            }
+        }
+
+        let wordVersion = course.dictionary.version
+        func words(_ extra: String) throws -> DictionaryModel {
+            let json = """
+            {"version":"\(wordVersion)","content":[{"id":"contract-word","tatar":"белем","oldTatar":"علم"\(extra)}]}
+            """
+            return try JSONDecoder().decode(DictionaryModel.self, from: Data(json.utf8))
+        }
+        try validate(book, dictionary: words(#","readingTt":"гыйлем","ru":["знание"],"explanationTt":"Белем""#))
+        for extra in [#","ru":42"#, #","ru":[] "#, #","ru":[""]"#,
+                      #","readingTt":42"#, #","readingTt":" "#, #","explanationTt":[] "#,
+                      " ,\"explanationTt\":\"\""] {
+            reject("malformed optional dictionary field " + extra) {
+                try validate(book, dictionary: words(extra))
+            }
+        }
+        print("PASS: strict content parity, valid footer, explicit flat answer, unambiguous options")
+    }
+
     static func incrementPatch(_ version: String) -> String {
         let components = version.split(separator: ".").map { Int($0)! }
         return "\(components[0]).\(components[1]).\(components[2] + 1)"
+    }
+
+    private actor FetchGate {
+        private var entered = false
+        private var release: CheckedContinuation<Void, Never>?
+        private var ready: CheckedContinuation<Void, Never>?
+
+        func pause() async {
+            await withCheckedContinuation { continuation in
+                release = continuation
+                entered = true
+                ready?.resume()
+                ready = nil
+            }
+        }
+
+        func waitUntilEntered() async {
+            guard !entered else { return }
+            await withCheckedContinuation { ready = $0 }
+        }
+
+        func resume() {
+            release?.resume()
+            release = nil
+        }
+    }
+
+    static func checkLoaderUpdates(_ archive: CourseArchive, directory: URL) async throws {
+        let base = archive.manifest
+        let course = try archive.validated()
+        func newLoader(_ name: String) -> CourseLoader {
+            CourseLoader(source: .prod, directory: directory.appendingPathComponent(name))
+        }
+        func metadata(_ manifest: Manifest) throws -> Data { try JSONEncoder().encode(manifest) }
+        func nextTests(_ count: Int) throws -> (manifest: Manifest, bytes: Data) {
+            var packageVersion = base.version
+            var testVersion = course.tests.version
+            for _ in 0..<count {
+                packageVersion = incrementPatch(packageVersion)
+                testVersion = incrementPatch(testVersion)
+            }
+            let bytes = try JSONEncoder().encode(TestModel(version: testVersion, content: course.tests.content))
+            let files = base.files.map { file in
+                file.name == .test ? Manifest.File(name: .test, path: file.path, version: testVersion,
+                    sha256: CourseArchive.checksum(bytes)) : file
+            }
+            return (Manifest(schemaVersion: 1, version: packageVersion, files: files), bytes)
+        }
+        let older = try nextTests(1)
+        let newer = try nextTests(2)
+
+        // A transient missing/unreadable cache may become readable without
+        // restarting the loader or needing network access.
+        let cache = newLoader("cache-recovery")
+        let initiallyMissing = await cache.cachedCourse()
+        precondition(initiallyMissing == nil)
+        _ = try cache.store.install(archive)
+        let recovered = await cache.cachedCourse()
+        precondition(recovered?.manifest == base)
+
+        // The archive must remain uninstalled if persistence itself fails.
+        let brokenPath = directory.appendingPathComponent("not-a-directory")
+        try Data([0]).write(to: brokenPath)
+        let broken = CourseLoader(source: .prod, directory: brokenPath)
+        do {
+            _ = try await broken.update { path in
+                if path == "manifest.json" { return try metadata(base) }
+                return archive.files[path]!
+            }
+            preconditionFailure("Accepted an unpersistable package")
+        } catch CourseError.storage {}
+        let failedStore = await broken.cachedCourse()
+        precondition(failedStore == nil)
+
+        // Moving branch: first manifest is older, the fetched test bytes are
+        // already from the newer manifest. Exactly one bounded retry succeeds.
+        // Start with a cached base so unchanged book/dictionary are not fetched.
+        let moving = newLoader("moving-branch")
+        _ = try moving.store.install(archive)
+        var requests: [String] = []
+        let refreshed = try await moving.update { path in
+            requests.append(path)
+            switch path {
+            case "manifest.json":
+                return try metadata(requests.count == 1 ? older.manifest : newer.manifest)
+            case "test.json":
+                return newer.bytes
+            default:
+                preconditionFailure("Unchanged file fetched during branch retry: " + path)
+            }
+        }
+        precondition(refreshed.manifest == newer.manifest)
+        precondition(requests == ["manifest.json", "test.json", "manifest.json", "test.json"])
+        let refreshedStore = try moving.store.read().validated()
+        precondition(refreshedStore.manifest == newer.manifest)
+
+        // Same manifest and bad bytes: do not loop/re-download the corrupt body.
+        let corrupt = newLoader("stable-corruption")
+        _ = try corrupt.store.install(archive)
+        var corruptRequests: [String] = []
+        do {
+            _ = try await corrupt.update { path in
+                corruptRequests.append(path)
+                if path == "manifest.json" { return try metadata(older.manifest) }
+                return Data("invalid".utf8)
+            }
+            preconditionFailure("Accepted corrupt data")
+        } catch CourseError.invalidDownload {}
+        precondition(corruptRequests == ["manifest.json", "test.json", "manifest.json"])
+        let retained = await corrupt.cachedCourse()
+        precondition(retained?.manifest == base)
+        let retried = try await corrupt.update { path in
+            if path == "manifest.json" { return try metadata(older.manifest) }
+            precondition(path == "test.json")
+            return older.bytes
+        }
+        precondition(retried.manifest == older.manifest)
+
+        // Explicit cancellation during a suspended fetch: even if fetch
+        // returns bytes, the cancelled transaction must not publish the data.
+        let cancelLoader = newLoader("cancel")
+        _ = try cancelLoader.store.install(archive)
+        let cancelGate = FetchGate()
+        let cancelled = Task {
+            try await cancelLoader.update { path in
+                if path == "manifest.json" { return try metadata(older.manifest) }
+                precondition(path == "test.json")
+                await cancelGate.pause()
+                return older.bytes
+            }
+        }
+        await cancelGate.waitUntilEntered()
+        cancelled.cancel()
+        await cancelGate.resume()
+        do {
+            _ = try await cancelled.value
+            preconditionFailure("Cancelled update published")
+        } catch is CancellationError {}
+        let preserved = await cancelLoader.cachedCourse()
+        let preservedStore = try cancelLoader.store.read().validated()
+        precondition(preserved?.manifest == base && preservedStore.manifest == base)
+
+        // Actor reentrancy: older download begins first; newer transaction
+        // commits while older is suspended. The older one cannot overwrite it.
+        let overlap = newLoader("overlap")
+        _ = try overlap.store.install(archive)
+        let overlapGate = FetchGate()
+        let slow = Task {
+            try await overlap.update { path in
+                if path == "manifest.json" { return try metadata(older.manifest) }
+                precondition(path == "test.json")
+                await overlapGate.pause()
+                return older.bytes
+            }
+        }
+        await overlapGate.waitUntilEntered()
+        let winner = try await overlap.update { path in
+            if path == "manifest.json" { return try metadata(newer.manifest) }
+            precondition(path == "test.json")
+            return newer.bytes
+        }
+        await overlapGate.resume()
+        precondition(winner.manifest == newer.manifest)
+        do {
+            _ = try await slow.value
+            preconditionFailure("Overlapping stale update published")
+        } catch CourseError.staleVersion {}
+        let final = await overlap.cachedCourse()
+        let finalStore = try overlap.store.read().validated()
+        precondition(final?.manifest == newer.manifest && finalStore.manifest == newer.manifest)
+        print("PASS: transient cache, atomic storage failure, bounded branch retry, corruption, cancellation and reentrant update")
     }
 
     static func main() async throws {
@@ -370,7 +721,9 @@ struct CourseRegression {
         precondition(offline?.manifest == course.manifest)
         checkReaderInvariants(course.book)
         checkSyntheticReader()
+        try checkReaderUpdates()
         try checkRevealValidation(course)
+        try checkStrictContent(course)
         // Snapshot expectations are deliberately opt-in; new content is not a regression.
         if CommandLine.arguments.dropFirst(2).contains("--snapshot") {
             checkSnapshotReader(course.book)
@@ -378,6 +731,7 @@ struct CourseRegression {
             precondition(course.tests.content.flatMap(\.questions).count == 308)
         }
         let saved = try loader.store.read()
+        try await checkLoaderUpdates(saved, directory: tmp)
         let cached = try saved.validated()
         precondition(cached.manifest == course.manifest)
         _ = try await loader.update { path in

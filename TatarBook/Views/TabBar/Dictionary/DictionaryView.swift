@@ -9,15 +9,16 @@ import SwiftUI
 
 struct DictionaryView: View {
     
-    @EnvironmentObject var appManager: AppManager
+    @Environment(AppManager.self) private var appManager
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @StateObject private var vm = DictionaryViewModel()
+    @State private var vm = DictionaryViewModel()
     
     var body: some View {
-        NavigationView {
+        @Bindable var model = vm
+        NavigationStack {
             DictionaryContentView(
                 filteredWords: vm.filteredWords,
-                searchQuery: $vm.searchQuery,
+                searchQuery: $model.searchQuery,
                 isSearching: vm.isSearching
             )
             .navigationTitle(Text("Сүзлек"))
@@ -41,7 +42,6 @@ struct DictionaryView: View {
                 #endif
             }
         }
-        .navigationViewStyle(.stack)
         .onChange(of: appManager.course?.manifest.file(.dictionary)?.sha256, initial: true) { _, _ in
             vm.setWords(appManager.course?.dictionary.content ?? [])
         }
@@ -63,8 +63,7 @@ struct DictionaryView: View {
 
 }
 
-struct DictionaryView_Previews: PreviewProvider {
-    static var previews: some View {
-        DictionaryView()
-    }
+#Preview {
+    DictionaryView()
+        .environment(AppManager())
 }

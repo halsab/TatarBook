@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct NavigationLinkView: View {
-    @EnvironmentObject private var reader: BookViewModel
+    @Environment(BookViewModel.self) private var reader: BookViewModel
     let node: ContentModel
 
     var body: some View {
@@ -17,7 +17,7 @@ struct NavigationLinkView: View {
 }
 
 struct BookmarksPage: View {
-    @EnvironmentObject private var reader: BookViewModel
+    @Environment(BookViewModel.self) private var reader: BookViewModel
 
     var body: some View {
         List {
@@ -67,11 +67,21 @@ struct BookmarksPage: View {
 }
 
 struct BookSearchPage: View {
-    @EnvironmentObject private var reader: BookViewModel
+    @Environment(BookViewModel.self) private var reader: BookViewModel
     let scope: String?
     @State private var input = ""
     @State private var hits: [BookIndex.Hit] = []
-    @State private var applied = ""
+    @State private var applied: SearchRequest?
+
+    private struct SearchRequest: Equatable {
+        let query: String
+        let scope: String?
+        let bookVersion: String
+    }
+
+    private var request: SearchRequest {
+        SearchRequest(query: query, scope: scope, bookVersion: reader.bookVersion)
+    }
 
     private var query: String {
         input.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -80,7 +90,7 @@ struct BookSearchPage: View {
     private enum Placeholder: Equatable { case instruction, noMatches, hidden }
     private var placeholder: Placeholder {
         if query.isEmpty { return .instruction }
-        if query == applied && hits.isEmpty { return .noMatches }
+        if request == applied && hits.isEmpty { return .noMatches }
         return .hidden
     }
 
@@ -89,8 +99,8 @@ struct BookSearchPage: View {
     }
 
     var body: some View {
-        List(query == applied ? hits : []) { hit in
-            Button { reader.open(hit.id, query: applied) } label: {
+        List(request == applied ? hits : []) { hit in
+            Button { reader.open(hit.id, query: request.query) } label: {
                 VStack(alignment: .leading, spacing: 6) {
                     let path = reader.index.path(hit.id)
                     if !path.isEmpty {
@@ -145,25 +155,26 @@ struct BookSearchPage: View {
             }
             .animation(AppMotion.fade, value: placeholder)
         }
-        .task(id: input) {
-            let query = self.query
-            guard query != applied else { return }
-            if !query.isEmpty { try? await Task.sleep(for: .milliseconds(130)) }
-            guard !Task.isCancelled else { return }
-            applied = query
-            hits = reader.index.results(query, scope: scope)
+        .task(id: request) {
+            let pending = request
+            guard pending != applied else { return }
+            if !pending.query.isEmpty { try? await Task.sleep(for: .milliseconds(130)) }
+            guard !Task.isCancelled, pending == request else { return }
+            hits = reader.index.results(pending.query, scope: pending.scope)
+            applied = pending
         }
     }
 
     private func excerpt(_ text: String) -> AttributedString {
-        guard let range = BookSearch.match(applied, in: text) else { return AttributedString(text) }
-        let before = text[..<range.lowerBound]
-        let after = text[range.upperBound...]
-        var result = AttributedString((before.count > 46 ? "…" : "") + String(before.suffix(46)))
+        guard let range = BookSearch.match(request.query, in: text) else { return AttributedString(text) }
+        let bounds = BookSearch.excerptBounds(in: text, match: range)
+        let before = text[bounds.lowerBound..<range.lowerBound]
+        let after = text[range.upperBound..<bounds.upperBound]
+        var result = AttributedString((bounds.lowerBound != text.startIndex ? "…" : "") + String(before))
         var match = AttributedString(String(text[range]))
         match.backgroundColor = Color.yellow.opacity(0.38)
         result += match
-        result += AttributedString(String(after.prefix(90)) + (after.count > 90 ? "…" : ""))
+        result += AttributedString(String(after) + (bounds.upperBound != text.endIndex ? "…" : ""))
         return result
     }
 }

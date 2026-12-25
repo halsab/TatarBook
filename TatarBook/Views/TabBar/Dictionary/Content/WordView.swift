@@ -43,10 +43,9 @@ struct WordView: View {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         let lemma = Text(verbatim: word.tatar).foregroundColor(.primary)
-        let line = translations.isEmpty
-            ? lemma
-            : lemma + Text(verbatim: " — " + translations.joined(separator: "; "))
-                .foregroundColor(.secondary)
+        let translation = Text(verbatim: translations.joined(separator: "; "))
+            .foregroundColor(.secondary)
+        let line = translations.isEmpty ? lemma : Text("\(lemma) — \(translation)")
 
         return line
             .font(.system(.body, design: .serif))
@@ -65,6 +64,7 @@ struct WordView: View {
                     .environment(\.layoutDirection, .leftToRight)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(Text("Укылышы: \(reading)"))
+                    .textSelection(.enabled)
             }
         } else {
             historicalWord
@@ -72,26 +72,21 @@ struct WordView: View {
     }
 
     private var historicalWord: some View {
-        Text(.init(word.oldTatar))
+        Text(verbatim: word.oldTatar)
             .font(.system(.title, design: .serif))
-            .foregroundColor(.accentColor)
+            .foregroundStyle(.tint)
             .multilineTextAlignment(.trailing)
             .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
     }
 }
 
-struct WordView_Previews: PreviewProvider {
-    static var previews: some View {
-        Group {
-            WordView(word: Word(id: "example", tatar: "tatar", oldTatar: "old tatar"))
-                .previewLayout(.sizeThatFits)
-            WordView(word: Word(id: "example", tatar: "белем", oldTatar: "عِلْم", ru: ["знание"], explanationTt: "Кеше туплаган мәгълүмат.", readingTt: "гыйлем"))
-                .frame(width: 320)
-                .previewLayout(.sizeThatFits)
-            WordView(word: Word(id: "example", tatar: "тереклек суы", oldTatar: "آب حيات", ru: ["живая вода", "вода бессмертия"], readingTt: "аб-и хәят"))
-                .frame(width: 320)
-                .environment(\.dynamicTypeSize, .accessibility2)
-                .previewLayout(.sizeThatFits)
-        }
+#Preview("Dictionary") {
+    VStack(alignment: .leading, spacing: 16) {
+        WordView(word: Word(id: "example-1", tatar: "белем", oldTatar: "عِلْم", ru: ["знание"], explanationTt: "Кеше туплаган мәгълүмат.", readingTt: "гыйлем"))
+        WordView(word: Word(id: "example-2", tatar: "тереклек суы", oldTatar: "آب حيات", ru: ["живая вода", "вода бессмертия"], readingTt: "аб-и хәят"))
+            .environment(\.dynamicTypeSize, .accessibility2)
     }
+    .padding()
+    .frame(width: 320)
 }

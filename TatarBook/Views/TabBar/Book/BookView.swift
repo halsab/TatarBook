@@ -1,26 +1,12 @@
 import SwiftUI
 
 struct BookView: View {
-    @EnvironmentObject private var app: AppManager
+    @Environment(AppManager.self) private var app
 
     var body: some View {
         if let course = app.course {
             BookContentView(book: course.book, source: app.source.rawValue)
                 .id(app.source.rawValue)
-                .tint(app.tintColor)
-                #if DEBUG
-                .safeAreaInset(edge: .bottom) {
-                    if app.updateFailed && app.source == .dev {
-                        VStack(spacing: 4) {
-                            Text("Dev: мәгълүматны йөкләп булмады.").font(.footnote)
-                            Button("Кабатларга") { app.updateConfig() }
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(.regularMaterial)
-                    }
-                }
-                #endif
         } else {
             ScaledProgressView()
         }
@@ -51,7 +37,7 @@ struct BookNavigationBackground: ViewModifier {
 }
 
 struct BookToolbar: ViewModifier {
-    @EnvironmentObject private var reader: BookViewModel
+    @Environment(BookViewModel.self) private var reader
     let current: String?
     @State private var showOutline = false
     @State private var destination: String?
@@ -62,20 +48,20 @@ struct BookToolbar: ViewModifier {
             .navigationBarTitleDisplayMode(.inline)
             .modifier(BookNavigationBackground())
             .toolbar {
-                if current == nil, let place = reader.last {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("Дәвам итәргә", systemImage: "clock.arrow.circlepath") {
-                            reader.path.append(.page(place))
-                        }
-                        .labelStyle(.iconOnly)
-                        .accessibilityLabel("Дәвам итәргә")
-                    }
+                #if compiler(>=6.4)
+                if #available(iOS 27.0, *) {
+                    ToolbarItem(placement: .topBarTrailing) { outlineButton }
+                        .visibilityPriority(.high)
+                    ToolbarItem(placement: .topBarTrailing) { searchButton }
+                        .visibilityPriority(.high)
+                    ToolbarItem(placement: .topBarTrailing) { bookmarksButton }
+                        .visibilityPriority(.low)
+                } else {
+                    standardToolbarItems
                 }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button("Эчтәлек", systemImage: "list.bullet") { showOutline = true }
-                    Button("Эзләү", systemImage: "magnifyingglass") { reader.path.append(.search(scope: current)) }
-                    Button("Кыстыргычлар", systemImage: "bookmark") { reader.path.append(.bookmarks) }
-                }
+                #else
+                standardToolbarItems
+                #endif
             }
             .sheet(isPresented: $showOutline, onDismiss: {
                 if let destination {
@@ -91,10 +77,29 @@ struct BookToolbar: ViewModifier {
                 .presentationDragIndicator(.visible)
             }
     }
+
+    private var standardToolbarItems: some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            outlineButton
+            searchButton
+            bookmarksButton
+        }
+    }
+
+    private var outlineButton: some View {
+        Button("Эчтәлек", systemImage: "list.bullet") { showOutline = true }
+    }
+
+    private var searchButton: some View {
+        Button("Эзләү", systemImage: "magnifyingglass") { reader.path.append(.search(scope: current)) }
+    }
+
+    private var bookmarksButton: some View {
+        Button("Кыстыргычлар", systemImage: "bookmark") { reader.path.append(.bookmarks) }
+    }
 }
 
 struct BookOutline: View {
-    @EnvironmentObject private var app: AppManager
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.dismiss) private var dismiss
     let current: String?
@@ -132,8 +137,8 @@ struct BookOutline: View {
                             Text(.init(item.title ?? item.blockLabel))
                                 .font(.system(item.kind == .chapter ? .body : .callout, design: .serif))
                                 .fontWeight(current == item.id ? .semibold : .regular)
-                                .foregroundStyle(current == item.id ? app.tintColor :
-                                    (item.kind == .chapter ? Color.primary : Color.secondary))
+                                .foregroundStyle(current == item.id ? AnyShapeStyle(.tint) :
+                                    AnyShapeStyle(item.kind == .chapter ? Color.primary : Color.secondary))
                                 .multilineTextAlignment(.leading)
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                 .contentShape(Rectangle())
@@ -150,7 +155,7 @@ struct BookOutline: View {
                                 Image(systemName: "chevron.forward")
                                     .rotationEffect(.degrees(open ? (layoutDirection == .rightToLeft ? -90 : 90) : 0))
                                     .font(.body.weight(.semibold))
-                                    .foregroundStyle(app.tintColor)
+                                    .foregroundStyle(.tint)
                                     .frame(width: 44, height: 44)
                                     .contentShape(Rectangle())
                             }
@@ -173,13 +178,24 @@ struct BookOutline: View {
             .navigationBarTitleDisplayMode(.inline)
             .modifier(BookNavigationBackground())
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Ябарга", systemImage: "xmark") { dismiss() }
-                        .labelStyle(.iconOnly)
-                        .accessibilityLabel("Ябарга")
+                ToolbarItem(placement: .topBarTrailing) {
+                    #if compiler(>=6.2)
+                    if #available(iOS 26.0, *) {
+                        Button(role: .close) { dismiss() }
+                            .accessibilityLabel("Ябарга")
+                    } else {
+                        legacyCloseButton
+                    }
+                    #else
+                    legacyCloseButton
+                    #endif
                 }
             }
         }
-        .tint(app.tintColor)
+    }
+
+    private var legacyCloseButton: some View {
+        Button("Ябарга", systemImage: "xmark") { dismiss() }
+            .labelStyle(.iconOnly)
     }
 }

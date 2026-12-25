@@ -10,6 +10,7 @@ import SwiftUI
 struct TestContentView: View {
     let tests: [Test]
     @Binding var selectedTestIDs: Set<Test.ID>
+    let onStart: ([Test]) -> Void
 
     private var selectedTests: [Test] {
         tests.filter { selectedTestIDs.contains($0.id) }
@@ -24,48 +25,49 @@ struct TestContentView: View {
 
     private var testList: some View {
         let selection = selectedTests
+        let questionCount = selection.reduce(0) { $0 + $1.questions.count }
         return VStack {
             Text("Узарга теләгән тестларны сайлагыз")
                 .font(.system(.body, design: .serif))
                 .foregroundColor(.secondary)
             ScrollView {
-                ForEach(tests) { test in
-                    TestSelectionRowView(
-                        test: test,
-                        isSelected: selectedTestIDs.contains(test.id)
-                    ) {
-                        if selectedTestIDs.contains(test.id) {
-                            selectedTestIDs.remove(test.id)
-                        } else {
-                            selectedTestIDs.insert(test.id)
+                LazyVStack {
+                    ForEach(tests) { test in
+                        TestSelectionRowView(
+                            test: test,
+                            isSelected: selectedTestIDs.contains(test.id)
+                        ) {
+                            if selectedTestIDs.contains(test.id) {
+                                selectedTestIDs.remove(test.id)
+                            } else {
+                                selectedTestIDs.insert(test.id)
+                            }
                         }
+                        .padding(.horizontal)
+                        .padding(.top, 8)
                     }
-                    .padding(.horizontal)
-                    .padding(.top, 8)
                 }
             }
-            Spacer()
-            if !selection.isEmpty {
-                NavigationLink {
-                    TestGameView(tests: selection)
+            VStack(spacing: 8) {
+                Text("Сайланган тестлар: \(selection.count)/\(tests.count) · Сораулар: \(questionCount)")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                Button {
+                    onStart(selection)
                 } label: {
-                    Text(.init("Тестны башларга (\(selection.count)/\(tests.count))"))
-                        .font(.system(.title3, design: .serif))
-                        .bold()
-                        .frame(maxWidth: .infinity)
-                        .padding(8)
+                    Text("Тестны башларга")
+                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(BorderedButtonStyle())
-                .padding([.horizontal, .bottom])
-                .padding(.top, 8)
+                .buttonStyle(.borderedProminent)
+                .disabled(selection.isEmpty)
             }
+            .padding([.horizontal, .bottom])
+            .padding(.top, 8)
         }
     }
 }
 
-struct TestContentView_Previews: PreviewProvider {
-    @State private static var selectedTestIDs: Set<Test.ID> = []
-    static var previews: some View {
-        TestContentView(tests: [], selectedTestIDs: $selectedTestIDs)
-    }
+#Preview {
+    TestContentView(tests: [], selectedTestIDs: .constant([]), onStart: { _ in })
 }

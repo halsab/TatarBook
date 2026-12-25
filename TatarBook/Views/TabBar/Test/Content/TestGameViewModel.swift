@@ -5,10 +5,12 @@
 //  Created by halsab on 31.03.2022.
 //
 
-import SwiftUI
-import Combine
+import Foundation
+import Observation
 
-class TestGameViewModel: ObservableObject {
+@MainActor
+@Observable
+final class TestGameViewModel {
     struct Round {
         let id = UUID()
         let number: Int
@@ -21,12 +23,12 @@ class TestGameViewModel: ObservableObject {
         }
     }
 
-    @Published private(set) var round: Round?
-    @Published private(set) var score = 0
-    @Published var gameOver = false
+    private(set) var round: Round?
+    private(set) var score = 0
+    var gameOver = false
 
     private var questions: [Question] = []
-    private var hasFinished = false
+    private(set) var hasFinished = false
 
     var questionsCount: Int { questions.count }
 

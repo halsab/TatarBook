@@ -13,16 +13,13 @@ struct TestSelectionRowView: View {
     let isSelected: Bool
     let onSelect: () -> Void
 
-    private var backgroundColor: Color {
-        isSelected ? Color.accentColor.opacity(0.3) : Color.gray.opacity(0.3)
-    }
-
     var body: some View {
         Button(action: onSelect) {
             HStack(spacing: 0) {
                 Image(systemName: isSelected ? "checkmark.circle" : "circle")
                     .padding()
-                Text(.init(test.name))
+                    .accessibilityHidden(true)
+                Text(verbatim: test.name)
                     .font(.system(.body, design: .serif))
                     .foregroundColor(.primary)
                     .padding([.top, .bottom, .trailing])
@@ -30,8 +27,15 @@ struct TestSelectionRowView: View {
                     .multilineTextAlignment(.leading)
             }
         }
-        .background(backgroundColor)
-        .cornerRadius(12)
+        .buttonStyle(.plain)
+        .contentShape(Rectangle())
+        .background {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 12).fill(.tint.opacity(0.3))
+            } else {
+                RoundedRectangle(cornerRadius: 12).fill(.secondary.opacity(0.15))
+            }
+        }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

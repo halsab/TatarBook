@@ -21,8 +21,8 @@ struct TextView: View {
                     .padding(.bottom, 8)
             }
             
-            if let texts = textContent.texts {
-                VStack(alignment: .leading) {
+            VStack(alignment: .leading) {
+                if let texts = textContent.texts, !texts.isEmpty {
                     if textContent.usesArabicLayout {
                         ArabicTextBlock(paragraphs: texts)
                     } else {
@@ -37,13 +37,13 @@ struct TextView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .environment(\.layoutDirection, .leftToRight)
                     }
-                    
-                    if let footer = textContent.footer {
-                        Divider()
-                        BookMatchText(value: footer)
-                            .font(.system(.callout, design: .serif))
-                            .foregroundColor(.gray)
-                    }
+                }
+
+                if let footer = textContent.footer {
+                    if textContent.texts?.isEmpty == false { Divider() }
+                    BookMatchText(value: footer)
+                        .font(.system(.callout, design: .serif))
+                        .foregroundStyle(.secondary)
                 }
             }
         }
@@ -67,17 +67,16 @@ private struct ArabicTextBlock: View {
     }
 }
 
-struct TextView_Previews: PreviewProvider {
-    static var previews: some View {
+#Preview("Text and independent footer") {
+    VStack(spacing: 16) {
         TextView(textContent: TextContent(
-            title: "Text Title",
-            texts: [
-            	"Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.",
-                "Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.",
-                "Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum."
-            ],
-            footer: "Text Footer")
-        )
-        .preferredColorScheme(.dark)
+            title: "Текст",
+            texts: ["Мисал өчен җөмлә."],
+            footer: "Искәрмә"
+        ))
+        TextView(textContent: TextContent(title: nil, texts: nil, footer: "Аерым искәрмә"))
+        TextView(textContent: TextContent(title: nil, texts: ["بِسْمِ اللَّهِ"], footer: nil, style: "arabic"))
     }
+    .padding()
+    .preferredColorScheme(.dark)
 }

@@ -9,26 +9,25 @@ import SwiftUI
 
 struct SettingsView: View {
     
-    @EnvironmentObject var appManager: AppManager
+    @Environment(AppManager.self) private var appManager
     
     private var appVersion: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""
     }
     
     var body: some View {
-        NavigationView {
+        @Bindable var appManager = appManager
+        NavigationStack {
             VStack {
                 Form {
                     Section {
-                        ColorSchemePicker(colorScheme: $appManager.colorScheme)
+                        ColorSchemePicker(scheme: $appManager.scheme)
                     } header: {
                         Text("Кушымтаның төс схемасы")
                             .font(.system(.footnote, design: .rounded))
                     }
-                    if UIDevice.current.userInterfaceIdiom == .phone {
-                        Section {
-                            TintColorPicker(tintColor: $appManager.tintColor)
-                        }
+                    Section {
+                        TintColorPicker(tint: $appManager.tint)
                     }
                     #if DEBUG
                     Section {
@@ -48,8 +47,8 @@ struct SettingsView: View {
                     Section("Мәгълүматны яңарту") {
                         if appManager.isLoading {
                             ProgressView("Яңартуларны тикшерү…")
-                        } else if appManager.updateFailed {
-                            Text("Мәгълүматны яңартып булмады. Сакланган мәгълүмат күрсәтелә.")
+                        } else if let failure = appManager.updateFailure {
+                            Text(failure.message + " Сакланган мәгълүмат күрсәтелә.")
                                 .foregroundStyle(.secondary)
                         }
                         if let lastSuccess = appManager.lastSuccess {
@@ -88,12 +87,9 @@ struct SettingsView: View {
             .navigationTitle(Text("Көйләнеш"))
             .navigationBarTitleDisplayMode(.inline)
         }
-        .navigationViewStyle(.stack)
     }
 }
 
-struct SettingsView_Previews: PreviewProvider {
-    static var previews: some View {
-        SettingsView()
-    }
+#Preview {
+    SettingsView().environment(AppManager())
 }

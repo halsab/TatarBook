@@ -28,9 +28,9 @@ struct TextContent: Serializable {
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        title = try values.decodeIfPresent(String.self, forKey: .title)
-        texts = try values.decodeIfPresent([String].self, forKey: .texts)
-        footer = try values.decodeIfPresent(String.self, forKey: .footer)
-        style = try? values.decodeIfPresent(String.self, forKey: .style)
+        title = values.contains(.title) ? try values.decode(String.self, forKey: .title) : nil
+        texts = values.contains(.texts) ? try values.decode([String].self, forKey: .texts) : nil
+        footer = values.contains(.footer) ? try values.decode(String.self, forKey: .footer) : nil
+        style = values.contains(.style) ? try values.decode(String.self, forKey: .style) : nil
     }
 }

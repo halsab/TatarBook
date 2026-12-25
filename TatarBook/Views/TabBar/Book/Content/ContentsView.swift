@@ -8,7 +8,7 @@ private struct BlockFrames: PreferenceKey {
 }
 
 struct ContentsView: View {
-    @EnvironmentObject private var reader: BookViewModel
+    @Environment(BookViewModel.self) private var reader: BookViewModel
     @Environment(\.scenePhase) private var phase
     let place: ReadingPlace
     let query: String?
@@ -35,17 +35,19 @@ struct ContentsView: View {
                             }
                         }
                     ForEach(reader.index.children(of: page.id)) { item in
-                        if item.kind == .chapter {
-                            NavigationLinkView(node: item)
-                        } else {
-                            BookBlock(item: item, reveal: openReveal)
-                                .modifier(BookSearchPulse(query: place.block == item.id && place.reveal == nil ? query : nil))
-                                .background {
-                                    GeometryReader { geo in
-                                        Color.clear.preference(key: BlockFrames.self,
-                                            value: [item.id: geo.frame(in: .named(space))])
-                                    }
-                                }
+                        Group {
+                            if item.kind == .chapter {
+                                NavigationLinkView(node: item)
+                            } else {
+                                BookBlock(item: item, reveal: openReveal)
+                                    .modifier(BookSearchPulse(query: place.block == item.id && place.reveal == nil ? query : nil))
+                            }
+                        }
+                        .background {
+                            GeometryReader { geo in
+                                Color.clear.preference(key: BlockFrames.self,
+                                    value: [item.id: geo.frame(in: .named(space))])
+                            }
                         }
                     }
                 }
@@ -56,7 +58,7 @@ struct ContentsView: View {
             .scrollPosition($scroll)
             .onPreferenceChange(BlockFrames.self) { values in
                 frames = values
-                guard !restored, let id = place.block, let rect = values[id], rect.height > 0 else { return }
+                guard !restored, let id = place.viewportAnchor, let rect = values[id], rect.height > 0 else { return }
                 restored = true
                 scroll.scrollTo(y: place.offset(in: rect))
             }
@@ -95,8 +97,13 @@ struct ContentsView: View {
 
     private func save() {
         guard reader.path.last == .page(place, query: query) || reader.path.isEmpty else { return }
-        guard reader.index.children(of: place.chapter).contains(where: { $0.kind == .block }) else { return }
-        guard moved, !frames.isEmpty else { reader.remember(place); return }
+        guard !reader.index.children(of: place.chapter).isEmpty else { return }
+        guard moved, !frames.isEmpty else {
+            if place.viewportAnchor != nil || reader.index.children(of: place.chapter).contains(where: { $0.kind == .block }) {
+                reader.remember(place)
+            }
+            return
+        }
         if let visible = reader.index.visiblePlace(chapter: place.chapter, top: top, frames: frames) {
             reader.remember(visible)
         }
@@ -104,7 +111,7 @@ struct ContentsView: View {
 }
 
 private struct BookBlock: View {
-    @EnvironmentObject private var reader: BookViewModel
+    @Environment(BookViewModel.self) private var reader: BookViewModel
     let item: ContentModel
     var navigationHeading: String? = nil
     var reveal: ((BookIndex.RevealItem) -> Void)? = nil
@@ -114,8 +121,8 @@ private struct BookBlock: View {
         let saved = reader.saved.contains(item.id)
         let label = saved ? "Кыстыргычны бетерергә" : "Кыстыргыч өстәргә"
         let symbol = saved ? "bookmark.fill" : "bookmark"
-        let visibleHeading = item.heading != nil && item.heading != navigationHeading
-        ContentView(title: item.blockLabel, content: item, navigationHeading: navigationHeading)
+        let visibleHeading = item.heading.map { BookSearch.visible($0) != navigationHeading } ?? false
+        ContentView(content: item, navigationHeading: navigationHeading)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 4)
             .padding(.top, (saved || helper != nil) && !visibleHeading ? 44 : 4)
@@ -162,13 +169,13 @@ private struct RevealButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(item.kind.label)
+        .accessibilityLabel(item.title ?? item.kind.label)
         .accessibilityIdentifier("reveal." + anchor)
     }
 }
 
 private struct LessonToolbar: ViewModifier {
-    @EnvironmentObject private var reader: BookViewModel
+    @Environment(BookViewModel.self) private var reader: BookViewModel
     let chapter: ContentModel
 
     func body(content: Content) -> some View {
@@ -308,7 +315,11 @@ private struct BookRevealSheet: View {
     private var closeButton: some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            closeControl.buttonStyle(.glass)
+            Button("Ябарга", systemImage: "xmark", role: .close) { dismiss() }
+                .labelStyle(.iconOnly)
+                .buttonBorderShape(.circle)
+                .controlSize(.regular)
+                .buttonStyle(.glass)
         } else {
             closeControl.buttonStyle(.bordered)
         }
@@ -326,7 +337,7 @@ private struct BookRevealSheet: View {
 }
 
 private struct RevealDetail: View {
-    @EnvironmentObject private var reader: BookViewModel
+    @Environment(BookViewModel.self) private var reader: BookViewModel
     let item: BookIndex.RevealItem
     let block: String?
     let query: String?

@@ -1,42 +1,35 @@
-//
-//  TestGameView.swift
-//  TatarBook
-//
-//  Created by halsab on 31.03.2022.
-//
-
 import SwiftUI
 
 struct TestGameView: View {
-    
-    @Environment(\.presentationMode) var presentationMode
-    @StateObject private var vm = TestGameViewModel()
-    private let tests: [Test]
-    
-    init(tests: [Test]) {
-        self.tests = tests
+    @Environment(\.dismiss) private var dismiss
+    private enum FocusTarget: Hashable {
+        case question(UUID)
+        case result(UUID, String)
     }
-    
-    var body: some View {
-        ScrollView {
-            if let round = vm.round {
-                VStack {
-                    ZStack {
-                        ProgressBar(progress: .constant(CGFloat(round.number) / CGFloat(vm.questionsCount)),
-                                    color: .accentColor)
-                        Text("\(round.number)/\(vm.questionsCount)")
-                            .padding(.vertical, 8)
-                            .font(.system(.caption, design: .monospaced))
-                            .foregroundColor(.secondary)
-                            .contentTransition(.numericText(value: Double(round.number)))
-                    }
-                    .padding([.horizontal, .top])
 
-                    VStack {
-                        Text(round.question.text)
+    @AccessibilityFocusState private var focused: FocusTarget?
+    @State private var vm = TestGameViewModel()
+    let tests: [Test]
+
+    var body: some View {
+        @Bindable var model = vm
+        ScrollViewReader { proxy in
+            ScrollView {
+                if let round = vm.round {
+                    VStack(spacing: 16) {
+                        let answered = round.number - (round.selectedOptionID == nil ? 1 : 0)
+                        ProgressView(value: Double(answered), total: Double(vm.questionsCount)) {
+                            Text("\(round.number)/\(vm.questionsCount)")
+                                .font(.caption.monospacedDigit())
+                        }
+                        .accessibilityLabel("Сорау")
+                        .accessibilityValue(Text("\(round.number)/\(vm.questionsCount)"))
+
+                        Text(verbatim: round.question.text)
                             .font(.system(.headline, design: .serif))
                             .multilineTextAlignment(.center)
-                            .padding()
+                            .accessibilityAddTraits(.isHeader)
+                            .accessibilityFocused($focused, equals: .question(round.id))
 
                         ForEach(round.options) { option in
                             AnswerRowView(
@@ -49,42 +42,50 @@ struct TestGameView: View {
                                     vm.select(optionID: option.id, roundID: round.id)
                                 }
                             }
-                            .padding(.horizontal)
+                            .accessibilityFocused($focused, equals: .result(round.id, option.id))
                         }
-                    }
-                    .id(round.id)
-                    .transition(.opacity)
 
-                    if round.selectedOptionID != nil {
-                        Button {
-                            withAnimation(AppMotion.change) {
-                                vm.nextQuestion(roundID: round.id)
+                        if round.selectedOptionID != nil && !vm.hasFinished {
+                            Button {
+                                withAnimation(AppMotion.change) {
+                                    vm.nextQuestion(roundID: round.id)
+                                }
+                            } label: {
+                                Text(round.number == vm.questionsCount ? "Тәмамларга" : "Киләсе сорау")
+                                    .frame(maxWidth: .infinity, minHeight: 44)
                             }
-                        } label: {
-                            Text(round.number == vm.questionsCount ? "Тәмамларга" : "Киләсе сорау")
-                                .capsuleButtonStyle()
-                                .padding()
+                            .buttonStyle(.borderedProminent)
                         }
-                        .transition(.opacity)
                     }
-                    Spacer()
+                    .padding()
+                    .id(round.id)
+                } else {
+                    ContentUnavailableView("Әлегә сораулар юк", systemImage: "list.number")
                 }
+            }
+            .onChange(of: vm.round?.id) { _, id in
+                guard let id else { return }
+                // Follow the new round, rather than retaining the preceding
+                // answer list's scroll offset (especially with large text).
+                proxy.scrollTo(id, anchor: .top)
+                focused = .question(id)
+            }
+            .onChange(of: vm.round?.selectedOptionID) { _, selected in
+                guard let selected, let round = vm.round else { return }
+                // Restore assistive focus on the answer, now a static result.
+                focused = .result(round.id, selected)
             }
         }
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { vm.start(tests: tests) }
-        .alert("Тест тәмам!", isPresented: $vm.gameOver, actions: {
-            Button("Яхшы", role: .cancel) {
-                presentationMode.wrappedValue.dismiss()
-            }
+        .alert("Тест тәмам!", isPresented: $model.gameOver, actions: {
+            Button("Яхшы", role: .cancel) { dismiss() }
         }, message: {
             Text("Дөрес җаваплар: \(vm.score)\nБарлыгы сораулар: \(vm.questionsCount)")
         })
     }
 }
 
-struct TestGameView_Previews: PreviewProvider {
-    static var previews: some View {
-        TestGameView(tests: [])
-    }
+#Preview {
+    TestGameView(tests: [])
 }

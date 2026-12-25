@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import Combine
+import Observation
 
 struct ReadingPlace: Hashable, Codable {
     let chapter: String
@@ -10,6 +11,9 @@ struct ReadingPlace: Hashable, Codable {
     // An explicit answer destination never becomes a separate reading page.
     var reveal: String? = nil
     var revealBlock: String? = nil
+    var child: String? = nil
+
+    var viewportAnchor: String? { block ?? child }
 
     var withoutReveal: ReadingPlace {
         var copy = self
@@ -36,13 +40,13 @@ extension ContentModel {
     }
     // Bookmarks use authored headings only, never the synthesized block label.
     var bookmarkHeading: String? {
-        [title, text?.title, list?.title].compactMap { $0 }.first {
+        [title, text?.title, list?.title].compactMap { $0 }.map { BookSearch.visible($0) }.first {
             !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
     }
 
     var bookmarkExcerpt: String? {
-        let headings = [title, text?.title, list?.title].compactMap { $0 }
+        let headings = [title, text?.title, list?.title].compactMap { $0 }.map { BookSearch.visible($0) }
         return passages.first {
             !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !headings.contains($0)
         }
@@ -59,47 +63,94 @@ extension ContentModel {
 
     var passages: [String] {
         var lines: [String] = []
-        for field in [text, list].compactMap({ $0 }) {
-            if let title = field.title { lines.append(title) }
-            lines += field.texts ?? []
-            if let footer = field.footer { lines.append(footer) }
+        if let field = text {
+            if let title = field.title { lines.append(BookSearch.visible(title)) }
+            lines += (field.texts ?? []).map { BookSearch.visible($0, verbatim: field.usesArabicLayout) }
+            if let footer = field.footer { lines.append(BookSearch.visible(footer)) }
         }
-        lines += rule ?? []
+        if let field = list {
+            if let title = field.title { lines.append(BookSearch.visible(title)) }
+            lines += (field.texts ?? []).map { BookSearch.visible($0) }
+            if let footer = field.footer { lines.append(BookSearch.visible(footer)) }
+        }
+        lines += (rule ?? []).map { BookSearch.visible($0) }
         for cell in (vTable ?? []) + (hTable ?? []) {
-            lines.append(cell.head)
-            lines += cell.rows ?? []
+            lines.append(BookSearch.visible(cell.head))
+            lines += (cell.rows ?? []).map { BookSearch.visible($0) }
         }
         return lines
     }
 }
 
-// Normalize only the index. Highlight against original character boundaries.
+// Use exactly the visible text for indexing, previews and match ranges.
 enum BookSearch {
-    static func normalize(_ text: String) -> String {
-        let lower = text.lowercased().precomposedStringWithCanonicalMapping
-        return String(String.UnicodeScalarView(lower.unicodeScalars.filter {
-            switch $0.value {
-            case 0x2066...0x2069, 0x200E, 0x200F, 0x061C, 0x064B...0x0652, 0x0670: return false
-            default: return true
-            }
-        }))
+    static func displayed(_ value: String, verbatim: Bool = false) -> AttributedString {
+        verbatim ? AttributedString(value) :
+            ((try? AttributedString(markdown: value, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+                ?? AttributedString(value))
+    }
+
+    static func visible(_ value: String, verbatim: Bool = false) -> String {
+        String(displayed(value, verbatim: verbatim).characters)
+    }
+
+    static func normalize(_ text: String) -> String { SearchNormalization.key(text) }
+
+    // Only explicit teaching signs use the literal fallback; invisible bidi
+    // controls or tatweel alone should not produce a result.
+    static func signQuery(_ query: String) -> String? {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.unicodeScalars.allSatisfy({
+            (0x064B...0x0652).contains($0.value) || $0.value == 0x0670
+        }) else { return nil }
+        return trimmed
     }
 
     static func match(_ query: String, in text: String) -> Range<String.Index>? {
         let needle = normalize(query)
-        guard !needle.isEmpty else { return nil }
-        if let range = text.range(of: query, options: .caseInsensitive) { return range }
+        let sign = needle.isEmpty ? signQuery(query) : nil
+        guard !needle.isEmpty || sign != nil else { return nil }
         var offsets: [String.Index] = []
         var folded = ""
+        var pendingWhitespace: String.Index?
         for i in text.indices {
-            let value = normalize(String(text[i]))
-            offsets += Array(repeating: i, count: value.utf16.count)
+            let item = String(text[i])
+            let value = sign == nil ? SearchNormalization.unmarked(item) : item
+            if sign == nil && value.isEmpty { continue }
+            if sign == nil && value.allSatisfy({ $0.isWhitespace }) {
+                if !folded.isEmpty && pendingWhitespace == nil { pendingWhitespace = i }
+                continue
+            }
+            if let whitespace = pendingWhitespace {
+                folded += " "
+                offsets.append(whitespace)
+                pendingWhitespace = nil
+            }
             folded.append(value)
+            offsets += Array(repeating: i, count: value.utf16.count)
         }
-        guard let range = folded.range(of: needle) else { return nil }
-        let ns = NSRange(range, in: folded)
-        guard ns.length > 0, ns.location + ns.length <= offsets.count else { return nil }
-        return offsets[ns.location]..<text.index(after: offsets[ns.location + ns.length - 1])
+        let range = (folded as NSString).range(of: sign ?? needle, options: .literal)
+        guard range.location != NSNotFound, range.length > 0,
+              range.location + range.length <= offsets.count else { return nil }
+        return offsets[range.location]..<text.index(after: offsets[range.location + range.length - 1])
+    }
+
+    // The clipping bounds must not split an embedded RTL/LTR isolate pair.
+    static func excerptBounds(in text: String, match: Range<String.Index>) -> Range<String.Index> {
+        let lower = text.index(match.lowerBound, offsetBy: -46, limitedBy: text.startIndex) ?? text.startIndex
+        let upper = text.index(match.upperBound, offsetBy: 90, limitedBy: text.endIndex) ?? text.endIndex
+        var start = lower
+        var end = upper
+        var stack: [String.Index] = []
+        for i in text.indices {
+            guard let scalar = text[i].unicodeScalars.first?.value else { continue }
+            if (0x2066...0x2068).contains(scalar) { stack.append(i) }
+            else if scalar == 0x2069, let opening = stack.popLast() {
+                if opening < start && start <= i { start = opening }
+                if opening < end && end <= i { end = text.index(after: i) }
+            }
+        }
+        return start..<end
     }
 }
 
@@ -152,11 +203,12 @@ struct BookIndex {
             parents[node.id] = path
             if node.kind == .chapter {
                 chapters.append(node.id)
-                if let title = node.title { add(title, node.id, rank: 1) }
+                if let title = node.title { add(BookSearch.visible(title), node.id, rank: 1) }
                 visit(node.contents ?? [], parents: path + [node.id], insideReveal: insideReveal || revealAnchors[node.id] != nil)
             } else {
-                if let heading = node.heading { add(heading, node.id, rank: 2) }
-                for text in node.passages where text != node.heading {
+                let heading = node.heading.map { BookSearch.visible($0) }
+                if let heading { add(heading, node.id, rank: 2) }
+                for text in node.passages where text != heading {
                     add(text, node.id, rank: node.rule != nil ? 3 : 4)
                 }
             }
@@ -181,9 +233,12 @@ struct BookIndex {
 
     func results(_ query: String, scope: String? = nil) -> [Hit] {
         let needle = BookSearch.normalize(query.trimmingCharacters(in: .whitespacesAndNewlines))
-        guard !needle.isEmpty else { return [] }
+        let sign = needle.isEmpty ? BookSearch.signQuery(query) : nil
+        guard !needle.isEmpty || sign != nil else { return [] }
         var best: [String: Hit] = [:]
-        for (i, f) in fields.enumerated() where f.normalized.contains(needle) {
+        for (i, f) in fields.enumerated() {
+            let haystack = sign == nil ? f.normalized : f.text
+            guard (haystack as NSString).range(of: sign ?? needle, options: .literal).location != NSNotFound else { continue }
             if let scope {
                 // Include answers attached to this exercise even if the raw answer node
                 // is a sibling. Searching must follow the visible reading hierarchy.
@@ -205,7 +260,7 @@ struct BookIndex {
         } else {
             ids = parents[id] ?? []
         }
-        return ids.compactMap { nodes[$0]?.title }.joined(separator: " › ")
+        return ids.compactMap { nodes[$0]?.title }.map { BookSearch.visible($0) }.joined(separator: " › ")
     }
 
     func place(_ id: String) -> ReadingPlace? {
@@ -228,6 +283,12 @@ struct BookIndex {
            result.reveal == reveal {
             return result
         }
+        if let child = saved.child, children(of: saved.chapter).contains(where: { $0.id == child && $0.kind == .chapter }),
+           var result = place(saved.chapter) {
+            result.child = child
+            result.fraction = min(1, max(0, saved.fraction))
+            return result
+        }
         if let id = saved.block, var result = place(id) {
             if result.reveal != nil { return result }
             if result.block != nil {
@@ -244,9 +305,14 @@ struct BookIndex {
     func visiblePlace(chapter: String, top: CGFloat, frames: [String: CGRect]) -> ReadingPlace? {
         guard top > 1 else { return place(chapter) }
         let line = top + 8
-        let ordered = frames.filter { $0.value.height > 0 }.sorted { $0.value.minY < $1.value.minY }
+        let anchors = Set(children(of: chapter).map(\.id))
+        let ordered = frames.filter { anchors.contains($0.key) && $0.value.height > 0 }
+            .sorted { $0.value.minY < $1.value.minY }
         guard let entry = ordered.first(where: { $0.value.maxY > line }) ?? ordered.last,
-              var target = place(entry.key), target.chapter == chapter else { return nil }
+              parents[entry.key]?.last == chapter,
+              let node = nodes[entry.key], var target = place(chapter) else { return nil }
+        if node.kind == .chapter { target.child = node.id }
+        else { target.block = node.id }
         target.fraction = Double(max(0, min(1, (line - entry.value.minY) / entry.value.height)))
         return target
     }
@@ -262,11 +328,14 @@ struct BookIndex {
     }
 }
 
-final class BookViewModel: ObservableObject {
-    @Published private(set) var index: BookIndex
-    @Published var path: [BookRoute] = []
-    @Published private(set) var saved: [String]
-    @Published private(set) var last: ReadingPlace?
+@Observable
+final class BookViewModel {
+    private(set) var index: BookIndex
+    var path: [BookRoute] = []
+    private(set) var saved: [String]
+    private(set) var bookVersion: String
+    @ObservationIgnored private var marksSubscription: AnyCancellable?
+    private(set) var last: ReadingPlace?
     private let defaults: UserDefaults
     private let prefix: String
 
@@ -274,6 +343,7 @@ final class BookViewModel: ObservableObject {
         let key = "reading." + source + "."
         let index = BookIndex(book)
         self.index = index
+        bookVersion = book.version
         self.defaults = defaults
         prefix = key
         saved = defaults.stringArray(forKey: key + "marks") ?? []
@@ -281,6 +351,10 @@ final class BookViewModel: ObservableObject {
             try? JSONDecoder().decode(ReadingPlace.self, from: $0)
         }
         last = index.restored(position)
+        // Each window owns navigation; only the persisted marks are shared.
+        // Changes are synchronous for all reader instances in this process.
+        marksSubscription = NotificationCenter.default.publisher(for: Self.marksChanged)
+            .sink { [weak self] _ in self?.reloadMarks() }
     }
 
     func remember(_ place: ReadingPlace) {
@@ -290,10 +364,20 @@ final class BookViewModel: ObservableObject {
         defaults.set(data, forKey: prefix + "place")
     }
 
+    private static let marksChanged = Notification.Name("ReaderMarksChanged")
+
+    private func reloadMarks() {
+        let latest = defaults.stringArray(forKey: prefix + "marks") ?? []
+        if latest != saved { saved = latest }
+    }
+
     func toggle(_ id: String) {
+        reloadMarks()
         if saved.contains(id) { saved.removeAll { $0 == id } }
         else if index.nodes[id]?.kind == .block { saved.insert(id, at: 0) }
+        else { return }
         defaults.set(saved, forKey: prefix + "marks")
+        NotificationCenter.default.post(name: Self.marksChanged, object: nil)
     }
 
     func replaceBook(_ book: BookModel) {
@@ -310,7 +394,7 @@ final class BookViewModel: ObservableObject {
                 guard let target = next.restored(viewport) else { break routes }
                 // A removed chapter can resolve to its already visible parent.
                 if case let .page(prior, _)? = restoredPath.last, prior.chapter == target.chapter,
-                   prior.block == target.block, prior.reveal == target.reveal { continue }
+                   prior.viewportAnchor == target.viewportAnchor, prior.reveal == target.reveal { continue }
                 restoredPath.append(.page(target, query: query))
             case let .search(scope):
                 if let scope {
@@ -324,6 +408,7 @@ final class BookViewModel: ObservableObject {
             }
         }
         index = next
+        bookVersion = book.version
         path = restoredPath
         if let target = next.restored(last) {
             remember(target)
@@ -336,7 +421,12 @@ final class BookViewModel: ObservableObject {
     func step(from chapter: String, step: Int) {
         guard case let .page(current, _)? = path.last, current.chapter == chapter,
               let next = index.neighbor(chapter, step: step), let target = index.place(next.id) else { return }
-        path[path.count - 1] = .page(target)
+        if path.count > 1, case let .page(prior, _) = path[path.count - 2],
+           prior.chapter == target.chapter {
+            path.removeLast()
+        } else {
+            path[path.count - 1] = .page(target)
+        }
     }
 
     func open(_ id: String, query: String? = nil) {

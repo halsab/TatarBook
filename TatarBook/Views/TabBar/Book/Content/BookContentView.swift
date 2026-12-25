@@ -1,19 +1,32 @@
 import SwiftUI
 
 struct BookContentView: View {
-    @StateObject private var reader: BookViewModel
+    @State private var reader: BookViewModel
     private let book: BookModel
 
     init(book: BookModel, source: String) {
         self.book = book
-        _reader = StateObject(wrappedValue: BookViewModel(book, source: source))
+        _reader = State(initialValue: BookViewModel(book, source: source))
     }
 
     var body: some View {
+        @Bindable var reader = reader
         NavigationStack(path: $reader.path) {
             ScrollView {
                 VStack(spacing: 16) {
                     BookTitle(text: "Иске имля")
+                    if let place = reader.last {
+                        Button {
+                            reader.path.append(.page(place))
+                        } label: {
+                            Text("Дәвам итәргә")
+                                .foregroundStyle(.tint)
+                                .underline()
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
                     ForEach(reader.index.roots) { node in
                         NavigationLinkView(node: node)
                     }
@@ -31,7 +44,7 @@ struct BookContentView: View {
                 }
             }
         }
-        .environmentObject(reader)
+        .environment(reader)
         .onChange(of: book.version) { _, _ in reader.replaceBook(book) }
     }
 }
@@ -46,7 +59,7 @@ struct BookTitle: View {
             .padding(.horizontal, hasLeadingAction ? 28 : 0)
             .padding()
             .frame(maxWidth: .infinity)
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.accentColor, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(.tint, lineWidth: 1))
             .accessibilityAddTraits(.isHeader)
     }
 }

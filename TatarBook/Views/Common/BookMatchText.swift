@@ -50,15 +50,13 @@ struct BookMatchText: View {
         } else if verbatim {
             Text(verbatim: value)
         } else {
-            Text(.init(value))
+            Text(BookSearch.displayed(value))
         }
     }
 
     private func markedText(query: String) -> Text? {
         // Preserve inline Markdown and the exact old-script Unicode characters.
-        let attributed = verbatim ? AttributedString(value) :
-            ((try? AttributedString(markdown: value, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-                ?? AttributedString(value))
+        let attributed = BookSearch.displayed(value, verbatim: verbatim)
         let plain = String(attributed.characters)
         var offset = 0
         var segments: [Text] = []

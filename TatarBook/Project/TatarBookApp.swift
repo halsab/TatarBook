@@ -10,20 +10,25 @@ import SwiftUI
 @main
 struct TatarBookApp: App {
     
-    @StateObject var appManager = AppManager()
+    @State private var appManager = AppManager()
     
+    @Environment(\.scenePhase) private var scenePhase
+
     var body: some Scene {
         WindowGroup {
             Group {
-                if appManager.isNeedLoad {
+                if appManager.course == nil {
                     DownloadingView()
                 } else {
-                    TabBarView()
+                    TabBarView().id(appManager.source)
                 }
             }
             .preferredColorScheme(appManager.colorScheme)
-            .accentColor(appManager.tintColor)
-            .environmentObject(appManager)
+            .tint(appManager.tintColor)
+            .environment(appManager)
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                if phase == .active { appManager.refreshIfNeeded() }
+            }
         }
     }
 }

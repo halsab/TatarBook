@@ -15,7 +15,8 @@ struct GradingRegression {
         ])
     }
 
-    static func main() {
+    @MainActor
+    static func main() throws {
         for _ in 0..<24 {
             let vm = TestGameViewModel()
             let tests: [Test] = [Test(id: "test", name: "Regression", questions: [identicalLabels, ordinary])]
@@ -59,6 +60,22 @@ struct GradingRegression {
             correctFinish.nextQuestion(roundID: only.id)
             correctFinish.nextQuestion(roundID: only.id)
             precondition(correctFinish.score == 1 && correctFinish.gameOver)
+        }
+        if CommandLine.arguments.count > 1 {
+            let model = try JSONDecoder().decode(TestModel.self, from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])))
+            let game = TestGameViewModel()
+            game.start(tests: model.content)
+            let expected = model.content.flatMap(\.questions).count
+            var questionIDs = Set<String>()
+            while !game.hasFinished, let round = game.round {
+                precondition(questionIDs.insert(round.question.id).inserted)
+                precondition(round.options.filter(\.isCorrect).count == 1)
+                let correct = round.options.first(where: \.isCorrect)!
+                game.select(optionID: correct.id, roundID: round.id)
+                game.nextQuestion(roundID: round.id)
+            }
+            precondition(game.gameOver && game.score == expected && questionIDs.count == expected)
+            print("PASS: actual package, all \(expected) questions")
         }
         print("PASS: shuffled identity, RTL identical labels, stable reopen, stale taps and idempotent finish")
     }

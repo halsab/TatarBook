@@ -1,7 +1,7 @@
 import Foundation
 
 enum CourseError: Error {
-    case invalidManifest, invalidContent, invalidDownload, staleVersion
+    case invalidManifest, invalidContent, invalidDownload, staleVersion, networkStatus, storage
 }
 
 struct Manifest: Serializable {
@@ -23,7 +23,7 @@ struct Manifest: Serializable {
               files.allSatisfy({
                   $0.path == $0.name.rawValue + ".json" &&
                   CourseVersion($0.version) != nil &&
-                  $0.sha256.utf8.count == 64 && $0.sha256.allSatisfy(\.isHexDigit)
+                  $0.sha256.utf8.count == 64 && $0.sha256.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
               }) else { throw CourseError.invalidManifest }
     }
 
