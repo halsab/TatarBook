@@ -30,10 +30,35 @@ struct ContentModel: Serializable, Identifiable {
     // Required for a recognized reveal; ordinary content omits this field.
     var revealFor: String? = nil
 
+    private enum CodingKeys: String, CodingKey {
+        case role, id, kind, title, text, list, vTable, hTable, rule, contents, reveal, revealFor
+    }
+
     var revealKind: BookRevealKind? {
         if kind == .chapter, role == .answer { return .answer }
         guard kind == .block, let reveal else { return nil }
         return BookRevealKind(rawValue: reveal)
+    }
+}
+
+// Keep the memberwise initializer for in-memory reader models and fixtures.
+extension ContentModel {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            role: try values.decodePresent(Role.self, forKey: .role),
+            id: try values.decode(String.self, forKey: .id),
+            kind: try values.decode(Kind.self, forKey: .kind),
+            title: try values.decodePresent(String.self, forKey: .title),
+            text: try values.decodePresent(TextContent.self, forKey: .text),
+            list: try values.decodePresent(TextContent.self, forKey: .list),
+            vTable: try values.decodePresent([TableSimpleCellContent].self, forKey: .vTable),
+            hTable: try values.decodePresent([TableSimpleCellContent].self, forKey: .hTable),
+            rule: try values.decodePresent([String].self, forKey: .rule),
+            contents: try values.decodePresent([ContentModel].self, forKey: .contents),
+            reveal: try values.decodePresent(String.self, forKey: .reveal),
+            revealFor: try values.decodePresent(String.self, forKey: .revealFor)
+        )
     }
 }
 
