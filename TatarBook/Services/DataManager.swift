@@ -154,7 +154,9 @@ struct CourseStore {
     }
 
     func read() throws -> CourseArchive {
-        try PropertyListDecoder().decode(CourseArchive.self, from: Data(contentsOf: file))
+        let archive = try PropertyListDecoder().decode(CourseArchive.self, from: Data(contentsOf: file))
+        excludeFromBackup()
+        return archive
     }
 
     func install(_ archive: CourseArchive) throws -> Course {
@@ -167,6 +169,17 @@ struct CourseStore {
         } catch {
             throw CourseError.storage
         }
+        excludeFromBackup()
         return course
+    }
+
+    // Downloaded course bytes can be recovered from their publication source.
+    // Keep them available offline, outside purgable Caches, without backing
+    // them up alongside user-created reading positions and bookmarks.
+    private func excludeFromBackup() {
+        var url = file
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
     }
 }
