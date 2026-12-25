@@ -35,10 +35,12 @@ struct BookContentView: View {
 
 struct BookTitle: View {
     let text: String
+    var hasLeadingAction = false
     var body: some View {
         Text(.init(text))
             .font(.system(.title, design: .serif))
             .multilineTextAlignment(.center)
+            .padding(.horizontal, hasLeadingAction ? 28 : 0)
             .padding()
             .frame(maxWidth: .infinity)
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.accentColor, lineWidth: 1))
