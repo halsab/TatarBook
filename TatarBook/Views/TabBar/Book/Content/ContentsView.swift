@@ -19,7 +19,7 @@ struct ContentsView: View {
     @State private var moved = false
     @State private var flash = false
     @State private var visited = false
-    @State private var answerDestination: AnswerDestination?
+    @State private var revealDestination: RevealDestination?
     @Namespace private var space
 
     var body: some View {
@@ -32,25 +32,23 @@ struct ContentsView: View {
                         if item.kind == .chapter {
                             NavigationLinkView(node: item)
                         } else {
-                            VStack(spacing: 8) {
-                                BookBlock(item: item)
-                                    .background(highlightColor(item.id), in: RoundedRectangle(cornerRadius: 10))
-                                    .background {
-                                        GeometryReader { geo in
-                                            Color.clear.preference(key: BlockFrames.self,
-                                                value: [item.id: geo.frame(in: .named(space))])
-                                        }
+                            BookBlock(item: item)
+                                .background(highlightColor(item.id), in: RoundedRectangle(cornerRadius: 10))
+                                .background {
+                                    GeometryReader { geo in
+                                        Color.clear.preference(key: BlockFrames.self,
+                                            value: [item.id: geo.frame(in: .named(space))])
                                     }
-                                answerButtons(at: item.id)
-                            }
+                                }
                         }
                     }
-                    answerButtons(at: page.id)
                 }
                 .padding()
                 .coordinateSpace(name: space)
             }
-            .modifier(LessonToolbar(chapter: page))
+            .modifier(LessonToolbar(chapter: page) {
+                revealDestination = RevealDestination(id: page.id, selection: nil, block: nil)
+            })
             .scrollPosition($scroll)
             .onPreferenceChange(BlockFrames.self) { values in
                 frames = values
@@ -74,35 +72,21 @@ struct ContentsView: View {
                 if !visited {
                     visited = true
                     flash = highlight
-                    if let id = place.answer {
-                        answerDestination = AnswerDestination(id: id, block: place.answerBlock)
+                    if let id = place.reveal {
+                        revealDestination = RevealDestination(id: page.id, selection: id, block: place.revealBlock)
                     }
                 }
                 save()
             }
             .onDisappear { save() }
-            .sheet(item: $answerDestination) { destination in
-                BookAnswerSheet(destination: destination)
+            .sheet(item: $revealDestination) { destination in
+                BookRevealSheet(destination: destination, items: reader.index.reveals(on: page.id))
             }
             .task(id: flash) {
                 guard flash else { return }
                 try? await Task.sleep(for: .milliseconds(1650))
                 withAnimation(.easeOut(duration: 0.25)) { flash = false }
             }
-        }
-    }
-
-    @ViewBuilder
-    private func answerButtons(at anchor: String) -> some View {
-        ForEach(reader.index.answers(at: anchor)) { answer in
-            Button {
-                answerDestination = AnswerDestination(id: answer.id, block: nil)
-            } label: {
-                Label(answer.title ?? "Җавапны чагыштыр", systemImage: "checkmark.circle")
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .modifier(BookActionButtonStyle())
         }
     }
 
@@ -158,15 +142,23 @@ private struct BookBlock: View {
 private struct LessonToolbar: ViewModifier {
     @EnvironmentObject private var reader: BookViewModel
     let chapter: ContentModel
+    let reveal: () -> Void
 
     func body(content: Content) -> some View {
-        if chapter.inSequence {
+        let hasReveal = !reader.index.reveals(on: chapter.id).isEmpty
+        if chapter.inSequence || hasReveal {
             content
                 .toolbar {
                     ToolbarItemGroup(placement: .bottomBar) {
-                        previousButton
+                        if chapter.inSequence { previousButton }
                         Spacer()
-                        nextButton
+                        if hasReveal {
+                            Button("Ярдәм", systemImage: "lightbulb", action: reveal)
+                                .labelStyle(.iconOnly)
+                                .accessibilityLabel("Ярдәм")
+                            Spacer()
+                        }
+                        if chapter.inSequence { nextButton }
                     }
                 }
                 .modifier(LessonToolbarBackground())
@@ -216,57 +208,109 @@ private struct LessonToolbarBackground: ViewModifier {
     }
 }
 
-private struct AnswerDestination: Identifiable {
+private struct RevealDestination: Identifiable {
     let id: String
+    let selection: String?
     let block: String?
 }
 
-private struct BookAnswerSheet: View {
-    @EnvironmentObject private var reader: BookViewModel
+private struct BookRevealSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var sizeClass
-    let destination: AnswerDestination
+    let destination: RevealDestination
+    let items: [BookIndex.RevealItem]
+    @State private var path: [String]
+
+    init(destination: RevealDestination, items: [BookIndex.RevealItem]) {
+        self.destination = destination
+        self.items = items
+        _path = State(initialValue: items.count > 1 ? destination.selection.map { [$0] } ?? [] : [])
+    }
 
     var body: some View {
-        if let answer = reader.index.nodes[destination.id] {
-            NavigationStack {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(spacing: 16) {
-                            ForEach(answer.contents ?? []) { item in
-                                BookBlock(item: item)
-                                    .id(item.id)
+        NavigationStack(path: $path) {
+            Group {
+                if items.count == 1, let item = items.first {
+                    detail(item)
+                } else {
+                    List(items) { item in
+                        NavigationLink(value: item.id) {
+                            Label {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(item.heading).foregroundStyle(.primary)
+                                    if item.title != nil {
+                                        Text(item.typeLabel).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                            } icon: {
+                                Image(systemName: item.kind.symbol).foregroundStyle(.tint)
                             }
                         }
-                        .padding()
                     }
-                    .task {
-                        if let block = destination.block {
-                            await Task.yield()
-                            proxy.scrollTo(block, anchor: .top)
+                    .listStyle(.plain)
+                    .navigationTitle("Ярдәм")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { closeButton }
+                }
+            }
+            .navigationDestination(for: String.self) { id in
+                if let item = items.first(where: { $0.id == id }) {
+                    detail(item)
+                }
+            }
+        }
+        .modifier(RevealSheetSizing(regular: sizeClass == .regular))
+    }
+
+    @ToolbarContentBuilder
+    private var closeButton: some ToolbarContent {
+        ToolbarItem(placement: .confirmationAction) {
+            Button("Ябарга", systemImage: "xmark") { dismiss() }
+                .labelStyle(.iconOnly)
+        }
+    }
+
+    private func detail(_ item: BookIndex.RevealItem) -> some View {
+        RevealDetail(item: item, block: item.id == destination.selection ? destination.block : nil)
+            .navigationTitle(item.heading)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { closeButton }
+    }
+}
+
+private struct RevealDetail: View {
+    @EnvironmentObject private var reader: BookViewModel
+    let item: BookIndex.RevealItem
+    let block: String?
+
+    var body: some View {
+        if let node = reader.index.nodes[item.id] {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 16) {
+                        ForEach(node.kind == .chapter ? node.contents ?? [] : [node]) { block in
+                            BookBlock(item: block).id(block.id)
                         }
                     }
+                    .padding()
                 }
-                .navigationTitle(answer.title ?? "Җавапны чагыштыр")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Ябарга", systemImage: "xmark") { dismiss() }
-                            .labelStyle(.iconOnly)
+                .task {
+                    if let block {
+                        await Task.yield()
+                        proxy.scrollTo(block, anchor: .top)
                     }
                 }
             }
-            .modifier(AnswerSheetSizing(regular: sizeClass == .regular))
         }
     }
 }
 
-private struct AnswerSheetSizing: ViewModifier {
+private struct RevealSheetSizing: ViewModifier {
     let regular: Bool
 
     func body(content: Content) -> some View {
-        // Fit on regular-width presentations. On iPhone the native sheet starts at
-        // half-height and can be expanded if the explanation or table needs room.
+        // Fit on regular-width presentations. On iPhone the native sheet starts
+        // at half-height and can expand if a list or explanation needs room.
         if regular {
             content.presentationSizing(.fitted)
         } else {

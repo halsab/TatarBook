@@ -8,13 +8,13 @@ struct ReadingPlace: Hashable, Codable {
     var fraction: Double = 0
     var parents: [String] = []
     // An explicit answer destination never becomes a separate reading page.
-    var answer: String? = nil
-    var answerBlock: String? = nil
+    var reveal: String? = nil
+    var revealBlock: String? = nil
 
-    var withoutAnswer: ReadingPlace {
+    var withoutReveal: ReadingPlace {
         var copy = self
-        copy.answer = nil
-        copy.answerBlock = nil
+        copy.reveal = nil
+        copy.revealBlock = nil
         return copy
     }
 
@@ -125,22 +125,37 @@ struct BookIndex {
     // Keyed by the visible question block or exercise chapter that precedes the answer.
     private(set) var answersByAnchor: [String: [String]] = [:]
     private(set) var answerAnchors: [String: String] = [:]
+    private(set) var revealAnchors: [String: String] = [:]
+    private var revealOrder: [String] = []
+
+    struct RevealItem: Identifiable {
+        let id: String
+        let kind: BookRevealKind
+        let title: String?
+        let typeLabel: String
+
+        var heading: String { title ?? typeLabel }
+    }
 
     init(_ book: BookModel) {
         visit(book.content, parents: [])
-        roots = book.content.filter { answerAnchors[$0.id] == nil }
-        chapters = chapters.filter { answerAnchors[$0] == nil }
+        roots = book.content.filter { revealAnchors[$0.id] == nil }
+        chapters = chapters.filter { revealContaining($0) == nil }
     }
 
     private mutating func visit(_ items: [ContentModel], parents path: [String]) {
         var preceding: String?
         for node in items {
-            if node.role == .answer, node.kind == .chapter {
-                // In the published course an answer follows a block or a practice page.
-                // For a future first-child answer there is still an explicit parent entry point.
+            if node.revealKind != nil {
+                // Auxiliary entries follow their question or old-script reading.
+                // The explicit role/marker is the only semantic discriminator.
                 if let anchor = preceding ?? path.last {
-                    answerAnchors[node.id] = anchor
-                    answersByAnchor[anchor, default: []].append(node.id)
+                    revealAnchors[node.id] = anchor
+                    revealOrder.append(node.id)
+                    if node.kind == .chapter {
+                        answerAnchors[node.id] = anchor
+                        answersByAnchor[anchor, default: []].append(node.id)
+                    }
                 }
             } else {
                 preceding = node.id
@@ -165,15 +180,33 @@ struct BookIndex {
     }
 
     func children(of id: String) -> [ContentModel] {
-        (nodes[id]?.contents ?? []).filter { answerAnchors[$0.id] == nil }
+        (nodes[id]?.contents ?? []).filter { revealAnchors[$0.id] == nil }
     }
 
     func answers(at anchor: String) -> [ContentModel] {
         (answersByAnchor[anchor] ?? []).compactMap { nodes[$0] }
     }
 
-    func answerContaining(_ id: String) -> String? {
-        ([id] + Array((parents[id] ?? []).reversed())).first { answerAnchors[$0] != nil }
+    func revealContaining(_ id: String) -> String? {
+        ([id] + Array((parents[id] ?? []).reversed())).first { revealAnchors[$0] != nil }
+    }
+
+    func reveals(on chapter: String) -> [RevealItem] {
+        let entries = revealOrder.compactMap { id -> ContentModel? in
+            guard let anchor = revealAnchors[id], place(anchor)?.chapter == chapter else { return nil }
+            return nodes[id]
+        }
+        var counts: [BookRevealKind: Int] = [:]
+        for entry in entries {
+            if let kind = entry.revealKind { counts[kind, default: 0] += 1 }
+        }
+        var ordinal: [BookRevealKind: Int] = [:]
+        return entries.compactMap { entry in
+            guard let kind = entry.revealKind else { return nil }
+            ordinal[kind, default: 0] += 1
+            let typeLabel = counts[kind, default: 0] > 1 ? "\(kind.label) \(ordinal[kind, default: 1])" : kind.label
+            return RevealItem(id: entry.id, kind: kind, title: entry.bookmarkHeading, typeLabel: typeLabel)
+        }
     }
 
     func results(_ query: String, scope: String? = nil) -> [Hit] {
@@ -184,7 +217,7 @@ struct BookIndex {
             if let scope {
                 // Include answers attached to this exercise even if the raw answer node
                 // is a sibling. Searching must follow the visible reading hierarchy.
-                let anchor = answerContaining(f.id).flatMap { answerAnchors[$0] } ?? f.id
+                let anchor = revealContaining(f.id).flatMap { revealAnchors[$0] } ?? f.id
                 guard anchor == scope || parents[anchor]?.contains(scope) == true else { continue }
             }
             let rank = f.normalized == needle && f.rank == 1 ? 0 : f.rank
@@ -200,10 +233,10 @@ struct BookIndex {
 
     func place(_ id: String) -> ReadingPlace? {
         guard let item = nodes[id] else { return nil }
-        if let answer = answerContaining(id), let anchor = answerAnchors[answer],
+        if let reveal = revealContaining(id), let anchor = revealAnchors[reveal],
            var target = place(anchor) {
-            target.answer = answer
-            target.answerBlock = item.kind == .block ? id : nil
+            target.reveal = reveal
+            target.revealBlock = item.kind == .block && id != reveal ? id : nil
             return target
         }
         let chapter = item.kind == .chapter ? id : parents[id]?.last
@@ -214,12 +247,12 @@ struct BookIndex {
 
     func restored(_ saved: ReadingPlace?) -> ReadingPlace? {
         guard let saved else { return nil }
-        if let answer = saved.answer, let result = place(saved.answerBlock ?? answer),
-           result.answer == answer {
+        if let reveal = saved.reveal, let result = place(saved.revealBlock ?? reveal),
+           result.reveal == reveal {
             return result
         }
         if let id = saved.block, var result = place(id) {
-            if result.answer != nil { return result }
+            if result.reveal != nil { return result }
             if result.block != nil {
                 result.fraction = min(1, max(0, saved.fraction))
                 return result
@@ -274,7 +307,7 @@ final class BookViewModel: ObservableObject {
     }
 
     func remember(_ place: ReadingPlace) {
-        let place = place.withoutAnswer
+        let place = place.withoutReveal
         guard place != last, let data = try? JSONEncoder().encode(place) else { return }
         last = place
         defaults.set(data, forKey: prefix + "place")

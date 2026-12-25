@@ -85,11 +85,20 @@ struct BookSearchPage: View {
                     if !path.isEmpty {
                         Text(verbatim: path).font(.caption).foregroundStyle(.secondary)
                     }
-                    if let title = reader.index.nodes[hit.id]?.heading, title != hit.text {
+                    if reader.index.revealContaining(hit.id) == nil,
+                       let title = reader.index.nodes[hit.id]?.heading, title != hit.text {
                         Text(verbatim: title).font(.headline)
                     }
-                    Text(excerpt(hit.text))
-                        .font(.system(.body, design: .serif))
+                    if let revealID = reader.index.revealContaining(hit.id),
+                       let reveal = reader.index.nodes[revealID],
+                       let kind = reveal.revealKind {
+                        Label(kind.label, systemImage: kind.symbol)
+                            .font(.system(.body, design: .serif))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text(excerpt(hit.text))
+                            .font(.system(.body, design: .serif))
+                    }
                 }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -173,17 +173,3 @@ struct BookOutline: View {
         .tint(app.tintColor)
     }
 }
-
-struct BookActionButtonStyle: ViewModifier {
-    func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            content.buttonStyle(.glass)
-        } else {
-            content.buttonStyle(.bordered)
-        }
-        #else
-        content.buttonStyle(.bordered)
-        #endif
-    }
-}
