@@ -25,10 +25,10 @@ struct ContentsView: View {
         if let page = reader.index.nodes[place.chapter] {
             ScrollView {
                 VStack(spacing: 16) {
-                    BookTitle(text: page.title ?? "", hasLeadingAction: !reader.index.reveals(at: page.id).isEmpty)
+                    BookTitle(text: page.title ?? "", hasLeadingAction: reader.index.reveal(at: page.id) != nil)
                         .modifier(BookSearchPulse(query: place.block == nil && place.reveal == nil ? query : nil))
                         .overlay(alignment: .leading) {
-                            if let item = reader.index.reveals(at: page.id).first {
+                            if let item = reader.index.reveal(at: page.id) {
                                 RevealButton(item: item, anchor: page.id) {
                                     openReveal(item)
                                 }
@@ -76,7 +76,7 @@ struct ContentsView: View {
                 if !visited {
                     visited = true
                     if let id = place.reveal, let anchor = reader.index.revealAnchors[id],
-                       let item = reader.index.reveals(at: anchor).first(where: { $0.id == id }) {
+                       let item = reader.index.reveal(at: anchor), item.id == id {
                         revealDestination = RevealDestination(item: item, block: place.revealBlock, query: query)
                     }
                 }
@@ -110,7 +110,7 @@ private struct BookBlock: View {
     var reveal: ((BookIndex.RevealItem) -> Void)? = nil
 
     var body: some View {
-        let helper = reveal == nil ? nil : reader.index.reveals(at: item.id).first
+        let helper = reveal == nil ? nil : reader.index.reveal(at: item.id)
         let saved = reader.saved.contains(item.id)
         let label = saved ? "Кыстыргычны бетерергә" : "Кыстыргыч өстәргә"
         let symbol = saved ? "bookmark.fill" : "bookmark"
@@ -217,7 +217,7 @@ private struct LessonToolbar: ViewModifier {
     private var previousButton: some View {
         let previous = reader.index.neighbor(chapter.id, step: -1)
         return Button {
-            if let previous { reader.open(previous.id) }
+            reader.step(from: chapter.id, step: -1)
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "chevron.backward")
@@ -234,7 +234,7 @@ private struct LessonToolbar: ViewModifier {
     private var nextButton: some View {
         let next = reader.index.neighbor(chapter.id, step: 1)
         return Button {
-            if let next { reader.open(next.id) }
+            reader.step(from: chapter.id, step: 1)
         } label: {
             HStack(spacing: 6) {
                 Text("Алга")
@@ -275,7 +275,8 @@ private struct BookRevealSheet: View {
 
     private var header: some View {
         ZStack {
-            Text(item.heading)
+            BookMatchText(value: item.heading)
+                .modifier(BookSearchPulse(query: query))
                 .font(.headline)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 44)

@@ -106,10 +106,11 @@ struct BookSearchPage: View {
                         Label(kind.label, systemImage: kind.symbol)
                             .font(.system(.body, design: .serif))
                             .foregroundStyle(.secondary)
-                    } else {
-                        Text(excerpt(hit.text))
-                            .font(.system(.body, design: .serif))
                     }
+                    // Preserve the exact match context, including results inside an
+                    // answer sheet where several blocks share the same visible path.
+                    Text(excerpt(hit.text))
+                        .font(.system(.body, design: .serif))
                 }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)

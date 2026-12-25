@@ -122,19 +122,15 @@ struct BookIndex {
     private(set) var chapters: [String] = []
     private(set) var roots: [ContentModel] = []
     // Answer nodes and blocks retain their raw IDs for saved references and search.
-    // Keyed by the visible question block or exercise chapter that precedes the answer.
-    private(set) var answersByAnchor: [String: [String]] = [:]
-    private(set) var answerAnchors: [String: String] = [:]
+    // Keyed by the stable visible question block or exercise chapter.
     private(set) var revealAnchors: [String: String] = [:]
-    private var revealOrder: [String] = []
+    private var revealsByAnchor: [String: RevealItem] = [:]
 
     struct RevealItem: Identifiable {
         let id: String
         let kind: BookRevealKind
         let title: String?
-        let typeLabel: String
-
-        var heading: String { title ?? typeLabel }
+        var heading: String { title ?? kind.label }
     }
 
     init(_ book: BookModel) {
@@ -143,29 +139,33 @@ struct BookIndex {
         chapters = chapters.filter { revealContaining($0) == nil }
     }
 
-    private mutating func visit(_ items: [ContentModel], parents path: [String]) {
+    private mutating func visit(_ items: [ContentModel], parents path: [String], insideReveal: Bool = false) {
+        // Explicit targets are validated against siblings, independent of order.
+        // Old cached courses have no revealFor and retain the original adjacency
+        // rule. A malformed or duplicate helper stays readable instead of being lost.
+        let visibleSiblings = Set(items.filter { $0.revealKind == nil }.map(\.id))
         var preceding: String?
         for node in items {
-            if node.revealKind != nil {
-                // Auxiliary entries follow their question or old-script reading.
-                // The explicit role/marker is the only semantic discriminator.
-                if let anchor = preceding ?? path.last {
-                    revealAnchors[node.id] = anchor
-                    revealOrder.append(node.id)
-                    if node.kind == .chapter {
-                        answerAnchors[node.id] = anchor
-                        answersByAnchor[anchor, default: []].append(node.id)
-                    }
+            if !insideReveal, let kind = node.revealKind {
+                let anchor: String?
+                if let explicit = node.revealFor {
+                    anchor = visibleSiblings.contains(explicit) ? explicit : nil
+                } else {
+                    anchor = preceding ?? path.last
                 }
-            } else {
+                if let anchor, revealsByAnchor[anchor] == nil {
+                    revealAnchors[node.id] = anchor
+                    revealsByAnchor[anchor] = RevealItem(id: node.id, kind: kind, title: node.bookmarkHeading)
+                }
+            } else if node.revealKind == nil {
                 preceding = node.id
             }
             nodes[node.id] = node
             parents[node.id] = path
-            if let title = node.title {
+            if node.kind == .chapter {
                 chapters.append(node.id)
-                add(title, node.id, rank: 1)
-                visit(node.contents ?? [], parents: path + [node.id])
+                if let title = node.title { add(title, node.id, rank: 1) }
+                visit(node.contents ?? [], parents: path + [node.id], insideReveal: insideReveal || revealAnchors[node.id] != nil)
             } else {
                 if let heading = node.heading { add(heading, node.id, rank: 2) }
                 for text in node.passages where text != node.heading {
@@ -183,40 +183,12 @@ struct BookIndex {
         (nodes[id]?.contents ?? []).filter { revealAnchors[$0.id] == nil }
     }
 
-    func answers(at anchor: String) -> [ContentModel] {
-        (answersByAnchor[anchor] ?? []).compactMap { nodes[$0] }
-    }
-
     func revealContaining(_ id: String) -> String? {
         ([id] + Array((parents[id] ?? []).reversed())).first { revealAnchors[$0] != nil }
     }
 
-    func reveals(on chapter: String) -> [RevealItem] {
-        revealItems { anchor in place(anchor)?.chapter == chapter }
-    }
-
-    // Only the helpers linked to this visible question, reading block or chapter.
-    // Number repeated types within the local list, in source order.
-    func reveals(at anchor: String) -> [RevealItem] {
-        revealItems { $0 == anchor }
-    }
-
-    private func revealItems(where matches: (String) -> Bool) -> [RevealItem] {
-        let entries = revealOrder.compactMap { id -> ContentModel? in
-            guard let anchor = revealAnchors[id], matches(anchor) else { return nil }
-            return nodes[id]
-        }
-        var counts: [BookRevealKind: Int] = [:]
-        for entry in entries {
-            if let kind = entry.revealKind { counts[kind, default: 0] += 1 }
-        }
-        var ordinal: [BookRevealKind: Int] = [:]
-        return entries.compactMap { entry in
-            guard let kind = entry.revealKind else { return nil }
-            ordinal[kind, default: 0] += 1
-            let typeLabel = counts[kind, default: 0] > 1 ? "\(kind.label) \(ordinal[kind, default: 1])" : kind.label
-            return RevealItem(id: entry.id, kind: kind, title: entry.bookmarkHeading, typeLabel: typeLabel)
-        }
+    func reveal(at anchor: String) -> RevealItem? {
+        revealsByAnchor[anchor]
     }
 
     func results(_ query: String, scope: String? = nil) -> [Hit] {
@@ -238,7 +210,14 @@ struct BookIndex {
     }
 
     func path(_ id: String) -> String {
-        (parents[id] ?? []).compactMap { nodes[$0]?.title }.joined(separator: " › ")
+        let ids: [String]
+        if let reveal = revealContaining(id), let anchor = revealAnchors[reveal],
+           let target = place(anchor) {
+            ids = (parents[target.chapter] ?? []) + [target.chapter]
+        } else {
+            ids = parents[id] ?? []
+        }
+        return ids.compactMap { nodes[$0]?.title }.joined(separator: " › ")
     }
 
     func place(_ id: String) -> ReadingPlace? {
@@ -296,7 +275,7 @@ struct BookIndex {
 }
 
 final class BookViewModel: ObservableObject {
-    let index: BookIndex
+    @Published private(set) var index: BookIndex
     @Published var path: [BookRoute] = []
     @Published private(set) var saved: [String]
     @Published private(set) var last: ReadingPlace?
@@ -327,6 +306,45 @@ final class BookViewModel: ObservableObject {
         if saved.contains(id) { saved.removeAll { $0 == id } }
         else if index.nodes[id]?.kind == .block { saved.insert(id, at: 0) }
         defaults.set(saved, forKey: prefix + "marks")
+    }
+
+    func replaceBook(_ book: BookModel) {
+        let next = BookIndex(book)
+        let previous = index
+        var restoredPath: [BookRoute] = []
+        routes: for route in path {
+            switch route {
+            case let .page(place, query):
+                guard let target = next.restored(place) else { break routes }
+                // A removed chapter can resolve to its already visible parent.
+                if case let .page(prior, _)? = restoredPath.last, prior.chapter == target.chapter,
+                   prior.block == target.block, prior.reveal == target.reveal { continue }
+                restoredPath.append(.page(target, query: query))
+            case let .search(scope):
+                if let scope {
+                    guard let old = previous.place(scope), let target = next.restored(old) else { break routes }
+                    restoredPath.append(.search(scope: target.chapter))
+                } else {
+                    restoredPath.append(route)
+                }
+            case .bookmarks:
+                restoredPath.append(route)
+            }
+        }
+        index = next
+        path = restoredPath
+        if let target = next.restored(last) {
+            remember(target)
+        } else {
+            last = nil
+            defaults.removeObject(forKey: prefix + "place")
+        }
+    }
+
+    func step(from chapter: String, step: Int) {
+        guard case let .page(current, _)? = path.last, current.chapter == chapter,
+              let next = index.neighbor(chapter, step: step), let target = index.place(next.id) else { return }
+        path[path.count - 1] = .page(target)
     }
 
     func open(_ id: String, query: String? = nil) {
