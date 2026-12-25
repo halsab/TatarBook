@@ -1,17 +1,19 @@
+import Observation
 import OSLog
 import SwiftUI
 
 @MainActor
-final class AppManager: ObservableObject {
-    @Published private(set) var course: Course?
-    @Published private(set) var source: ReadingDataSource
-    @Published private(set) var isLoading = false
-    @Published private(set) var updateFailure: UpdateFailure?
-    @Published private(set) var lastSuccess: Date?
-    @Published var tint: TintColor {
+@Observable
+final class AppManager {
+    private(set) var course: Course?
+    private(set) var source: ReadingDataSource
+    private(set) var isLoading = false
+    private(set) var updateFailure: UpdateFailure?
+    private(set) var lastSuccess: Date?
+    var tint: TintColor {
         didSet { defaults.set(tint.rawValue, forKey: "storedTintColor") }
     }
-    @Published var scheme: AppColorScheme {
+    var scheme: AppColorScheme {
         didSet { defaults.set(scheme.rawValue, forKey: "storedColorScheme") }
     }
 
@@ -20,9 +22,9 @@ final class AppManager: ObservableObject {
     var updateFailed: Bool { updateFailure != nil }
 
     private let defaults: UserDefaults
-    private var request: Task<Void, Never>?
-    private var loaders: [ReadingDataSource: CourseLoader] = [:]
-    private var generation = UUID()
+    @ObservationIgnored private var request: Task<Void, Never>?
+    @ObservationIgnored private var loaders: [ReadingDataSource: CourseLoader] = [:]
+    @ObservationIgnored private var generation = UUID()
     private static let log = Logger(subsystem: "com.tatar.imlyakitap", category: "course")
 
     init(defaults: UserDefaults = .standard) {

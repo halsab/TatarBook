@@ -9,13 +9,14 @@ import SwiftUI
 
 struct SettingsView: View {
     
-    @EnvironmentObject var appManager: AppManager
+    @Environment(AppManager.self) private var appManager
     
     private var appVersion: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""
     }
     
     var body: some View {
+        @Bindable var appManager = appManager
         NavigationStack {
             VStack {
                 Form {
@@ -91,6 +92,6 @@ struct SettingsView: View {
 
 struct SettingsView_Previews: PreviewProvider {
     static var previews: some View {
-        SettingsView().environmentObject(AppManager())
+        SettingsView().environment(AppManager())
     }
 }

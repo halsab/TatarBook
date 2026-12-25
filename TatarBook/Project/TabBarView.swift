@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct TabBarView: View {
-    @EnvironmentObject private var appManager: AppManager
+    @Environment(AppManager.self) private var appManager
 
     var body: some View {
         TabView {

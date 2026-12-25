@@ -10,7 +10,7 @@ import SwiftUI
 @main
 struct TatarBookApp: App {
     
-    @StateObject private var appManager = AppManager()
+    @State private var appManager = AppManager()
     
     @Environment(\.scenePhase) private var scenePhase
 
@@ -26,7 +26,7 @@ struct TatarBookApp: App {
             .preferredColorScheme(appManager.colorScheme)
             .accentColor(appManager.tintColor)
             .tint(appManager.tintColor)
-            .environmentObject(appManager)
+            .environment(appManager)
             .onChange(of: scenePhase, initial: true) { _, phase in
                 if phase == .active { appManager.refreshIfNeeded() }
             }
