@@ -312,10 +312,14 @@ final class BookViewModel: ObservableObject {
         let next = BookIndex(book)
         let previous = index
         var restoredPath: [BookRoute] = []
-        routes: for route in path {
+        routes: for (offset, route) in path.enumerated() {
             switch route {
             case let .page(place, query):
-                guard let target = next.restored(place) else { break routes }
+                // Preserve the actual viewport of the visible lesson, not just
+                // the original place used to enter that route.
+                let current = offset == path.count - 1 && place.reveal == nil && last?.chapter == place.chapter
+                let viewport = current ? last ?? place : place
+                guard let target = next.restored(viewport) else { break routes }
                 // A removed chapter can resolve to its already visible parent.
                 if case let .page(prior, _)? = restoredPath.last, prior.chapter == target.chapter,
                    prior.block == target.block, prior.reveal == target.reveal { continue }

@@ -259,18 +259,32 @@ private struct RevealDestination: Identifiable {
 
 private struct BookRevealSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @State private var selectedDetent: PresentationDetent = .fraction(1.0 / 3.0)
     let item: BookIndex.RevealItem
     let block: String?
     let query: String?
 
     var body: some View {
-        // This is a single reveal, not a navigation hierarchy. A regular
-        // stack reports the intrinsic height of its header and content.
-        VStack(spacing: 0) {
-            header
-            RevealDetail(item: item, block: block, query: query)
+        if horizontalSizeClass == .compact || verticalSizeClass == .compact {
+            VStack(spacing: 0) {
+                header
+                RevealDetail(item: item, block: block, query: query, alwaysScroll: true)
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .presentationDetents([.fraction(1.0 / 3.0), .large], selection: $selectedDetent)
+            .presentationDragIndicator(.visible)
+            .presentationContentInteraction(.scrolls)
+        } else {
+            // A regular-width form can fit its intrinsic content. ViewThatFits
+            // falls back to scrolling when content exceeds the offered space.
+            VStack(spacing: 0) {
+                header
+                RevealDetail(item: item, block: block, query: query)
+            }
+            .presentationSizing(.form.fitted(horizontal: false, vertical: true))
         }
-        .presentationSizing(.form.fitted(horizontal: false, vertical: true))
     }
 
     private var header: some View {
@@ -316,24 +330,31 @@ private struct RevealDetail: View {
     let item: BookIndex.RevealItem
     let block: String?
     let query: String?
+    var alwaysScroll = false
 
     var body: some View {
         if let node = reader.index.nodes[item.id] {
-            // SwiftUI sizes the natural content first. If it exceeds the
-            // offered space, use a real scroll view without measuring height.
-            ViewThatFits(in: .vertical) {
-                blocksContent(node).fixedSize(horizontal: false, vertical: true)
-                ScrollViewReader { proxy in
-                    ScrollView { blocksContent(node) }
-                        .scrollBounceBehavior(.basedOnSize)
-                        .task {
-                            if let block {
-                                await Task.yield()
-                                proxy.scrollTo(block, anchor: .top)
-                            }
-                        }
+            if alwaysScroll {
+                scrollContent(node)
+            } else {
+                ViewThatFits(in: .vertical) {
+                    blocksContent(node).fixedSize(horizontal: false, vertical: true)
+                    scrollContent(node)
                 }
             }
+        }
+    }
+
+    private func scrollContent(_ node: ContentModel) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView { blocksContent(node) }
+                .scrollBounceBehavior(.basedOnSize)
+                .task(id: block) {
+                    if let block {
+                        await Task.yield()
+                        proxy.scrollTo(block, anchor: .top)
+                    }
+                }
         }
     }
 
