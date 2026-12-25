@@ -172,7 +172,10 @@ private struct LessonToolbar: ViewModifier {
         return Button {
             if let previous { reader.open(previous.id) }
         } label: {
-            Label("Артка", systemImage: "chevron.backward")
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.backward")
+                Text("Артка")
+            }
         }
         .disabled(previous == nil)
         .accessibilityLabel("Алдагы дәрес")
