@@ -39,6 +39,30 @@ struct DictionaryReadingRegression {
             let decoded = try decoder.decode(Word.self, from: Data(raw.utf8))
             precondition(decoded.readingTt == nil && decoded.visibleReadingTt == nil)
         }
-        print("PASS: optional reading wire format, deduplicated label and multilingual search")
+        // The real entry w00121 contains a decorative tatweel. Plain Arabic
+        // input must still find it. Joining controls likewise aren't letters.
+        let stretched = Word(id: "w00121", tatar: "бәхет", oldTatar: "بحـت")
+        let joined = Word(id: "joined", tatar: "гөмбә", oldTatar: "كومبه‌سى")
+        let wordWithHamza = Word(id: "hamza", tatar: "а", oldTatar: "أ")
+        precondition(matches(stretched, "بحت"))
+        precondition(matches(joined, "كومبهسى"))
+        precondition(!matches(wordWithHamza, "ا"))
+        precondition(stretched.oldTatar == "بحـت")
+
+        let alphabet = Array("аәбвгдеёжҗзийклмнңоөпрстуүфхһцчшщъыьэюя")
+        let reversed = alphabet.reversed().map {
+            Word(id: String($0), tatar: String($0), oldTatar: "ب")
+        }
+        let sorted = DictionarySearchIndex(reversed)
+        precondition(sorted.words.map(\.tatar) == alphabet.map { String($0) })
+        let index = DictionarySearchIndex([stretched, joined, wordWithHamza, word])
+        precondition(index.matches("بحت")?.map(\.id) == ["w00121"])
+        precondition(index.matches("كومبهسى")?.map(\.id) == ["joined"])
+        precondition(index.matches("  [ГЫЙЛЕМ] ")?.map(\.id) == ["w1"])
+        precondition(index.matches("ـ")?.isEmpty == true)
+        precondition(index.matches(" ")?.count == 4)
+        precondition(index.matches("искомое отсутствует")?.isEmpty == true)
+        precondition(index.matches("بحت", isCancelled: { true }) == nil)
+        print("PASS: optional reading, multilingual search, formatting, Tatar collation and cancellation")
     }
 }
