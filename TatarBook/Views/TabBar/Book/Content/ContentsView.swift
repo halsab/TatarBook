@@ -91,14 +91,17 @@ struct ContentsView: View {
                 if value != .active, moved { save() }
             }
             .onAppear {
+                let returning = visited
                 if !visited {
                     visited = true
                     if let id = place.reveal, let anchor = reader.index.revealAnchors[id],
                        let item = reader.index.reveal(at: anchor), item.id == id {
                         revealDestination = RevealDestination(item: item, block: place.revealBlock, query: query)
                     }
-                    save()
                 }
+                // Returning from another page records the current viewport, not
+                // the old navigation entry point or the page just left.
+                save(useViewport: returning)
             }
             .onDisappear {
                 if moved { save(); moved = false }
@@ -113,10 +116,10 @@ struct ContentsView: View {
         revealDestination = RevealDestination(item: item, block: nil, query: nil)
     }
 
-    private func save() {
+    private func save(useViewport: Bool = false) {
         guard reader.path.last == .page(place, query: query) || reader.path.isEmpty else { return }
         guard !reader.index.children(of: place.chapter).isEmpty else { return }
-        guard moved, !frames.isEmpty else {
+        guard (moved || useViewport), !frames.isEmpty else {
             if place.viewportAnchor != nil || reader.index.children(of: place.chapter).contains(where: { $0.kind == .block }) {
                 reader.remember(place)
             }
