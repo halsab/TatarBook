@@ -9,26 +9,35 @@ import SwiftUI
 
 @main
 struct TatarBookApp: App {
-    
     @State private var appManager = AppManager()
-    
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
-            Group {
-                if appManager.course == nil {
-                    DownloadingView()
-                } else {
-                    TabBarView().id(appManager.source)
-                }
-            }
-            .preferredColorScheme(appManager.colorScheme)
-            .tint(appManager.tintColor)
-            .environment(appManager)
-            .onChange(of: scenePhase, initial: true) { _, phase in
-                if phase == .active { appManager.refreshIfNeeded() }
+            AppRootView()
+                .preferredColorScheme(appManager.colorScheme)
+                .tint(appManager.tintColor)
+                .environment(appManager)
+        }
+    }
+}
+
+private struct AppRootView: View {
+    @Environment(AppManager.self) private var appManager
+    @State private var selection: AppTab = .book
+    @State private var windowID = UUID()
+
+    var body: some View {
+        Group {
+            if appManager.isOpening || appManager.course == nil {
+                DownloadingView()
+            } else {
+                TabBarView(selection: $selection).id(appManager.source)
             }
         }
+        .task { appManager.startOnce() }
+        .onChange(of: selection, initial: true) { _, selected in
+            appManager.setSettingsVisible(windowID, selected == .settings)
+        }
+        .onDisappear { appManager.setSettingsVisible(windowID, false) }
     }
 }

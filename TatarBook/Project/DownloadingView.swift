@@ -14,6 +14,10 @@ struct DownloadingView: View {
             } else {
                 ProgressView("Мәгълүмат йөкләнә…")
             }
+            if appManager.isOpening, appManager.course != nil {
+                Button("Сакланган мәгълүматны ачарга") { appManager.openSavedCourse() }
+                    .buttonStyle(.bordered)
+            }
             #if DEBUG
             Picker("Мәгълүмат чыганагы", selection: Binding(
                 get: { appManager.source },

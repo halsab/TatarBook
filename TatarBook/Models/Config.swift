@@ -1,7 +1,7 @@
 import Foundation
 
 enum CourseError: Error {
-    case invalidManifest, invalidContent, invalidDownload, staleVersion, networkStatus, storage
+    case invalidManifest, invalidContent, invalidDownload, staleVersion, storage
 }
 
 struct Manifest: Serializable {

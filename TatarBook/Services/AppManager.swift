@@ -8,6 +8,7 @@ final class AppManager {
     private(set) var course: Course?
     private(set) var source: ReadingDataSource
     private(set) var isLoading = false
+    private(set) var isOpening = true
     private(set) var updateFailure: UpdateFailure?
     private(set) var lastSuccess: Date?
     var tint: TintColor {
@@ -22,13 +23,18 @@ final class AppManager {
     var updateFailed: Bool { updateFailure != nil }
 
     private let defaults: UserDefaults
+    private let makeLoader: (ReadingDataSource) -> CourseLoader
+    @ObservationIgnored private var started = false
+    @ObservationIgnored private var settingsWindows: Set<UUID> = []
     @ObservationIgnored private var request: Task<Void, Never>?
     @ObservationIgnored private var loaders: [ReadingDataSource: CourseLoader] = [:]
     @ObservationIgnored private var generation = UUID()
     private static let log = Logger(subsystem: "com.tatar.imlyakitap", category: "course")
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard,
+         makeLoader: @escaping (ReadingDataSource) -> CourseLoader = { CourseLoader(source: $0) }) {
         self.defaults = defaults
+        self.makeLoader = makeLoader
         #if DEBUG
         source = defaults.string(forKey: "course.source").flatMap(ReadingDataSource.init(rawValue:)) ?? .dev
         #else
@@ -44,41 +50,57 @@ final class AppManager {
 
     private var successKey: String { "course." + source.rawValue + ".lastSuccess" }
 
-    private var fresh: Bool {
-        #if DEBUG
-        if source == .dev { return false }
-        #endif
-        guard let lastSuccess else { return false }
-        let age = Date().timeIntervalSince(lastSuccess)
-        return age >= 0 && age < 86400
+    // App lifetime, not scene lifetime: returning from the background cannot
+    // initiate a network refresh.
+    func startOnce() {
+        guard !started else { return }
+        started = true
+        beginUpdate(opening: true)
     }
 
-    func refreshIfNeeded() {
-        guard course == nil || updateFailed || !fresh else { return }
-        updateConfig(force: false)
+    func setSettingsVisible(_ id: UUID, _ visible: Bool) {
+        if visible {
+            guard settingsWindows.insert(id).inserted else { return }
+            if !isOpening { beginUpdate(opening: false) }
+        } else {
+            guard settingsWindows.remove(id) != nil else { return }
+            if settingsWindows.isEmpty && !isOpening { cancelUpdate() }
+        }
     }
 
-    func updateConfig(force: Bool = true) {
+    func updateConfig() {
+        // Explicit retry is available on the initial loading screen or in Settings.
+        guard course == nil || !settingsWindows.isEmpty else { return }
+        beginUpdate(opening: course == nil)
+    }
+
+    func openSavedCourse() {
+        guard isOpening, course != nil else { return }
+        cancelUpdate()
+        isOpening = false
+    }
+
+    private func cancelUpdate() {
+        request?.cancel()
+        generation = UUID()
+        request = nil
+        isLoading = false
+    }
+
+    private func beginUpdate(opening: Bool) {
         guard !isLoading else { return }
+        isOpening = opening
         isLoading = true
-        // A failed manual refresh remains eligible for an automatic retry even
-        // if the previous successful check was recent.
-        let retrying = updateFailed
         updateFailure = nil
         let token = generation
-        let loader = loaders[source] ?? CourseLoader(source: source)
+        let loader = loaders[source] ?? makeLoader(source)
         loaders[source] = loader
         request = Task { [weak self] in
             let cached = await loader.cachedCourse()
             guard let self, self.generation == token, !Task.isCancelled else { return }
-            if let cached, self.course == nil {
+            if let cached, self.course?.manifest != cached.manifest {
                 self.course = cached
                 self.lastSuccess = self.defaults.object(forKey: self.successKey) as? Date
-            }
-            if !force && !retrying && self.course != nil && self.fresh {
-                self.isLoading = false
-                self.request = nil
-                return
             }
             do {
                 let next = try await loader.update()
@@ -89,7 +111,6 @@ final class AppManager {
                 self.defaults.set(now, forKey: self.successKey)
             } catch {
                 guard self.generation == token, !Task.isCancelled else { return }
-                // The cache may have become readable while the request was in flight.
                 if self.course == nil {
                     let recovered = await loader.cachedCourse()
                     guard self.generation == token, !Task.isCancelled else { return }
@@ -102,6 +123,7 @@ final class AppManager {
                 self.updateFailure = failure
                 Self.log.error("Course update failed: \(failure.rawValue, privacy: .public)")
             }
+            self.isOpening = false
             self.isLoading = false
             self.request = nil
         }
@@ -110,26 +132,25 @@ final class AppManager {
     #if DEBUG
     func selectReadingSource(_ next: ReadingDataSource) {
         guard next != source else { return }
-        request?.cancel()
-        generation = UUID()
-        isLoading = false
+        started = true
+        cancelUpdate()
         lastSuccess = nil
         course = nil
         source = next
         defaults.set(next.rawValue, forKey: "course.source")
-        updateFailure = nil
-        updateConfig(force: false)
+        beginUpdate(opening: true)
     }
     #endif
 
     enum UpdateFailure: String {
-        case network, publication, storage
+        case network, notPublished, server, publication, storage
 
         init(_ error: Error) {
-            if let error = error as? CourseError {
+            if let error = error as? CourseHTTPError {
+                self = error.status == 404 || error.status == 410 ? .notPublished : .server
+            } else if let error = error as? CourseError {
                 switch error {
                 case .storage: self = .storage
-                case .networkStatus: self = .network
                 default: self = .publication
                 }
             } else {
@@ -140,6 +161,8 @@ final class AppManager {
         var message: String {
             switch self {
             case .network: return "Сервер белән элемтә урнаштырып булмады. Интернетка тоташуны тикшерегез."
+            case .notPublished: return "Мәгълүмат серверда әле бастырылмаган яки бетерелгән."
+            case .server: return "Сервер вакытлыча җавап бирә алмый. Соңрак кабатлап карагыз."
             case .publication: return "Яңа мәгълүмат дөрес түгел яки әлегә әзер түгел."
             case .storage: return "Мәгълүматны җайланмада саклап булмады. Буш урынны тикшерегез."
             }
