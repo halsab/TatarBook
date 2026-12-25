@@ -27,7 +27,7 @@ private struct AppRootView: View {
     @State private var windowID = UUID()
 
     var body: some View {
-        Group {
+        ZStack {
             if appManager.isOpening || appManager.course == nil {
                 DownloadingView()
             } else {
