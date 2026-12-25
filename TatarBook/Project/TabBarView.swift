@@ -1,45 +1,27 @@
-//
-//  TabBarView.swift
-//  TatarBook
-//
-//  Created by Ha Sab on 23.03.2022.
-//
-
 import SwiftUI
 
 struct TabBarView: View {
-    
-    @EnvironmentObject var appManager: AppManager
-    @Environment(\.scenePhase) var scenePhase
-    
+    @EnvironmentObject private var appManager: AppManager
+
     var body: some View {
         TabView {
-            BookView()
-                .tabItem {
-                    Label("Китап", systemImage: "books.vertical")
-                }
-            TestView()
-                .tabItem {
-                    Label("Тест", systemImage: "list.number")
-                }
-            DictionaryView()
-                .tabItem {
-                    Label("Сүзлек", systemImage: "textformat")
-                }
-            SettingsView()
-                .tabItem {
-                    Label("Көйләнеш", systemImage: "gear")
-                }
+            Tab("Китап", systemImage: "books.vertical") { BookView() }
+            Tab("Тест", systemImage: "list.number") { TestView() }
+            Tab("Сүзлек", systemImage: "textformat") { DictionaryView() }
+            Tab("Көйләнеш", systemImage: "gear") { SettingsView() }
         }
-        .onAppear { appManager.refreshIfNeeded() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { appManager.refreshIfNeeded() }
+        #if DEBUG
+        .safeAreaInset(edge: .bottom) {
+            if appManager.source == .dev, let failure = appManager.updateFailure {
+                VStack(spacing: 4) {
+                    Text("Dev: " + failure.message).font(.footnote)
+                    Button("Кабатларга") { appManager.updateConfig() }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(.regularMaterial)
+            }
         }
-    }
-}
-
-struct TabBarView_Previews: PreviewProvider {
-    static var previews: some View {
-        TabBarView()
+        #endif
     }
 }

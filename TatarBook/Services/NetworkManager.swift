@@ -29,7 +29,6 @@ actor CourseLoader {
     }
 
     private var snapshot: Snapshot?
-    private var loadedCache = false
 
     init(source: ReadingDataSource, directory: URL = .applicationSupportDirectory) {
         self.source = source
@@ -42,8 +41,7 @@ actor CourseLoader {
     }
 
     private func readCacheIfNeeded() {
-        guard !loadedCache else { return }
-        loadedCache = true
+        guard snapshot == nil else { return }
         if let archive = try? store.read(), let course = try? archive.validated() {
             snapshot = Snapshot(archive: archive, course: course)
         }
@@ -53,7 +51,7 @@ actor CourseLoader {
         let url = source.endpoint.appendingPathComponent(path)
         let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw CourseError.invalidDownload }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw CourseError.networkStatus }
         return data
     }
 
@@ -62,12 +60,30 @@ actor CourseLoader {
     }
 
     func update(fetch: (String) async throws -> Data) async throws -> Course {
+        try Task.checkCancellation()
         readCacheIfNeeded()
+        let manifest = try await fetchManifest(fetch)
+        do {
+            return try await install(manifest, fetch: fetch)
+        } catch CourseError.invalidDownload {
+            // A branch publication can move between requests. Retry once only
+            // if the manifest actually changed; unchanged bad bytes are rejected.
+            let latest = try await fetchManifest(fetch)
+            guard latest != manifest else { throw CourseError.invalidDownload }
+            return try await install(latest, fetch: fetch)
+        }
+    }
+
+    private func fetchManifest(_ fetch: (String) async throws -> Data) async throws -> Manifest {
+        try Task.checkCancellation()
         let metadata = try await fetch("manifest.json")
         let manifest = try JSONDecoder().decode(Manifest.self, from: metadata)
         try manifest.validate()
         try Task.checkCancellation()
+        return manifest
+    }
 
+    private func install(_ manifest: Manifest, fetch: (String) async throws -> Data) async throws -> Course {
         let cached = snapshot
         if let old = cached {
             if old.archive.manifest == manifest { return old.course }
@@ -88,6 +104,7 @@ actor CourseLoader {
                cached?.archive.manifest.file(entry.name)?.sha256 == entry.sha256 {
                 files[entry.path] = bytes
             } else {
+                try Task.checkCancellation()
                 let data = try await fetch(entry.path)
                 guard CourseArchive.checksum(data) == entry.sha256 else { throw CourseError.invalidDownload }
                 files[entry.path] = data

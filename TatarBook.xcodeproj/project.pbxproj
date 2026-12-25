@@ -7,11 +7,11 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+        4869A8E13600000000000001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 4869A8E13600000000000002 /* PrivacyInfo.xcprivacy */; };
 		D25A19F001AABBCC00000004 /* BookMatchText.swift in Sources */ = {isa = PBXBuildFile; fileRef = D25A19F001AABBCC00000003 /* BookMatchText.swift */; };
 		D25A19F001AABBCC00000002 /* AppMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = D25A19F001AABBCC00000001 /* AppMotion.swift */; };
 		5F4DFC6F2846C452004890C4 /* TestSelectionRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4DFC6E2846C452004890C4 /* TestSelectionRowView.swift */; };
 		5F4DFC762847FCF5004890C4 /* Word.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4DFC752847FCF5004890C4 /* Word.swift */; };
-		5F4DFC7D2848DC08004890C4 /* LoadButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4DFC7C2848DC08004890C4 /* LoadButton.swift */; };
 		5F4DFC7F2848DC38004890C4 /* ScaledProgressView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4DFC7E2848DC38004890C4 /* ScaledProgressView.swift */; };
 		5F4DFC822848DC61004890C4 /* WordView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4DFC812848DC61004890C4 /* WordView.swift */; };
 		5F4DFC862848F736004890C4 /* DictionaryContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4DFC852848F736004890C4 /* DictionaryContentView.swift */; };
@@ -35,7 +35,6 @@
 		5F91098327EB766B00210E03 /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5F91098227EB766B00210E03 /* Preview Assets.xcassets */; };
 		5F91098C27EB797700210E03 /* TabBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F91098B27EB797700210E03 /* TabBarView.swift */; };
 		5F91099127EB84DC00210E03 /* BookView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F91099027EB84DC00210E03 /* BookView.swift */; };
-		5F91099A27EB8C4D00210E03 /* Logger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F91099927EB8C4D00210E03 /* Logger.swift */; };
 		5FA5FB6B27F58230003F2ECE /* TestGameView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FA5FB6A27F58230003F2ECE /* TestGameView.swift */; };
 		5FA5FB6D27F58249003F2ECE /* TestGameViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FA5FB6C27F58249003F2ECE /* TestGameViewModel.swift */; };
 		5FA5FB7027F59825003F2ECE /* ProgressBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FA5FB6F27F59825003F2ECE /* ProgressBar.swift */; };
@@ -45,7 +44,6 @@
 		5FC279A927F1931400086FD0 /* TestView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FC279A827F1931400086FD0 /* TestView.swift */; };
 		5FC279B127F1B1F500086FD0 /* Test.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FC279B027F1B1F500086FD0 /* Test.swift */; };
 		5FC279B427F1B22500086FD0 /* Question.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FC279B327F1B22500086FD0 /* Question.swift */; };
-		5FC279BB27F24C6D00086FD0 /* Extensions+Text.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FC279BA27F24C6D00086FD0 /* Extensions+Text.swift */; };
 		5FF2735627EB97B60075A855 /* Serializable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FF2735527EB97B60075A855 /* Serializable.swift */; };
 		5FF2735927EB99740075A855 /* BookViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FF2735827EB99740075A855 /* BookViewModel.swift */; };
 		5FF2735B27EB9C4B0075A855 /* ContentModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FF2735A27EB9C4B0075A855 /* ContentModel.swift */; };
@@ -61,11 +59,11 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+        4869A8E13600000000000002 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		D25A19F001AABBCC00000003 /* BookMatchText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookMatchText.swift; sourceTree = "<group>"; };
 		D25A19F001AABBCC00000001 /* AppMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppMotion.swift; sourceTree = "<group>"; };
 		5F4DFC6E2846C452004890C4 /* TestSelectionRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestSelectionRowView.swift; sourceTree = "<group>"; };
 		5F4DFC752847FCF5004890C4 /* Word.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Word.swift; sourceTree = "<group>"; };
-		5F4DFC7C2848DC08004890C4 /* LoadButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoadButton.swift; sourceTree = "<group>"; };
 		5F4DFC7E2848DC38004890C4 /* ScaledProgressView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScaledProgressView.swift; sourceTree = "<group>"; };
 		5F4DFC812848DC61004890C4 /* WordView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordView.swift; sourceTree = "<group>"; };
 		5F4DFC852848F736004890C4 /* DictionaryContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictionaryContentView.swift; sourceTree = "<group>"; };
@@ -90,7 +88,6 @@
 		5F91098227EB766B00210E03 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
 		5F91098B27EB797700210E03 /* TabBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabBarView.swift; sourceTree = "<group>"; };
 		5F91099027EB84DC00210E03 /* BookView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookView.swift; sourceTree = "<group>"; };
-		5F91099927EB8C4D00210E03 /* Logger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Logger.swift; sourceTree = "<group>"; };
 		5FA5FB6A27F58230003F2ECE /* TestGameView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestGameView.swift; sourceTree = "<group>"; };
 		5FA5FB6C27F58249003F2ECE /* TestGameViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestGameViewModel.swift; sourceTree = "<group>"; };
 		5FA5FB6F27F59825003F2ECE /* ProgressBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgressBar.swift; sourceTree = "<group>"; };
@@ -100,7 +97,6 @@
 		5FC279A827F1931400086FD0 /* TestView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestView.swift; sourceTree = "<group>"; };
 		5FC279B027F1B1F500086FD0 /* Test.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Test.swift; sourceTree = "<group>"; };
 		5FC279B327F1B22500086FD0 /* Question.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Question.swift; sourceTree = "<group>"; };
-		5FC279BA27F24C6D00086FD0 /* Extensions+Text.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Extensions+Text.swift"; sourceTree = "<group>"; };
 		5FF2735527EB97B60075A855 /* Serializable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Serializable.swift; sourceTree = "<group>"; };
 		5FF2735827EB99740075A855 /* BookViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookViewModel.swift; sourceTree = "<group>"; };
 		5FF2735A27EB9C4B0075A855 /* ContentModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentModel.swift; sourceTree = "<group>"; };
@@ -138,7 +134,6 @@
 		5F4DFC7B2848DBDC004890C4 /* Common */ = {
 			isa = PBXGroup;
 			children = (
-				5F4DFC7C2848DC08004890C4 /* LoadButton.swift */,
 				5F4DFC7E2848DC38004890C4 /* ScaledProgressView.swift */,
 				D25A19F001AABBCC00000003 /* BookMatchText.swift */,
 				D25A19F001AABBCC00000001 /* AppMotion.swift */,
@@ -240,6 +235,7 @@
 			isa = PBXGroup;
 			children = (
 				5F91097F27EB766B00210E03 /* Assets.xcassets */,
+				4869A8E13600000000000002 /* PrivacyInfo.xcprivacy */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -287,8 +283,6 @@
 		5F91099827EB8C4000210E03 /* Helpers */ = {
 			isa = PBXGroup;
 			children = (
-				5F91099927EB8C4D00210E03 /* Logger.swift */,
-				5FC279BA27F24C6D00086FD0 /* Extensions+Text.swift */,
 			);
 			path = Helpers;
 			sourceTree = "<group>";
@@ -462,6 +456,7 @@
 			files = (
 				5F91098327EB766B00210E03 /* Preview Assets.xcassets in Resources */,
 				5F91098027EB766B00210E03 /* Assets.xcassets in Resources */,
+				4869A8E13600000000000001 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -480,10 +475,8 @@
 				5FF2737A27EDB03E0075A855 /* VTableView.swift in Sources */,
 				5FA5FB7327F59FFF003F2ECE /* AnswerRowView.swift in Sources */,
 				5F7AB87F283E73D2003608B0 /* NetworkManager.swift in Sources */,
-				5FC279BB27F24C6D00086FD0 /* Extensions+Text.swift in Sources */,
 				5F7AB881283E77FB003608B0 /* AppManager.swift in Sources */,
 				5F7AB891283F9F45003608B0 /* DictionaryModel.swift in Sources */,
-				5F91099A27EB8C4D00210E03 /* Logger.swift in Sources */,
 				5FF2737027ECC21D0075A855 /* TextView.swift in Sources */,
 				5F4DFC9528495725004890C4 /* FileType.swift in Sources */,
 				5F4DFC8D284949CA004890C4 /* TintColorPicker.swift in Sources */,
@@ -494,7 +487,6 @@
 				5FA5FB6D27F58249003F2ECE /* TestGameViewModel.swift in Sources */,
 				5F4DFC762847FCF5004890C4 /* Word.swift in Sources */,
 				5FC279B427F1B22500086FD0 /* Question.swift in Sources */,
-				5F4DFC7D2848DC08004890C4 /* LoadButton.swift in Sources */,
 				5FAA82EF27EE57A70015A60D /* DictionaryView.swift in Sources */,
 				5F4DFC6F2846C452004890C4 /* TestSelectionRowView.swift in Sources */,
 				D25A19F001AABBCC00000004 /* BookMatchText.swift in Sources */,
@@ -654,7 +646,6 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.books";
-				INFOPLIST_KEY_NSContactsUsageDescription = "Необходим доступ к контактам для сохранения данных";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -689,7 +680,6 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.books";
-				INFOPLIST_KEY_NSContactsUsageDescription = "Необходим доступ к контактам для сохранения данных";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

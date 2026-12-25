@@ -31,6 +31,41 @@ struct Course {
     let tests: TestModel
     let dictionary: DictionaryModel
 
+    private static func displayKey(_ value: String) -> String {
+        let visible = String(String.UnicodeScalarView(value.precomposedStringWithCanonicalMapping.unicodeScalars.filter {
+            !$0.properties.isDefaultIgnorableCodePoint &&
+                ($0.properties.generalCategory != .control || $0.properties.isWhitespace)
+        }))
+        return visible.precomposedStringWithCanonicalMapping
+            .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+
+    private static func visible(_ value: String) -> Bool { !displayKey(value).isEmpty }
+
+    private static func validID(_ value: String) -> Bool {
+        let bytes = value.utf8
+        func alphanumeric(_ byte: UInt8) -> Bool {
+            (97...122).contains(byte) || (48...57).contains(byte)
+        }
+        guard let first = bytes.first, alphanumeric(first) else { return false }
+        return bytes.allSatisfy { alphanumeric($0) || $0 == 45 }
+    }
+
+    private static func validStrings(_ values: [String]) -> Bool {
+        !values.isEmpty && values.allSatisfy(visible)
+    }
+
+    private static func validText(_ text: TextContent) -> Bool {
+        guard text.style == nil || text.style == "arabic",
+              text.title != nil || text.texts != nil || text.footer != nil else { return false }
+        return text.title.map(visible) != false && text.footer.map(visible) != false &&
+            text.texts.map(validStrings) != false
+    }
+
+    private static func validTable(_ cells: [TableSimpleCellContent]) -> Bool {
+        !cells.isEmpty && cells.allSatisfy { visible($0.head) && $0.rows.map(validStrings) != false }
+    }
+
     func validate() throws {
         guard book.version == manifest.file(.book)?.version,
               tests.version == manifest.file(.test)?.version,
@@ -41,7 +76,7 @@ struct Course {
         var paragraphs: [String: [String]] = [:]
         var revealOwners = Set<String>()
         func register(_ id: String, _ kind: CourseLink.Kind) throws {
-            guard !id.isEmpty, ids[id] == nil else { throw CourseError.invalidContent }
+            guard Self.validID(id), ids[id] == nil else { throw CourseError.invalidContent }
             ids[id] = kind
         }
         func visit(_ nodes: [ContentModel], insideReveal: Bool = false) throws {
@@ -63,12 +98,15 @@ struct Course {
                     node.vTable != nil || node.hTable != nil
                 switch node.kind {
                 case .chapter:
-                    guard !hasBody, node.title?.isEmpty == false, let children = node.contents
+                    guard !insideReveal, !hasBody, node.reveal == nil, node.title.map(Self.visible) == true, let children = node.contents
                     else { throw CourseError.invalidContent }
                     try register(node.id, .chapter)
                     try visit(children, insideReveal: insideReveal || isReveal)
                 case .block:
-                    guard hasBody, node.title == nil, node.contents == nil else { throw CourseError.invalidContent }
+                    guard hasBody, node.title == nil, node.contents == nil, node.role == nil,
+                          node.text.map(Self.validText) != false, node.list.map(Self.validText) != false,
+                          node.rule.map(Self.validStrings) != false,
+                          node.hTable.map(Self.validTable) != false, node.vTable.map(Self.validTable) != false else { throw CourseError.invalidContent }
                     try register(node.id, .block)
                     paragraphs[node.id] = node.text?.texts
                 }
@@ -76,17 +114,21 @@ struct Course {
         }
         try visit(book.content)
         for word in dictionary.content {
-            guard !word.tatar.isEmpty, !word.oldTatar.isEmpty else { throw CourseError.invalidContent }
+            guard Self.visible(word.tatar), Self.visible(word.oldTatar),
+                  word.ru.map(Self.validStrings) != false,
+                  word.readingTt.map(Self.visible) != false,
+                  word.explanationTt.map(Self.visible) != false else { throw CourseError.invalidContent }
             try register(word.id, .word)
         }
         for test in tests.content {
             try register(test.id, .test)
-            guard !test.name.isEmpty, !test.questions.isEmpty else { throw CourseError.invalidContent }
+            guard Self.visible(test.name), !test.questions.isEmpty else { throw CourseError.invalidContent }
             for question in test.questions {
                 try register(question.id, .question)
                 let options = question.options
-                guard !question.text.isEmpty, options.count >= 2,
-                      options.allSatisfy({ !$0.id.isEmpty && !$0.text.isEmpty }),
+                guard Self.visible(question.text), options.count >= 2,
+                      options.allSatisfy({ Self.validID($0.id) && Self.visible($0.text) }),
+                      Set(options.map { Self.displayKey($0.text) }).count == options.count,
                       Set(options.map(\.id)).count == options.count,
                       options.filter(\.isCorrect).count == 1 else { throw CourseError.invalidContent }
             }
@@ -96,7 +138,7 @@ struct Course {
             guard ids[link.from] != nil, link.from != link.to, ids[link.to] == link.kind,
                   seen.insert(link).inserted else { throw CourseError.invalidContent }
             if let surface = link.surface {
-                guard link.kind == .word, !surface.isEmpty,
+                guard link.kind == .word, Self.visible(surface),
                       paragraphs[link.from]?.contains(where: { $0.contains(surface) }) == true
                 else { throw CourseError.invalidContent }
             }
@@ -117,10 +159,14 @@ struct CourseStore {
 
     func install(_ archive: CourseArchive) throws -> Course {
         let course = try archive.validated()
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let encoder = PropertyListEncoder()
-        encoder.outputFormat = .binary
-        try encoder.encode(archive).write(to: file, options: .atomic)
+        do {
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let encoder = PropertyListEncoder()
+            encoder.outputFormat = .binary
+            try encoder.encode(archive).write(to: file, options: .atomic)
+        } catch {
+            throw CourseError.storage
+        }
         return course
     }
 }
