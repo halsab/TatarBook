@@ -16,28 +16,27 @@ struct RuleView: View {
                 .padding(.horizontal, 40)
                 .frame(minHeight: 40)
             VStack(alignment: .leading) {
-                ForEach(rule, id: \.self) { text in
-                    BookMatchText(value: text)
+                ForEach(rule.indices, id: \.self) { index in
+                    BookMatchText(value: rule[index])
                         .font(.system(.body, design: .serif))
                         .fixedSize(horizontal: false, vertical: true)
-                    if text != rule.last {
+                    if index != rule.count - 1 {
                         Divider()
                     }
                 }
             }
             .padding()
             .frame(maxWidth: .infinity)
-            .border(Color.accentColor)
+            .overlay { Rectangle().strokeBorder(.tint, lineWidth: 1) }
             .padding(5)
-            .border(Color.accentColor, width: 2)
+            .overlay { Rectangle().strokeBorder(.tint, lineWidth: 2) }
         }
     }
 }
 
-struct RuleView_Previews: PreviewProvider {
-    static var previews: some View {
-        RuleView(rule: [
-            "Әйтелгәндә сузылмый торган хәрефләр тавыш хәрефләре (тартыклар) дип атала, ә әйткәндә теләгән хәтле сузыла ала торган хәрефләрне мәд хәрефләре (сузыклар) дип атыйлар."
-        ])
-    }
+#Preview {
+    RuleView(rule: [
+        "Әйтелгәндә сузылмый торган хәрефләр тавыш хәрефләре (тартыклар) дип атала, ә әйткәндә теләгән хәтле сузыла ала торган хәрефләрне мәд хәрефләре (сузыклар) дип атыйлар."
+    ])
+    .padding()
 }

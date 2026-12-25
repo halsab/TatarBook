@@ -20,50 +20,46 @@ struct ListView: View {
             
             if let texts = textContent.texts {
                 VStack(alignment: .leading, spacing: 8) {
-                    ForEach(texts, id: \.self) { text in
+                    ForEach(texts.indices, id: \.self) { index in
                         HStack {
                             VStack {
                                 Circle()
                                     .frame(width: 8, height: 8)
-                                    .foregroundColor(.accentColor)
+                                    .foregroundStyle(.tint)
+                                    .accessibilityHidden(true)
                                     .padding(.top)
                                 Spacer()
                             }
-                            BookMatchText(value: text)
+                            BookMatchText(value: texts[index])
                                 .font(.system(.body, design: .serif))
                                 .fixedSize(horizontal: false, vertical: true)
                             Spacer()
                         }
-                        if text != texts.last {
+                        if index != texts.count - 1 {
                             Divider()
                         }
                     }
                 }
                 .padding()
                 .frame(maxWidth: .infinity)
-                .border(Color.accentColor)
+                .overlay { Rectangle().strokeBorder(.tint, lineWidth: 1) }
             }
             
             if let footer = textContent.footer {
                 BookMatchText(value: footer)
                     .font(.system(.callout, design: .serif))
-                    .foregroundColor(.gray)
+                    .foregroundStyle(.secondary)
             }
         }
     }
 }
 
-struct ListView_Previews: PreviewProvider {
-    static var previews: some View {
-        ListView(textContent: TextContent(
-            title: "List Title",
-            texts: [
-                "Lorem ipsum dolor sit amet",
-                "Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.",
-                "Duis aute irure dolor"
-            ],
-            footer: "Text Footer")
-        )
-        .preferredColorScheme(.dark)
-    }
+#Preview {
+    ListView(textContent: TextContent(
+        title: "Исемлек",
+        texts: ["Беренче", "Озынрак мисал", "Беренче"],
+        footer: "Искәрмә"
+    ))
+    .preferredColorScheme(.dark)
+    .padding()
 }
