@@ -21,8 +21,8 @@ struct BookContentView: View {
             .modifier(BookToolbar(current: nil))
             .navigationDestination(for: BookRoute.self) { route in
                 switch route {
-                case let .page(place, highlight):
-                    ContentsView(place: place, highlight: highlight)
+                case let .page(place, query):
+                    ContentsView(place: place, query: query)
                         .modifier(BookToolbar(current: place.chapter))
                 case let .search(scope): BookSearchPage(scope: scope)
                 case .bookmarks: BookmarksPage()
@@ -37,7 +37,7 @@ struct BookTitle: View {
     let text: String
     var hasLeadingAction = false
     var body: some View {
-        Text(.init(text))
+        BookMatchText(value: text)
             .font(.system(.title, design: .serif))
             .multilineTextAlignment(.center)
             .padding(.horizontal, hasLeadingAction ? 28 : 0)

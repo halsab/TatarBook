@@ -10,6 +10,7 @@ import SwiftUI
 struct DictionaryView: View {
     
     @EnvironmentObject var appManager: AppManager
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @StateObject private var vm = DictionaryViewModel()
     
     var body: some View {
@@ -61,6 +62,8 @@ struct DictionaryView: View {
             .font(.headline)
             .lineLimit(1)
             .minimumScaleFactor(0.75)
+            .contentTransition(sizeClass == .regular ? .numericText(value: Double(vm.filteredWords.count)) : .identity)
+            .animation(sizeClass == .regular ? AppMotion.fade : nil, value: vm.filteredWords.count)
             .accessibilityLabel(Text("Сүзлек. Сүзләр саны"))
             .accessibilityValue(Text(vm.filteredWords.count, format: .number))
     }

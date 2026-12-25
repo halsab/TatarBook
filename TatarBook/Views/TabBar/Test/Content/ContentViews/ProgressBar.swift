@@ -24,7 +24,7 @@ struct ProgressBar: View {
                 .fill(barColor)
                 .cornerRadius(cornerRadius)
                 .frame(width: min(geo.size.width, geo.size.width * progress))
-                .animation(.linear, value: true)
+                .animation(AppMotion.change, value: progress)
         }
         .overlay(
             RoundedRectangle(cornerRadius: cornerRadius)

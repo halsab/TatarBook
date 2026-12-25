@@ -51,10 +51,14 @@ struct BookmarksPage: View {
             }
         }
         .overlay {
-            if reader.saved.isEmpty {
-                ContentUnavailableView("Кыстыргычлар юк", systemImage: "bookmark",
-                    description: Text("Кыстыргыч өстәр өчен китаптагы өзеккә басып торыгыз."))
+            Group {
+                if reader.saved.isEmpty {
+                    ContentUnavailableView("Кыстыргычлар юк", systemImage: "bookmark",
+                        description: Text("Кыстыргыч өстәр өчен китаптагы өзеккә басып торыгыз."))
+                        .transition(.opacity)
+                }
             }
+            .animation(AppMotion.fade, value: reader.saved.isEmpty)
         }
         .navigationTitle("Кыстыргычлар")
         .navigationBarTitleDisplayMode(.inline)
@@ -73,13 +77,20 @@ struct BookSearchPage: View {
         input.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private enum Placeholder: Equatable { case instruction, noMatches, hidden }
+    private var placeholder: Placeholder {
+        if query.isEmpty { return .instruction }
+        if query == applied && hits.isEmpty { return .noMatches }
+        return .hidden
+    }
+
     private var searchTitle: String {
         scope == nil ? "Китаптан эзләү" : "Бүлектән эзләү"
     }
 
     var body: some View {
         List(query == applied ? hits : []) { hit in
-            Button { reader.open(hit.id, highlight: true) } label: {
+            Button { reader.open(hit.id, query: applied) } label: {
                 VStack(alignment: .leading, spacing: 6) {
                     let path = reader.index.path(hit.id)
                     if !path.isEmpty {
@@ -115,15 +126,23 @@ struct BookSearchPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .modifier(BookNavigationBackground())
         .overlay {
-            if query.isEmpty {
-                ContentUnavailableView(searchTitle, systemImage: "magnifyingglass",
-                    description: Text(scope.flatMap { reader.index.nodes[$0]?.title }.map {
-                        $0 + " бүлегеннән эзләү өчен сүз яки сүзтезмә кертегез."
-                    } ?? "Эзләү өчен сүз яки сүзтезмә кертегез."))
-            } else if query == applied && hits.isEmpty {
-                ContentUnavailableView("Бернәрсә дә табылмады", systemImage: "magnifyingglass",
-                    description: Text("Башка сүз яки сүзтезмә белән эзләп карагыз."))
+            Group {
+                switch placeholder {
+                case .instruction:
+                    ContentUnavailableView(searchTitle, systemImage: "magnifyingglass",
+                        description: Text(scope.flatMap { reader.index.nodes[$0]?.title }.map {
+                            $0 + " бүлегеннән эзләү өчен сүз яки сүзтезмә кертегез."
+                        } ?? "Эзләү өчен сүз яки сүзтезмә кертегез."))
+                        .transition(.opacity)
+                case .noMatches:
+                    ContentUnavailableView("Бернәрсә дә табылмады", systemImage: "magnifyingglass",
+                        description: Text("Башка сүз яки сүзтезмә белән эзләп карагыз."))
+                        .transition(.opacity)
+                case .hidden:
+                    EmptyView()
+                }
             }
+            .animation(AppMotion.fade, value: placeholder)
         }
         .task(id: input) {
             let query = self.query

@@ -17,7 +17,7 @@ struct RuleView: View {
                 .frame(minHeight: 40)
             VStack(alignment: .leading) {
                 ForEach(rule, id: \.self) { text in
-                    Text(.init(text))
+                    BookMatchText(value: text)
                         .font(.system(.body, design: .serif))
                         .fixedSize(horizontal: false, vertical: true)
                     if text != rule.last {

@@ -24,7 +24,7 @@ struct ReadingPlace: Hashable, Codable {
 }
 
 enum BookRoute: Hashable {
-    case page(ReadingPlace, highlight: Bool = false)
+    case page(ReadingPlace, query: String? = nil)
     case search(scope: String?)
     case bookmarks
 }
@@ -329,8 +329,8 @@ final class BookViewModel: ObservableObject {
         defaults.set(saved, forKey: prefix + "marks")
     }
 
-    func open(_ id: String, highlight: Bool = false) {
+    func open(_ id: String, query: String? = nil) {
         guard let place = index.place(id) else { return }
-        path.append(.page(place, highlight: highlight))
+        path.append(.page(place, query: query))
     }
 }
