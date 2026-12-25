@@ -2,12 +2,6 @@ import SwiftUI
 
 struct TestGameView: View {
     @Environment(\.dismiss) private var dismiss
-    private enum FocusTarget: Hashable {
-        case question(UUID)
-        case result(UUID, String)
-    }
-
-    @AccessibilityFocusState private var focused: FocusTarget?
     @State private var vm = TestGameViewModel()
     let tests: [Test]
 
@@ -29,7 +23,6 @@ struct TestGameView: View {
                             .font(.system(.headline, design: .serif))
                             .multilineTextAlignment(.center)
                             .accessibilityAddTraits(.isHeader)
-                            .accessibilityFocused($focused, equals: .question(round.id))
 
                         ForEach(round.options) { option in
                             AnswerRowView(
@@ -42,7 +35,6 @@ struct TestGameView: View {
                                     vm.select(optionID: option.id, roundID: round.id)
                                 }
                             }
-                            .accessibilityFocused($focused, equals: .result(round.id, option.id))
                         }
 
                         if round.selectedOptionID != nil && !vm.hasFinished {
@@ -68,12 +60,6 @@ struct TestGameView: View {
                 // Follow the new round, rather than retaining the preceding
                 // answer list's scroll offset (especially with large text).
                 proxy.scrollTo(id, anchor: .top)
-                focused = .question(id)
-            }
-            .onChange(of: vm.round?.selectedOptionID) { _, selected in
-                guard let selected, let round = vm.round else { return }
-                // Restore assistive focus on the answer, now a static result.
-                focused = .result(round.id, selected)
             }
         }
         .navigationBarTitleDisplayMode(.inline)
