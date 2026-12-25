@@ -10,6 +10,8 @@ private struct BlockFrames: PreferenceKey {
 struct ContentsView: View {
     @EnvironmentObject private var reader: BookViewModel
     @Environment(\.scenePhase) private var phase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     let place: ReadingPlace
     let query: String?
     @State private var scroll = ScrollPosition(edge: .top)
@@ -86,7 +88,8 @@ struct ContentsView: View {
             .onDisappear { save() }
             .sheet(item: $revealDestination) { destination in
                 BookRevealSheet(destination: destination, items: reader.index.reveals(at: destination.id),
-                                searchQuery: destination.selection != nil ? query : nil)
+                                searchQuery: destination.selection != nil ? query : nil,
+                                compact: horizontalSizeClass == .compact || verticalSizeClass == .compact)
             }
         }
     }
@@ -262,28 +265,38 @@ private struct BookRevealSheet: View {
     let destination: RevealDestination
     let items: [BookIndex.RevealItem]
     let searchQuery: String?
+    let compact: Bool
     @State private var path: [String]
 
-    init(destination: RevealDestination, items: [BookIndex.RevealItem], searchQuery: String?) {
+    init(destination: RevealDestination, items: [BookIndex.RevealItem], searchQuery: String?, compact: Bool) {
         self.destination = destination
         self.items = items
         self.searchQuery = searchQuery
+        self.compact = compact
         _path = State(initialValue: items.count > 1 ? destination.selection.map { [$0] } ?? [] : [])
     }
 
     var body: some View {
+        if compact {
+            navigation
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        } else {
+            navigation
+                .presentationSizing(.form.fitted(horizontal: false, vertical: true))
+        }
+    }
+
+    private var navigation: some View {
         NavigationStack(path: $path) {
             Group {
                 if items.count == 1, let item = items.first {
                     detail(item)
                 } else {
-                    ViewThatFits(in: .vertical) {
-                        menuRows.fixedSize(horizontal: false, vertical: true)
-                        ScrollView { menuRows }
-                    }
-                    .navigationTitle("Ярдәм")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar { closeButton }
+                    menuContent
+                        .navigationTitle("Ярдәм")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar { closeButton }
                 }
             }
             .navigationDestination(for: String.self) { id in
@@ -292,9 +305,19 @@ private struct BookRevealSheet: View {
                 }
             }
         }
-        // Native content fitting, with the platform's standard form width.
-        // Leave size, safe areas and presentation behavior to SwiftUI.
-        .presentationSizing(.form.fitted(horizontal: false, vertical: true))
+    }
+
+    @ViewBuilder
+    private var menuContent: some View {
+        if compact {
+            ScrollView { menuRows }
+                .scrollBounceBehavior(.basedOnSize)
+        } else {
+            ViewThatFits(in: .vertical) {
+                menuRows.fixedSize(horizontal: false, vertical: true)
+                ScrollView { menuRows }
+            }
+        }
     }
 
     private var menuRows: some View {
@@ -337,7 +360,7 @@ private struct BookRevealSheet: View {
 
     private func detail(_ item: BookIndex.RevealItem) -> some View {
         RevealDetail(item: item, block: item.id == destination.selection ? destination.block : nil,
-                     query: item.id == destination.selection ? searchQuery : nil)
+                     query: item.id == destination.selection ? searchQuery : nil, compact: compact)
             .navigationTitle(item.heading)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { closeButton }
@@ -349,23 +372,34 @@ private struct RevealDetail: View {
     let item: BookIndex.RevealItem
     let block: String?
     let query: String?
+    let compact: Bool
 
     var body: some View {
         if let node = reader.index.nodes[item.id] {
-            // SwiftUI sizes the natural content first. If it exceeds the
-            // offered space, use a real scroll view without measuring height.
-            ViewThatFits(in: .vertical) {
-                blocksContent(node).fixedSize(horizontal: false, vertical: true)
-                ScrollViewReader { proxy in
-                    ScrollView { blocksContent(node) }
-                        .task {
-                            if let block {
-                                await Task.yield()
-                                proxy.scrollTo(block, anchor: .top)
-                            }
-                        }
+            // On compact screens the system detent owns the height. A scroll
+            // view keeps even very short content at the top and retains the
+            // same search anchor while the user expands or collapses the sheet.
+            if compact {
+                scrollContent(node)
+            } else {
+                ViewThatFits(in: .vertical) {
+                    blocksContent(node).fixedSize(horizontal: false, vertical: true)
+                    scrollContent(node)
                 }
             }
+        }
+    }
+
+    private func scrollContent(_ node: ContentModel) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView { blocksContent(node) }
+                .scrollBounceBehavior(.basedOnSize)
+                .task {
+                    if let block {
+                        await Task.yield()
+                        proxy.scrollTo(block, anchor: .top)
+                    }
+                }
         }
     }
 
