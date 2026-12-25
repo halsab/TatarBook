@@ -15,18 +15,11 @@ struct DictionaryView: View {
     
     var body: some View {
         NavigationView {
-            MainContentView(
-                isLoading: .constant(false),
-                showReloadButton: .constant(appManager.course == nil),
-                contentView: AnyView(
-                    DictionaryContentView(
-                        filteredWords: $vm.filteredWords,
-                        searchQuery: $vm.searchQuery
-                    )
-                )
-            ) {
-                appManager.updateConfig()
-            }
+            DictionaryContentView(
+                filteredWords: vm.filteredWords,
+                searchQuery: $vm.searchQuery,
+                isSearching: vm.isSearching
+            )
             .navigationTitle(Text("Сүзлек"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -11,7 +11,7 @@ struct RuleView: View {
     let rule: [String]
     var body: some View {
         VStack(spacing: 8) {
-            Text(.init("Кагыйдә"))
+            BookMatchText(value: "Кагыйдә")
                 .font(.system(.headline, design: .serif))
                 .padding(.horizontal, 40)
                 .frame(minHeight: 40)
