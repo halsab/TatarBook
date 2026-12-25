@@ -77,6 +77,8 @@ struct CourseRegression {
             })
             let actual = index.revealAnchors.filter { index.nodes[$0.key]?.revealKind == .translation }
             precondition(actual == expected && actual.count == 22)
+            // Every published reveal belongs to its own block or chapter heading.
+            precondition(Set(index.revealAnchors.values).count == index.revealAnchors.count)
             for (id, anchor) in expected {
                 precondition(index.reveals(at: anchor).map(\.id) == [id])
                 precondition(visibleIDs.contains(anchor) && !visibleIDs.contains(id))

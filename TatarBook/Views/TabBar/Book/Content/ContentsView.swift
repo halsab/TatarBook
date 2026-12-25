@@ -28,9 +28,9 @@ struct ContentsView: View {
                     BookTitle(text: page.title ?? "", hasLeadingAction: !reader.index.reveals(at: page.id).isEmpty)
                         .modifier(BookSearchPulse(query: place.block == nil && place.reveal == nil ? query : nil))
                         .overlay(alignment: .leading) {
-                            if !reader.index.reveals(at: page.id).isEmpty {
-                                RevealButton(items: reader.index.reveals(at: page.id), anchor: page.id) {
-                                    openReveal(at: page.id)
+                            if let item = reader.index.reveals(at: page.id).first {
+                                RevealButton(item: item, anchor: page.id) {
+                                    openReveal(item)
                                 }
                             }
                         }
@@ -38,9 +38,7 @@ struct ContentsView: View {
                         if item.kind == .chapter {
                             NavigationLinkView(node: item)
                         } else {
-                            BookBlock(item: item, reveal: {
-                                openReveal(at: item.id)
-                            })
+                            BookBlock(item: item, reveal: openReveal)
                                 .modifier(BookSearchPulse(query: place.block == item.id && place.reveal == nil ? query : nil))
                                 .background {
                                     GeometryReader { geo in
@@ -77,22 +75,22 @@ struct ContentsView: View {
             .onAppear {
                 if !visited {
                     visited = true
-                    if let id = place.reveal, let anchor = reader.index.revealAnchors[id] {
-                        revealDestination = RevealDestination(id: anchor, selection: id, block: place.revealBlock)
+                    if let id = place.reveal, let anchor = reader.index.revealAnchors[id],
+                       let item = reader.index.reveals(at: anchor).first(where: { $0.id == id }) {
+                        revealDestination = RevealDestination(item: item, block: place.revealBlock, query: query)
                     }
                 }
                 save()
             }
             .onDisappear { save() }
             .sheet(item: $revealDestination) { destination in
-                BookRevealSheet(destination: destination, items: reader.index.reveals(at: destination.id),
-                                searchQuery: destination.selection != nil ? query : nil)
+                BookRevealSheet(item: destination.item, block: destination.block, query: destination.query)
             }
         }
     }
 
-    private func openReveal(at anchor: String) {
-        revealDestination = RevealDestination(id: anchor, selection: nil, block: nil)
+    private func openReveal(_ item: BookIndex.RevealItem) {
+        revealDestination = RevealDestination(item: item, block: nil, query: nil)
     }
 
     private func save() {
@@ -109,10 +107,10 @@ private struct BookBlock: View {
     @EnvironmentObject private var reader: BookViewModel
     let item: ContentModel
     var navigationHeading: String? = nil
-    var reveal: (() -> Void)? = nil
+    var reveal: ((BookIndex.RevealItem) -> Void)? = nil
 
     var body: some View {
-        let helpers = reveal == nil ? [] : reader.index.reveals(at: item.id)
+        let helper = reveal == nil ? nil : reader.index.reveals(at: item.id).first
         let saved = reader.saved.contains(item.id)
         let label = saved ? "Кыстыргычны бетерергә" : "Кыстыргыч өстәргә"
         let symbol = saved ? "bookmark.fill" : "bookmark"
@@ -120,7 +118,7 @@ private struct BookBlock: View {
         ContentView(title: item.blockLabel, content: item, navigationHeading: navigationHeading)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 4)
-            .padding(.top, (saved || !helpers.isEmpty) && !visibleHeading ? 44 : 4)
+            .padding(.top, (saved || helper != nil) && !visibleHeading ? 44 : 4)
             .padding(.bottom, 6)
             .contentShape(Rectangle())
             .contextMenu {
@@ -130,8 +128,8 @@ private struct BookBlock: View {
             }
             .accessibilityAction(named: Text(label)) { reader.toggle(item.id) }
             .overlay(alignment: .topLeading) {
-                if let reveal, !helpers.isEmpty {
-                    RevealButton(items: helpers, anchor: item.id, action: reveal)
+                if let reveal, let helper {
+                    RevealButton(item: helper, anchor: item.id) { reveal(helper) }
                 }
             }
             .overlay(alignment: .topTrailing) {
@@ -152,7 +150,7 @@ private struct BookBlock: View {
 }
 
 private struct RevealButton: View {
-    let items: [BookIndex.RevealItem]
+    let item: BookIndex.RevealItem
     let anchor: String
     let action: () -> Void
 
@@ -164,7 +162,7 @@ private struct RevealButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(items.count == 1 ? items[0].kind.label : "Ярдәм")
+        .accessibilityLabel(item.kind.label)
         .accessibilityIdentifier("reveal." + anchor)
     }
 }
@@ -252,95 +250,63 @@ private struct LessonToolbar: ViewModifier {
 }
 
 private struct RevealDestination: Identifiable {
-    let id: String
-    let selection: String?
+    let item: BookIndex.RevealItem
     let block: String?
+    let query: String?
+
+    var id: String { item.id }
 }
 
 private struct BookRevealSheet: View {
     @Environment(\.dismiss) private var dismiss
-    let destination: RevealDestination
-    let items: [BookIndex.RevealItem]
-    let searchQuery: String?
-    @State private var path: [String]
-
-    init(destination: RevealDestination, items: [BookIndex.RevealItem], searchQuery: String?) {
-        self.destination = destination
-        self.items = items
-        self.searchQuery = searchQuery
-        _path = State(initialValue: items.count > 1 ? destination.selection.map { [$0] } ?? [] : [])
-    }
+    let item: BookIndex.RevealItem
+    let block: String?
+    let query: String?
 
     var body: some View {
-        NavigationStack(path: $path) {
-            Group {
-                if items.count == 1, let item = items.first {
-                    detail(item)
-                } else {
-                    ViewThatFits(in: .vertical) {
-                        menuRows.fixedSize(horizontal: false, vertical: true)
-                        ScrollView { menuRows }
-                    }
-                    .navigationTitle("Ярдәм")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar { closeButton }
-                }
-            }
-            .navigationDestination(for: String.self) { id in
-                if let item = items.first(where: { $0.id == id }) {
-                    detail(item)
-                }
-            }
+        // This is a single reveal, not a navigation hierarchy. A regular
+        // stack reports the intrinsic height of its header and content.
+        VStack(spacing: 0) {
+            header
+            RevealDetail(item: item, block: block, query: query)
         }
-        // Native content fitting, with the platform's standard form width.
-        // Leave size, safe areas and presentation behavior to SwiftUI.
         .presentationSizing(.form.fitted(horizontal: false, vertical: true))
     }
 
-    private var menuRows: some View {
-        VStack(spacing: 0) {
-            ForEach(items) { item in
-                NavigationLink(value: item.id) {
-                    HStack {
-                        Label {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(item.heading).foregroundStyle(.primary)
-                                if item.title != nil {
-                                    Text(item.typeLabel).font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                        } icon: {
-                            Image(systemName: item.kind.symbol).foregroundStyle(.tint)
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.forward")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 12)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                if item.id != items.last?.id { Divider() }
+    private var header: some View {
+        ZStack {
+            Text(item.heading)
+                .font(.headline)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 44)
+                .accessibilityAddTraits(.isHeader)
+            HStack {
+                Spacer()
+                closeButton
             }
         }
         .padding(.horizontal)
+        .padding(.vertical, 8)
     }
 
-    @ToolbarContentBuilder
-    private var closeButton: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            Button("Ябарга", systemImage: "xmark") { dismiss() }
-                .labelStyle(.iconOnly)
+    @ViewBuilder
+    private var closeButton: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            closeControl.buttonStyle(.glass)
+        } else {
+            closeControl.buttonStyle(.bordered)
         }
+        #else
+        closeControl.buttonStyle(.bordered)
+        #endif
     }
 
-    private func detail(_ item: BookIndex.RevealItem) -> some View {
-        RevealDetail(item: item, block: item.id == destination.selection ? destination.block : nil,
-                     query: item.id == destination.selection ? searchQuery : nil)
-            .navigationTitle(item.heading)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { closeButton }
+    private var closeControl: some View {
+        Button("Ябарга", systemImage: "xmark") { dismiss() }
+            .labelStyle(.iconOnly)
+            .controlSize(.regular)
+            .buttonBorderShape(.circle)
     }
 }
 
@@ -358,6 +324,7 @@ private struct RevealDetail: View {
                 blocksContent(node).fixedSize(horizontal: false, vertical: true)
                 ScrollViewReader { proxy in
                     ScrollView { blocksContent(node) }
+                        .scrollBounceBehavior(.basedOnSize)
                         .task {
                             if let block {
                                 await Task.yield()
