@@ -31,13 +31,19 @@ private struct AppRootView: View {
             if appManager.isOpening || appManager.course == nil {
                 DownloadingView()
             } else {
-                TabBarView(selection: $selection).id(appManager.source)
+                TabBarView(selection: Binding(
+                    get: { selection },
+                    set: { selected in
+                        guard selected != selection else { return }
+                        // Cancel before changing the visible tab, not in a later
+                        // onChange callback racing a completed network request.
+                        appManager.setSettingsVisible(windowID, selected == .settings)
+                        selection = selected
+                    }
+                )).id(appManager.source)
             }
         }
         .task { appManager.startOnce() }
-        .onChange(of: selection, initial: true) { _, selected in
-            appManager.setSettingsVisible(windowID, selected == .settings)
-        }
         .onDisappear { appManager.setSettingsVisible(windowID, false) }
     }
 }
