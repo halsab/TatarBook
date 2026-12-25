@@ -118,6 +118,27 @@ struct AppLifecycleRegression {
         precondition(AppManager.UpdateFailure(URLError(.notConnectedToInternet)) == .network)
         app.setSettingsVisible(settings, false)
 
+        #if DEBUG
+        // Switching while an earlier source is suspended must never reveal the
+        // previous source's content or its error, even if it completes later.
+        let prodTransport = Transport(base)
+        let devTransport = Transport(next)
+        let prod = CourseLoader(source: .prod, directory: directory.appendingPathComponent("prod"),
+            fetch: { try await prodTransport.fetch($0) })
+        let dev = CourseLoader(source: .dev, directory: directory.appendingPathComponent("dev"),
+            fetch: { try await devTransport.fetch($0) })
+        defaults.set("Prod", forKey: "course.source")
+        let switching = AppManager(defaults: defaults, makeLoader: { $0 == .prod ? prod : dev })
+        await prodTransport.prepare(archive: base, hold: true, failure: CourseHTTPError(status: 410))
+        switching.startOnce()
+        try await wait { await prodTransport.continuation != nil }
+        switching.selectReadingSource(.dev)
+        try await wait { !switching.isLoading }
+        precondition(switching.source == .dev && switching.course?.manifest == next.manifest)
+        await prodTransport.resume()
+        precondition(switching.source == .dev && switching.updateFailure == nil)
+        #endif
+
         print("PASS: cold cache, explicit offline entry, settings-only refresh, cancellation, re-entry and HTTP error categories")
     }
 }
