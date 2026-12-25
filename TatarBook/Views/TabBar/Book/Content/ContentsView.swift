@@ -187,7 +187,7 @@ private struct RevealButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(item.title ?? item.kind.label)
+        .accessibilityLabel(item.kind.label)
         .accessibilityIdentifier("reveal." + anchor)
     }
 }
