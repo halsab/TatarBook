@@ -27,7 +27,7 @@ struct ContentModel: Serializable, Identifiable {
     // Optional on the wire: old data has no marker and unknown future values
     // remain ordinary readable content instead of invalidating the course.
     var reveal: String? = nil
-    // Stable visible anchor; absent only in older cached packages.
+    // Required for a recognized reveal; ordinary content omits this field.
     var revealFor: String? = nil
 
     var revealKind: BookRevealKind? {

@@ -140,25 +140,13 @@ struct BookIndex {
     }
 
     private mutating func visit(_ items: [ContentModel], parents path: [String], insideReveal: Bool = false) {
-        // Explicit targets are validated against siblings, independent of order.
-        // Old cached courses have no revealFor and retain the original adjacency
-        // rule. A malformed or duplicate helper stays readable instead of being lost.
+        // Course validation requires one explicit visible sibling owner per reveal.
         let visibleSiblings = Set(items.filter { $0.revealKind == nil }.map(\.id))
-        var preceding: String?
         for node in items {
-            if !insideReveal, let kind = node.revealKind {
-                let anchor: String?
-                if let explicit = node.revealFor {
-                    anchor = visibleSiblings.contains(explicit) ? explicit : nil
-                } else {
-                    anchor = preceding ?? path.last
-                }
-                if let anchor, revealsByAnchor[anchor] == nil {
-                    revealAnchors[node.id] = anchor
-                    revealsByAnchor[anchor] = RevealItem(id: node.id, kind: kind, title: node.bookmarkHeading)
-                }
-            } else if node.revealKind == nil {
-                preceding = node.id
+            if !insideReveal, let kind = node.revealKind, let anchor = node.revealFor,
+               visibleSiblings.contains(anchor), revealsByAnchor[anchor] == nil {
+                revealAnchors[node.id] = anchor
+                revealsByAnchor[anchor] = RevealItem(id: node.id, kind: kind, title: node.bookmarkHeading)
             }
             nodes[node.id] = node
             parents[node.id] = path
