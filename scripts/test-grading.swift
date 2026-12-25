@@ -18,7 +18,7 @@ struct GradingRegression {
     static func main() {
         for _ in 0..<24 {
             let vm = TestGameViewModel()
-            let tests: Set<Test> = [Test(id: "test", name: "Regression", questions: [identicalLabels, ordinary])]
+            let tests: [Test] = [Test(id: "test", name: "Regression", questions: [identicalLabels, ordinary])]
             vm.start(tests: [])
             precondition(vm.round == nil && vm.questionsCount == 0)
             vm.start(tests: tests)
