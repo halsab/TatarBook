@@ -27,20 +27,26 @@ struct BookView: View {
     }
 }
 
-// Keep native navigation controls and let iOS 26 render its own glass surfaces.
-// Hide the bar background and the top scroll-edge blur in the reader.
+// Keep the native floating controls and the system's variable scroll-edge blur.
 struct BookNavigationBackground: ViewModifier {
     func body(content: Content) -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            content.toolbarBackground(.hidden, for: .navigationBar)
-                .scrollEdgeEffectHidden(true, for: .top)
+            content
+                .toolbarBackground(.automatic, for: .navigationBar)
+                .scrollEdgeEffectStyle(.soft, for: .top)
         } else {
-            content.toolbarBackground(.hidden, for: .navigationBar)
+            legacyBackground(content)
         }
         #else
-        content.toolbarBackground(.hidden, for: .navigationBar)
+        legacyBackground(content)
         #endif
+    }
+
+    private func legacyBackground(_ content: Content) -> some View {
+        content
+            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
     }
 }
 
