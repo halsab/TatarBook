@@ -95,6 +95,7 @@ struct BookToolbar: ViewModifier {
 
 struct BookOutline: View {
     @EnvironmentObject private var app: AppManager
+    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.dismiss) private var dismiss
     let current: String?
     let index: BookIndex
@@ -142,9 +143,12 @@ struct BookOutline: View {
 
                         if expandable {
                             Button {
-                                if open { expanded.remove(item.id) } else { expanded.insert(item.id) }
+                                withAnimation(AppMotion.disclosure) {
+                                    if open { expanded.remove(item.id) } else { expanded.insert(item.id) }
+                                }
                             } label: {
-                                Image(systemName: open ? "chevron.down" : "chevron.forward")
+                                Image(systemName: "chevron.forward")
+                                    .rotationEffect(.degrees(open ? (layoutDirection == .rightToLeft ? -90 : 90) : 0))
                                     .font(.body.weight(.semibold))
                                     .foregroundStyle(app.tintColor)
                                     .frame(width: 44, height: 44)

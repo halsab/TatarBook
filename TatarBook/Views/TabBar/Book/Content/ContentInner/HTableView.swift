@@ -48,7 +48,7 @@ struct HTableCellView: View {
     let cell: TableSimpleCellContent
     var body: some View {
         VStack {
-            Text(.init(cell.head))
+            BookMatchText(value: cell.head)
                 .font(.system(.headline, design: .serif))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 8)
@@ -57,7 +57,7 @@ struct HTableCellView: View {
             
             if let rows = cell.rows {
                 ForEach(rows, id: \.self) { row in
-                    Text(.init(row))
+                    BookMatchText(value: row)
                         .font(.system(.body, design: .serif))
                     
                     if row != rows.last {

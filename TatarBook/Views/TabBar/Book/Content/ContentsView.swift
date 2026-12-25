@@ -11,13 +11,12 @@ struct ContentsView: View {
     @EnvironmentObject private var reader: BookViewModel
     @Environment(\.scenePhase) private var phase
     let place: ReadingPlace
-    let highlight: Bool
+    let query: String?
     @State private var scroll = ScrollPosition(edge: .top)
     @State private var frames: [String: CGRect] = [:]
     @State private var top: CGFloat = 0
     @State private var restored = false
     @State private var moved = false
-    @State private var flash = false
     @State private var visited = false
     @State private var revealDestination: RevealDestination?
     @Namespace private var space
@@ -27,7 +26,7 @@ struct ContentsView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     BookTitle(text: page.title ?? "", hasLeadingAction: !reader.index.reveals(at: page.id).isEmpty)
-                        .background(highlightColor(page.id), in: RoundedRectangle(cornerRadius: 12))
+                        .modifier(BookSearchPulse(query: place.block == nil && place.reveal == nil ? query : nil))
                         .overlay(alignment: .leading) {
                             if !reader.index.reveals(at: page.id).isEmpty {
                                 RevealButton(items: reader.index.reveals(at: page.id), anchor: page.id) {
@@ -42,7 +41,7 @@ struct ContentsView: View {
                             BookBlock(item: item, reveal: {
                                 openReveal(at: item.id)
                             })
-                                .background(highlightColor(item.id), in: RoundedRectangle(cornerRadius: 10))
+                                .modifier(BookSearchPulse(query: place.block == item.id && place.reveal == nil ? query : nil))
                                 .background {
                                     GeometryReader { geo in
                                         Color.clear.preference(key: BlockFrames.self,
@@ -78,7 +77,6 @@ struct ContentsView: View {
             .onAppear {
                 if !visited {
                     visited = true
-                    flash = highlight
                     if let id = place.reveal, let anchor = reader.index.revealAnchors[id] {
                         revealDestination = RevealDestination(id: anchor, selection: id, block: place.revealBlock)
                     }
@@ -87,12 +85,8 @@ struct ContentsView: View {
             }
             .onDisappear { save() }
             .sheet(item: $revealDestination) { destination in
-                BookRevealSheet(destination: destination, items: reader.index.reveals(at: destination.id))
-            }
-            .task(id: flash) {
-                guard flash else { return }
-                try? await Task.sleep(for: .milliseconds(1650))
-                withAnimation(.easeOut(duration: 0.25)) { flash = false }
+                BookRevealSheet(destination: destination, items: reader.index.reveals(at: destination.id),
+                                searchQuery: destination.selection != nil ? query : nil)
             }
         }
     }
@@ -101,12 +95,8 @@ struct ContentsView: View {
         revealDestination = RevealDestination(id: anchor, selection: nil, block: nil)
     }
 
-    private func highlightColor(_ id: String) -> Color {
-        flash && id == (place.block ?? place.chapter) ? .yellow.opacity(0.26) : .clear
-    }
-
     private func save() {
-        guard reader.path.last == .page(place, highlight: highlight) || reader.path.isEmpty else { return }
+        guard reader.path.last == .page(place, query: query) || reader.path.isEmpty else { return }
         guard reader.index.children(of: place.chapter).contains(where: { $0.kind == .block }) else { return }
         guard moved, !frames.isEmpty else { reader.remember(place); return }
         if let visible = reader.index.visiblePlace(chapter: place.chapter, top: top, frames: frames) {
@@ -154,8 +144,10 @@ private struct BookBlock: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(label)
+                    .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .topTrailing)))
                 }
             }
+            .animation(AppMotion.change, value: saved)
     }
 }
 
@@ -269,11 +261,13 @@ private struct BookRevealSheet: View {
     @Environment(\.dismiss) private var dismiss
     let destination: RevealDestination
     let items: [BookIndex.RevealItem]
+    let searchQuery: String?
     @State private var path: [String]
 
-    init(destination: RevealDestination, items: [BookIndex.RevealItem]) {
+    init(destination: RevealDestination, items: [BookIndex.RevealItem], searchQuery: String?) {
         self.destination = destination
         self.items = items
+        self.searchQuery = searchQuery
         _path = State(initialValue: items.count > 1 ? destination.selection.map { [$0] } ?? [] : [])
     }
 
@@ -342,7 +336,8 @@ private struct BookRevealSheet: View {
     }
 
     private func detail(_ item: BookIndex.RevealItem) -> some View {
-        RevealDetail(item: item, block: item.id == destination.selection ? destination.block : nil)
+        RevealDetail(item: item, block: item.id == destination.selection ? destination.block : nil,
+                     query: item.id == destination.selection ? searchQuery : nil)
             .navigationTitle(item.heading)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { closeButton }
@@ -353,6 +348,7 @@ private struct RevealDetail: View {
     @EnvironmentObject private var reader: BookViewModel
     let item: BookIndex.RevealItem
     let block: String?
+    let query: String?
 
     var body: some View {
         if let node = reader.index.nodes[item.id] {
@@ -378,6 +374,7 @@ private struct RevealDetail: View {
             let blocks = node.kind == .chapter ? node.contents ?? [] : [node]
             ForEach(blocks) { block in
                 BookBlock(item: block, navigationHeading: block.id == blocks.first?.id ? item.heading : nil)
+                    .modifier(BookSearchPulse(query: self.block == block.id || (self.block == nil && node.kind == .block) ? query : nil))
                     .id(block.id)
             }
         }

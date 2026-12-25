@@ -123,6 +123,9 @@ struct CourseRegression {
         reader.open("b0048")
         precondition(reader.path.last == .page(index.place("b0048")!))
         reader.path.removeAll()
+        reader.open("b0048", query: answerQuery)
+        precondition(reader.path.last == .page(index.place("b0048")!, query: answerQuery))
+        reader.path.removeAll()
         reader.toggle("b0048")
         precondition(index.results("ХӘРЕФНЕ ТАНУ").first?.id == "l008")
         for (query, block) in [("Муса", "b0076"), ("قامش", "b0206"), ("Бә: аста бер", "b0031"),

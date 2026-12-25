@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		D25A19F001AABBCC00000004 /* BookMatchText.swift in Sources */ = {isa = PBXBuildFile; fileRef = D25A19F001AABBCC00000003 /* BookMatchText.swift */; };
+		D25A19F001AABBCC00000002 /* AppMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = D25A19F001AABBCC00000001 /* AppMotion.swift */; };
 		5F4DFC6F2846C452004890C4 /* TestSelectionRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4DFC6E2846C452004890C4 /* TestSelectionRowView.swift */; };
 		5F4DFC762847FCF5004890C4 /* Word.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4DFC752847FCF5004890C4 /* Word.swift */; };
 		5F4DFC7D2848DC08004890C4 /* LoadButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4DFC7C2848DC08004890C4 /* LoadButton.swift */; };
@@ -63,6 +65,8 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		D25A19F001AABBCC00000003 /* BookMatchText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookMatchText.swift; sourceTree = "<group>"; };
+		D25A19F001AABBCC00000001 /* AppMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppMotion.swift; sourceTree = "<group>"; };
 		5F4DFC6E2846C452004890C4 /* TestSelectionRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestSelectionRowView.swift; sourceTree = "<group>"; };
 		5F4DFC752847FCF5004890C4 /* Word.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Word.swift; sourceTree = "<group>"; };
 		5F4DFC7C2848DC08004890C4 /* LoadButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoadButton.swift; sourceTree = "<group>"; };
@@ -145,6 +149,8 @@
 				5F4DFC7C2848DC08004890C4 /* LoadButton.swift */,
 				5F4DFC7E2848DC38004890C4 /* ScaledProgressView.swift */,
 				5F4DFC832848F3DA004890C4 /* MainContentView.swift */,
+				D25A19F001AABBCC00000003 /* BookMatchText.swift */,
+				D25A19F001AABBCC00000001 /* AppMotion.swift */,
 			);
 			path = Common;
 			sourceTree = "<group>";
@@ -505,6 +511,8 @@
 				5FAA82EF27EE57A70015A60D /* DictionaryView.swift in Sources */,
 				5F4DFC6F2846C452004890C4 /* TestSelectionRowView.swift in Sources */,
 				5F4DFC842848F3DA004890C4 /* MainContentView.swift in Sources */,
+				D25A19F001AABBCC00000004 /* BookMatchText.swift in Sources */,
+				D25A19F001AABBCC00000002 /* AppMotion.swift in Sources */,
 				5F7AB893283FBF9A003608B0 /* DownloadingView.swift in Sources */,
 				5FF2737C27EDB3FC0075A855 /* HTableView.swift in Sources */,
 				5FAA82F127EE57AD0015A60D /* DictionaryViewModel.swift in Sources */,

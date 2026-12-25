@@ -28,15 +28,16 @@ struct TestGameView: View {
                             .padding(.vertical, 8)
                             .font(.system(.caption, design: .monospaced))
                             .foregroundColor(.secondary)
+                            .contentTransition(.numericText(value: Double(round.number)))
                     }
                     .padding([.horizontal, .top])
 
-                    Text(round.question.text)
-                        .font(.system(.headline, design: .serif))
-                        .multilineTextAlignment(.center)
-                        .padding()
-
                     VStack {
+                        Text(round.question.text)
+                            .font(.system(.headline, design: .serif))
+                            .multilineTextAlignment(.center)
+                            .padding()
+
                         ForEach(round.options) { option in
                             AnswerRowView(
                                 answer: option.text,
@@ -44,16 +45,19 @@ struct TestGameView: View {
                                 isCorrect: option.isCorrect,
                                 isRevealed: round.selectedOptionID != nil
                             ) {
-                                vm.select(optionID: option.id, roundID: round.id)
+                                withAnimation(AppMotion.change) {
+                                    vm.select(optionID: option.id, roundID: round.id)
+                                }
                             }
                             .padding(.horizontal)
                         }
                     }
                     .id(round.id)
+                    .transition(.opacity)
 
                     if round.selectedOptionID != nil {
                         Button {
-                            withAnimation {
+                            withAnimation(AppMotion.change) {
                                 vm.nextQuestion(roundID: round.id)
                             }
                         } label: {
@@ -61,6 +65,7 @@ struct TestGameView: View {
                                 .capsuleButtonStyle()
                                 .padding()
                         }
+                        .transition(.opacity)
                     }
                     Spacer()
                 }

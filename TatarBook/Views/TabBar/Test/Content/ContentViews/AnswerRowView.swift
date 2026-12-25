@@ -25,6 +25,7 @@ struct AnswerRowView: View {
             HStack(spacing: 0) {
                 Image(systemName: feedback == nil ? "circle" : (isCorrect ? "checkmark.circle" : "xmark.circle"))
                     .foregroundColor(feedback)
+                    .contentTransition(.symbolEffect(.replace))
                     .padding()
                     .accessibilityHidden(true)
 

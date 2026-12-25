@@ -35,7 +35,7 @@ struct VTableCellView: View {
     private let idealWidth = UIScreen.main.bounds.width / 10
     var body: some View {
         HStack {
-            Text(.init(cell.head))
+            BookMatchText(value: cell.head)
                 .frame(minWidth: idealWidth)
                 .font(.system(.headline, design: .serif))
                 .padding(.horizontal)
@@ -46,7 +46,7 @@ struct VTableCellView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
                         ForEach(rows, id: \.self) { row in
-                            Text(.init(row))
+                            BookMatchText(value: row)
                                 .frame(minWidth: idealWidth)
                                 .font(.system(.body, design: .serif))
                             
