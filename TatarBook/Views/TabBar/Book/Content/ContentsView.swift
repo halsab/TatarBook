@@ -144,27 +144,67 @@ private struct LessonToolbar: ViewModifier {
     let chapter: ContentModel
     let reveal: () -> Void
 
+    private var hasReveal: Bool {
+        !reader.index.reveals(on: chapter.id).isEmpty
+    }
+
     func body(content: Content) -> some View {
-        let hasReveal = !reader.index.reveals(on: chapter.id).isEmpty
         if chapter.inSequence || hasReveal {
-            content
-                .toolbar {
-                    ToolbarItemGroup(placement: .bottomBar) {
-                        if chapter.inSequence { previousButton }
-                        Spacer()
-                        if hasReveal {
-                            Button("Ярдәм", systemImage: "lightbulb", action: reveal)
-                                .labelStyle(.iconOnly)
-                                .accessibilityLabel("Ярдәм")
-                            Spacer()
-                        }
-                        if chapter.inSequence { nextButton }
+            // A navigation toolbar's bottomBar is hosted at the same edge as TabView.
+            // A local safe-area bar instead sits above the tab bar and gives the
+            // scroll view real bottom clearance, including the last line of a lesson.
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                content
+                    .safeAreaBar(edge: .bottom, spacing: 0) {
+                        controls.buttonStyle(.glass)
                     }
-                }
-                .modifier(LessonToolbarBackground())
+                    .scrollEdgeEffectStyle(.soft, for: .bottom)
+            } else {
+                legacyBar(content)
+            }
+            #else
+            legacyBar(content)
+            #endif
         } else {
             content
         }
+    }
+
+    private func legacyBar(_ content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            controls
+                .buttonStyle(.bordered)
+                .background(.ultraThinMaterial)
+        }
+    }
+
+    private var controls: some View {
+        HStack(spacing: 8) {
+            Group {
+                if chapter.inSequence { previousButton } else { Spacer(minLength: 0) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if hasReveal {
+                Button(action: reveal) {
+                    Image(systemName: "lightbulb")
+                        .frame(minWidth: 30, minHeight: 30)
+                }
+                .buttonBorderShape(.circle)
+                .accessibilityLabel("Ярдәм")
+                .accessibilityIdentifier("lesson.help")
+            }
+
+            Group {
+                if chapter.inSequence { nextButton } else { Spacer(minLength: 0) }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .controlSize(.large)
+        .padding(.horizontal)
+        .padding(.vertical, 6)
+        .accessibilityIdentifier("lesson.controls")
     }
 
     private var previousButton: some View {
@@ -176,9 +216,12 @@ private struct LessonToolbar: ViewModifier {
                 Image(systemName: "chevron.backward")
                 Text("Артка")
             }
+            .frame(minHeight: 30)
         }
+        .buttonBorderShape(.capsule)
         .disabled(previous == nil)
         .accessibilityLabel("Алдагы дәрес")
+        .accessibilityIdentifier("lesson.previous")
     }
 
     private var nextButton: some View {
@@ -190,24 +233,12 @@ private struct LessonToolbar: ViewModifier {
                 Text("Алга")
                 Image(systemName: "chevron.forward")
             }
+            .frame(minHeight: 30)
         }
+        .buttonBorderShape(.capsule)
         .disabled(next == nil)
         .accessibilityLabel("Киләсе дәрес")
-    }
-}
-
-private struct LessonToolbarBackground: ViewModifier {
-    func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            // Let the system provide Liquid Glass for native toolbar items.
-            content.toolbarBackground(.hidden, for: .bottomBar)
-        } else {
-            content
-        }
-        #else
-        content
-        #endif
+        .accessibilityIdentifier("lesson.next")
     }
 }
 
