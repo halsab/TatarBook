@@ -9,24 +9,16 @@ import SwiftUI
 
 struct TestSelectionRowView: View {
     
-    @Binding var selectedTests: Set<Test>
     let test: Test
+    let isSelected: Bool
+    let onSelect: () -> Void
     
     private var backgroundColor: Color {
         isSelected ? Color.accentColor.opacity(0.3) : Color.gray.opacity(0.3)
     }
-    private var isSelected: Bool {
-        selectedTests.contains(test)
-    }
-    
+     
     var body: some View {
-        Button {
-            if selectedTests.contains(test) {
-                selectedTests.remove(test)
-            } else {
-                selectedTests.insert(test)
-            }
-        } label: {
+        Button(action: onSelect) {
             HStack(spacing: 0) {
                 Image(systemName: isSelected ? "checkmark.circle" : "circle")
                     .padding()
@@ -40,5 +32,6 @@ struct TestSelectionRowView: View {
         }
         .background(backgroundColor)
         .cornerRadius(12)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
