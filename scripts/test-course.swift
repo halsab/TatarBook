@@ -219,7 +219,7 @@ struct CourseRegression {
             {"id":"b2","kind":"block","reveal":"translation","revealFor":"b1","text":{"title":"Хәзерге татарча","texts":["Белем"]}},
             {"id":"b4","kind":"block","reveal":"answer","revealFor":"b3","text":{"texts":["Җавап"]}},
             {"id":"b5","kind":"block","text":{"title":"Хәзерге татарча","texts":["Гадәти текст"]}},
-            {"id":"b6","kind":"block","reveal":"hint","text":{"texts":["Киңәш"]}},
+            {"id":"b6","kind":"block","reveal":"hint","revealFor":"b5","text":{"texts":["Киңәш"]}},
             {"id":"b7","kind":"block","reveal":"future","text":{"texts":["Киләчәк"]}}
           ]},
           {"id":"l2","kind":"chapter","role":"practice","title":"Күнегү","contents":[{"id":"b8","kind":"block","text":{"texts":["Бирем"]}}]},
@@ -285,7 +285,7 @@ struct CourseRegression {
         reader.step(from: "l2", step: -1)
         precondition(reader.path == [.page(index.place("l1")!)])
 
-        // Invalid or duplicate legacy/explicit associations are never silently lost
+        // Invalid or duplicate associations are never silently lost
         // by the renderer (strict publisher/client validation is tested separately).
         let duplicate = json.replacingOccurrences(of: "\"revealFor\":\"b3\"", with: "\"revealFor\":\"b1\"")
         let duplicateBook = try! JSONDecoder().decode(BookModel.self, from: Data(duplicate.utf8))
@@ -304,6 +304,11 @@ struct CourseRegression {
         precondition(reader.path == [.page(place)])
         precondition(reader.last == place && reader.saved == ["b1"])
         precondition(reader.index.results("Яңартылган").contains { $0.id == "b3" })
+        let unspecified = json.replacingOccurrences(of: ",\"revealFor\":\"b5\"", with: "")
+        let unspecifiedBook = try! JSONDecoder().decode(BookModel.self, from: Data(unspecified.utf8))
+        let unspecifiedIndex = BookIndex(unspecifiedBook)
+        precondition(unspecifiedIndex.reveal(at: "b5") == nil)
+        precondition(unspecifiedIndex.children(of: "l1").contains { $0.id == "b6" })
         print("PASS: independent reader fixture, reveal anchors, navigation, search and restoration")
     }
 
