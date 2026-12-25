@@ -6,7 +6,7 @@ struct BookView: View {
     var body: some View {
         if let course = app.course {
             BookContentView(book: course.book, source: app.source.rawValue)
-                .id(app.source.rawValue)
+                .id(app.source.rawValue + ":" + course.book.version)
         } else {
             ScaledProgressView()
         }
@@ -66,7 +66,7 @@ struct BookToolbar: ViewModifier {
             .sheet(isPresented: $showOutline, onDismiss: {
                 if let destination {
                     self.destination = nil
-                    if destination != current { reader.open(destination) }
+                    if destination != current { reader.selectOutline(destination) }
                 }
             }) {
                 BookOutline(current: current, index: reader.index) { id in
@@ -144,7 +144,6 @@ struct BookOutline: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityAddTraits(current == item.id ? .isSelected : [])
 
                         if expandable {
                             Button {
@@ -164,7 +163,6 @@ struct BookOutline: View {
                         }
                     }
                     .padding(.leading, CGFloat(index.parents[item.id]?.count ?? 0) * 12)
-                    .id(item.id)
                 }
                 .listStyle(.plain)
                 .task {

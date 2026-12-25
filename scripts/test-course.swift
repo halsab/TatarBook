@@ -3,6 +3,25 @@ import Foundation
 
 @main
 struct CourseRegression {
+    static func checkBookmarkLabels() {
+        // A saved excerpt must not acquire an invented heading or repeat its real heading.
+        func bookmarkBlock(text: TextContent? = nil, list: TextContent? = nil,
+                           table: [TableSimpleCellContent]? = nil, rule: [String]? = nil) -> ContentModel {
+            ContentModel(role: nil, id: "bookmark-fixture", kind: .block, title: nil,
+                         text: text, list: list, vTable: table, hTable: nil, rule: rule, contents: nil)
+        }
+        let titled = bookmarkBlock(text: TextContent(title: "Башлам", texts: ["Башлам", "Өзекнең эчтәлеге"], footer: nil))
+        precondition(titled.bookmarkHeading == "Башлам" && titled.bookmarkExcerpt == "Өзекнең эчтәлеге")
+        let untitled = bookmarkBlock(text: TextContent(title: nil, texts: ["   ", "Өзек"], footer: nil))
+        precondition(untitled.bookmarkHeading == nil && untitled.bookmarkExcerpt == "Өзек")
+        let list = bookmarkBlock(list: TextContent(title: "Исемлек", texts: ["Беренче юл"], footer: nil))
+        precondition(list.bookmarkHeading == "Исемлек" && list.bookmarkExcerpt == "Беренче юл")
+        let rule = bookmarkBlock(rule: ["Кагыйдәнең чын тексты"])
+        precondition(rule.heading == "Кагыйдә" && rule.bookmarkHeading == nil && rule.bookmarkExcerpt == "Кагыйдәнең чын тексты")
+        let table = bookmarkBlock(table: [TableSimpleCellContent(head: "Хәреф", rows: ["А"])])
+        precondition(table.bookmarkHeading == nil && table.bookmarkExcerpt == "Хәреф")
+    }
+
     static func checkSnapshotReader(_ book: BookModel) {
         let suite = "book.test." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
@@ -99,6 +118,21 @@ struct CourseRegression {
         reader.path.removeAll()
         reader.toggle("b0048")
         precondition(index.results("ХӘРЕФНЕ ТАНУ").first?.id == "l008")
+        reader.open("l008")
+        reader.selectOutline("b0030")
+        reader.selectOutline("b0032")
+        precondition(reader.path == [.page(index.place("b0032")!)])
+        reader.path.removeAll()
+        for (chapter, child, title) in [("l007", "b0028", "Җавапны чагыштыр"),
+                                        ("l009", "b0036", "Җавапны чагыштыр"),
+                                        ("l014", "b0050", "Җавапны чагыштыр"),
+                                        ("l039", "b0119", "Нәтиҗәне чагыштыр")] {
+            let hits = index.results(title)
+            precondition(hits.contains { $0.id == chapter })
+            precondition(!hits.contains { $0.id == child })
+        }
+        precondition(index.matchAnchor("b0007", query: "Сүз башында язылышы:")?.field == .textParagraph(5))
+        precondition(index.matchAnchor("b0087", query: "Таблицада башка вак тамгалар")?.field == .table(.vertical, row: 2, column: 2))
         for (query, block) in [("Муса", "b0076"), ("قامش", "b0206"), ("Бә: аста бер", "b0031"),
                                 ("ت", "b0031"), ("тоташу һәм ара", "b0032")] {
             let hits = index.results(query)
@@ -109,22 +143,6 @@ struct CourseRegression {
         let range = BookSearch.match("علم", in: marked)!
         precondition(String(marked[range]) == "عِلْم")
         precondition(index.results("  ").isEmpty)
-        // A saved excerpt must not acquire an invented heading or repeat its real heading.
-        func bookmarkBlock(text: TextContent? = nil, list: TextContent? = nil,
-                           table: [TableSimpleCellContent]? = nil, rule: [String]? = nil) -> ContentModel {
-            ContentModel(role: nil, id: "bookmark-fixture", kind: .block, title: nil,
-                         text: text, list: list, vTable: table, hTable: nil, rule: rule, contents: nil)
-        }
-        let titled = bookmarkBlock(text: TextContent(title: "Башлам", texts: ["Башлам", "Өзекнең эчтәлеге"], footer: nil))
-        precondition(titled.bookmarkHeading == "Башлам" && titled.bookmarkExcerpt == "Өзекнең эчтәлеге")
-        let untitled = bookmarkBlock(text: TextContent(title: nil, texts: ["   ", "Өзек"], footer: nil))
-        precondition(untitled.bookmarkHeading == nil && untitled.bookmarkExcerpt == "Өзек")
-        let list = bookmarkBlock(list: TextContent(title: "Исемлек", texts: ["Беренче юл"], footer: nil))
-        precondition(list.bookmarkHeading == "Исемлек" && list.bookmarkExcerpt == "Беренче юл")
-        let rule = bookmarkBlock(rule: ["Кагыйдәнең чын тексты"])
-        precondition(rule.heading == "Кагыйдә" && rule.bookmarkHeading == nil && rule.bookmarkExcerpt == "Кагыйдәнең чын тексты")
-        let table = bookmarkBlock(table: [TableSimpleCellContent(head: "Хәреф", rows: ["А"])])
-        precondition(table.bookmarkHeading == nil && table.bookmarkExcerpt == "Хәреф")
         precondition(index.neighbor(route.first!, step: -1) == nil)
         precondition(reader.last == nil && reader.saved.isEmpty)
         reader.toggle("b0076")
@@ -224,6 +242,7 @@ struct CourseRegression {
     }
 
     static func checkSyntheticReader() {
+        checkBookmarkLabels()
         let json = """
         {"version":"0.0.1","links":[],"content":[
           {"id":"l1","kind":"chapter","role":"reading","title":"Уку","contents":[
@@ -258,22 +277,6 @@ struct CourseRegression {
         precondition(index.results("Чишелеш", scope: "l2").contains { $0.id == "b9" })
         precondition(index.path("b9").contains("Күнегү"))
         precondition(index.results("  ").isEmpty)
-        // A saved excerpt must not acquire an invented heading or repeat its real heading.
-        func bookmarkBlock(text: TextContent? = nil, list: TextContent? = nil,
-                           table: [TableSimpleCellContent]? = nil, rule: [String]? = nil) -> ContentModel {
-            ContentModel(role: nil, id: "bookmark-fixture", kind: .block, title: nil,
-                         text: text, list: list, vTable: table, hTable: nil, rule: rule, contents: nil)
-        }
-        let titled = bookmarkBlock(text: TextContent(title: "Башлам", texts: ["Башлам", "Өзекнең эчтәлеге"], footer: nil))
-        precondition(titled.bookmarkHeading == "Башлам" && titled.bookmarkExcerpt == "Өзекнең эчтәлеге")
-        let untitled = bookmarkBlock(text: TextContent(title: nil, texts: ["   ", "Өзек"], footer: nil))
-        precondition(untitled.bookmarkHeading == nil && untitled.bookmarkExcerpt == "Өзек")
-        let list = bookmarkBlock(list: TextContent(title: "Исемлек", texts: ["Беренче юл"], footer: nil))
-        precondition(list.bookmarkHeading == "Исемлек" && list.bookmarkExcerpt == "Беренче юл")
-        let rule = bookmarkBlock(rule: ["Кагыйдәнең чын тексты"])
-        precondition(rule.heading == "Кагыйдә" && rule.bookmarkHeading == nil && rule.bookmarkExcerpt == "Кагыйдәнең чын тексты")
-        let table = bookmarkBlock(table: [TableSimpleCellContent(head: "Хәреф", rows: ["А"])])
-        precondition(table.bookmarkHeading == nil && table.bookmarkExcerpt == "Хәреф")
         let marked = "⁧عِلْم⁩"
         let range = BookSearch.match("علم", in: marked)!
         precondition(String(marked[range]) == "عِلْم")
@@ -309,14 +312,14 @@ struct CourseRegression {
         let missingBook = try! JSONDecoder().decode(BookModel.self, from: Data(missing.utf8))
         let missingIndex = BookIndex(missingBook)
         precondition(missingIndex.children(of: "l1").contains { $0.id == "b4" })
-        // A foreground package change must retain route and reading-place IDs.
+        // A new book revision opens a fresh reader using the persisted position and marks.
         let changedJSON = json.replacingOccurrences(of: "\"0.0.1\"", with: "\"0.0.2\"")
             .replacingOccurrences(of: "Икенче күнегү", with: "Яңартылган күнегү")
         let changedBook = try! JSONDecoder().decode(BookModel.self, from: Data(changedJSON.utf8))
-        reader.replaceBook(changedBook)
-        precondition(reader.path == [.page(place)])
-        precondition(reader.last == place && reader.saved == ["b1"])
-        precondition(reader.index.results("Яңартылган").contains { $0.id == "b3" })
+        let updated = BookViewModel(changedBook, source: "Dev", defaults: defaults)
+        precondition(updated.path.isEmpty)
+        precondition(updated.last == place && updated.saved == ["b1"])
+        precondition(updated.index.results("Яңартылган").contains { $0.id == "b3" })
         let unspecified = json.replacingOccurrences(of: ",\"revealFor\":\"b5\"", with: "")
         let unspecifiedBook = try! JSONDecoder().decode(BookModel.self, from: Data(unspecified.utf8))
         let unspecifiedIndex = BookIndex(unspecifiedBook)
@@ -412,6 +415,8 @@ struct CourseRegression {
         precondition(BookSearch.visible("**Bold** phrase", verbatim: true) == "**Bold** phrase")
         precondition(SearchNormalization.key("  ا وير \u{200C} ") == "ا وير")
         let shadda = "مُدّ"
+        precondition(BookSearch.matches("а", in: "Абаа").count == 3)
+        precondition(BookSearch.matches("ا", in: "اَ ا").count == 2)
         let signRange = BookSearch.match("\u{0651}", in: shadda)!
         precondition(String(shadda[signRange]) == "دّ")
         let mixed = "prefix \u{2067}" + String(repeating: "ب", count: 120) + "علم" +
@@ -428,12 +433,17 @@ struct CourseRegression {
             .replacingOccurrences(of: "Old search value", with: "New search value")
             .replacingOccurrences(of: #"["New search value"]"#, with: #"["New search value","Extra authored paragraph"]"#)
         let grown = try decoder.decode(BookModel.self, from: Data(grownJSON.utf8))
-        first.replaceBook(grown)
-        precondition(first.bookVersion == "1.0.1" && first.path.last == .search(scope: "parent"))
-        precondition(first.index.results("Old search value", scope: "parent").isEmpty)
-        precondition(first.index.results("New search value", scope: "parent").first?.id == "block2")
-        precondition(first.index.results("Extra authored paragraph", scope: "parent").first?.id == "block2")
-        precondition(first.last == row && first.saved == ["block2"])
+        let updated = BookViewModel(grown, source: "Dev", defaults: defaults)
+        precondition(second.last == nil && updated.last == row)
+        precondition(updated.bookVersion == "1.0.1" && updated.path.isEmpty)
+        precondition(updated.index.results("Old search value", scope: "parent").isEmpty)
+        precondition(updated.index.results("New search value", scope: "parent").first?.id == "block2")
+        precondition(updated.index.results("Extra authored paragraph", scope: "parent").first?.id == "block2")
+        precondition(updated.index.matchAnchor("block2", query: "Extra authored paragraph")?.field == .textParagraph(1))
+        precondition(updated.last == row && updated.saved == ["block2"])
+        // Reopening another window at the same revision cannot erase shared progress.
+        let again = BookViewModel(grown, source: "Dev", defaults: defaults)
+        precondition(again.last == row)
         checkReaderInvariants(grown)
         print("PASS: revised index, visible text, grapheme highlights, child-row restoration and shared marks")
     }

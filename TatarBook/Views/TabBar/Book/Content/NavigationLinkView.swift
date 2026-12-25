@@ -76,11 +76,10 @@ struct BookSearchPage: View {
     private struct SearchRequest: Equatable {
         let query: String
         let scope: String?
-        let bookVersion: String
     }
 
     private var request: SearchRequest {
-        SearchRequest(query: query, scope: scope, bookVersion: reader.bookVersion)
+        SearchRequest(query: query, scope: scope)
     }
 
     private var query: String {

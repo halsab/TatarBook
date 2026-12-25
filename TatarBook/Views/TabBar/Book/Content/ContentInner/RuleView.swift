@@ -12,12 +12,14 @@ struct RuleView: View {
     var body: some View {
         VStack(spacing: 8) {
             BookMatchText(value: "Кагыйдә")
+                .bookField(.ruleTitle)
                 .font(.system(.headline, design: .serif))
                 .padding(.horizontal, 40)
                 .frame(minHeight: 40)
             VStack(alignment: .leading) {
                 ForEach(rule.indices, id: \.self) { index in
                     BookMatchText(value: rule[index])
+                        .bookField(.rule(index))
                         .font(.system(.body, design: .serif))
                         .fixedSize(horizontal: false, vertical: true)
                     if index != rule.count - 1 {

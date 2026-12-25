@@ -13,6 +13,7 @@ struct ListView: View {
         VStack(alignment: .leading) {
             if let title = textContent.title {
                 BookMatchText(value: title)
+                    .bookField(.listTitle)
                     .font(.system(.headline, design: .serif))
                     .padding(.horizontal, 40)
                     .frame(minHeight: 40)
@@ -26,11 +27,11 @@ struct ListView: View {
                                 Circle()
                                     .frame(width: 8, height: 8)
                                     .foregroundStyle(.tint)
-                                    .accessibilityHidden(true)
                                     .padding(.top)
                                 Spacer()
                             }
                             BookMatchText(value: texts[index])
+                                .bookField(.listItem(index))
                                 .font(.system(.body, design: .serif))
                                 .fixedSize(horizontal: false, vertical: true)
                             Spacer()
@@ -47,6 +48,7 @@ struct ListView: View {
             
             if let footer = textContent.footer {
                 BookMatchText(value: footer)
+                    .bookField(.listFooter)
                     .font(.system(.callout, design: .serif))
                     .foregroundStyle(.secondary)
             }
