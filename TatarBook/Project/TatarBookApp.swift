@@ -24,7 +24,6 @@ struct TatarBookApp: App {
                 }
             }
             .preferredColorScheme(appManager.colorScheme)
-            .accentColor(appManager.tintColor)
             .tint(appManager.tintColor)
             .environment(appManager)
             .onChange(of: scenePhase, initial: true) { _, phase in

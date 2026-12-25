@@ -121,7 +121,7 @@ private struct BookBlock: View {
         let saved = reader.saved.contains(item.id)
         let label = saved ? "Кыстыргычны бетерергә" : "Кыстыргыч өстәргә"
         let symbol = saved ? "bookmark.fill" : "bookmark"
-        let visibleHeading = item.heading != nil && item.heading != navigationHeading
+        let visibleHeading = item.heading.map { BookSearch.visible($0) != navigationHeading } ?? false
         ContentView(content: item, navigationHeading: navigationHeading)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 4)

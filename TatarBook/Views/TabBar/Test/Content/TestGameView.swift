@@ -2,7 +2,6 @@ import SwiftUI
 
 struct TestGameView: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private enum FocusTarget: Hashable {
         case question(UUID)
         case result(UUID, String)
@@ -39,7 +38,7 @@ struct TestGameView: View {
                                 isCorrect: option.isCorrect,
                                 isRevealed: round.selectedOptionID != nil
                             ) {
-                                withAnimation(reduceMotion ? nil : AppMotion.change) {
+                                withAnimation(AppMotion.change) {
                                     vm.select(optionID: option.id, roundID: round.id)
                                 }
                             }
@@ -48,7 +47,7 @@ struct TestGameView: View {
 
                         if round.selectedOptionID != nil && !vm.hasFinished {
                             Button {
-                                withAnimation(reduceMotion ? nil : AppMotion.change) {
+                                withAnimation(AppMotion.change) {
                                     vm.nextQuestion(roundID: round.id)
                                 }
                             } label: {

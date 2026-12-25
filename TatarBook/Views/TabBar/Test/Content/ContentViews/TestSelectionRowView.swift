@@ -13,10 +13,6 @@ struct TestSelectionRowView: View {
     let isSelected: Bool
     let onSelect: () -> Void
 
-    private var backgroundColor: Color {
-        isSelected ? Color.accentColor.opacity(0.3) : Color.gray.opacity(0.3)
-    }
-
     var body: some View {
         Button(action: onSelect) {
             HStack(spacing: 0) {
@@ -33,8 +29,13 @@ struct TestSelectionRowView: View {
         }
         .buttonStyle(.plain)
         .contentShape(Rectangle())
-        .background(backgroundColor)
-        .cornerRadius(12)
+        .background {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 12).fill(.tint.opacity(0.3))
+            } else {
+                RoundedRectangle(cornerRadius: 12).fill(.secondary.opacity(0.15))
+            }
+        }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

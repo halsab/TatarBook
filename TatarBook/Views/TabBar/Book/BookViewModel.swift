@@ -260,7 +260,7 @@ struct BookIndex {
         } else {
             ids = parents[id] ?? []
         }
-        return ids.compactMap { nodes[$0]?.title }.joined(separator: " › ")
+        return ids.compactMap { nodes[$0]?.title }.map { BookSearch.visible($0) }.joined(separator: " › ")
     }
 
     func place(_ id: String) -> ReadingPlace? {

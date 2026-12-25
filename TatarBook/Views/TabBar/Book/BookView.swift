@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct BookView: View {
-    @EnvironmentObject private var app: AppManager
+    @Environment(AppManager.self) private var app
 
     var body: some View {
         if let course = app.course {

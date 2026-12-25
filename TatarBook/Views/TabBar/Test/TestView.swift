@@ -9,7 +9,7 @@ import SwiftUI
 
 struct TestView: View {
     
-    @EnvironmentObject var appManager: AppManager
+    @Environment(AppManager.self) private var appManager
     @State private var selectedTestIDs: Set<Test.ID> = []
     @State private var activeTests: [Test] = []
     @State private var isPlaying = false
@@ -37,5 +37,5 @@ struct TestView: View {
 
 #Preview {
     TestView()
-        .environmentObject(AppManager())
+        .environment(AppManager())
 }

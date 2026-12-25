@@ -12,7 +12,7 @@ struct ContentView: View {
     var navigationHeading: String? = nil
 
     private func display(_ value: TextContent) -> TextContent {
-        guard let title = navigationHeading, title == value.title else { return value }
+        guard let title = navigationHeading, let authored = value.title, title == BookSearch.visible(authored) else { return value }
         return TextContent(title: nil, texts: value.texts, footer: value.footer, style: value.style)
     }
 

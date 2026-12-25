@@ -9,7 +9,7 @@ import SwiftUI
 
 struct DictionaryView: View {
     
-    @EnvironmentObject var appManager: AppManager
+    @Environment(AppManager.self) private var appManager
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var vm = DictionaryViewModel()
     
@@ -65,5 +65,5 @@ struct DictionaryView: View {
 
 #Preview {
     DictionaryView()
-        .environmentObject(AppManager())
+        .environment(AppManager())
 }

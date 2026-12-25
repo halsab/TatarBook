@@ -28,29 +28,42 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/course"
           for file in manifest book test dictionary; do
-            curl -fsSL --retry 3 "https://raw.githubusercontent.com/halsab/Database/eff6d14d859b12c3bb3e65e7d73d9e750f594c28/TatarBook/$file.json" -o "$RUNNER_TEMP/course/$file.json"
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/halsab/Database/ff1fd3fd1bae558039b7c20acb9e05be4cd4e154/TatarBook/$file.json" -o "$RUNNER_TEMP/course/$file.json"
           done
           xcrun swiftc -swift-version 5 TatarBook/Protocols/Serializable.swift \
+            TatarBook/Helpers/SearchNormalization.swift \
             $(find TatarBook/Models -name '*.swift') \
             TatarBook/Services/{DataManager,NetworkManager}.swift TatarBook/Views/TabBar/Book/BookViewModel.swift scripts/test-course.swift \
             -o "$RUNNER_TEMP/check-course"
-          "$RUNNER_TEMP/check-course" "$RUNNER_TEMP/course"
+          "$RUNNER_TEMP/check-course" "$RUNNER_TEMP/course" --snapshot
+      - name: Check current dev package against general contract
+        run: |
+          revision=$(git ls-remote --exit-code https://github.com/halsab/Database.git refs/heads/dev | cut -f1)
+          test -n "$revision"
+          mkdir -p "$RUNNER_TEMP/current-course"
+          for file in manifest book test dictionary; do
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/halsab/Database/$revision/TatarBook/$file.json" -o "$RUNNER_TEMP/current-course/$file.json"
+          done
+          "$RUNNER_TEMP/check-course" "$RUNNER_TEMP/current-course"
       - name: Run grading regression against the app model
         run: |
           xcrun swiftc -swift-version 5 \
             TatarBook/Protocols/Serializable.swift \
             TatarBook/Models/TabModels/Test/Question.swift \
             TatarBook/Models/TabModels/Test/Test.swift \
+            TatarBook/Models/TabModels/TestModel.swift \
             TatarBook/Views/TabBar/Test/Content/TestGameViewModel.swift \
             scripts/test-grading.swift -o "$RUNNER_TEMP/tatarbook-grading"
-          "$RUNNER_TEMP/tatarbook-grading"
+          "$RUNNER_TEMP/tatarbook-grading" "$RUNNER_TEMP/course/test.json"
       - name: Run dictionary reading regression against the app model
         run: |
           xcrun swiftc -swift-version 5 \
             TatarBook/Protocols/Serializable.swift \
+            TatarBook/Helpers/SearchNormalization.swift \
             TatarBook/Models/TabModels/Dictionary/Word.swift \
+            TatarBook/Models/TabModels/DictionaryModel.swift \
             scripts/test-dictionary-reading.swift -o "$RUNNER_TEMP/tatarbook-reading"
-          "$RUNNER_TEMP/tatarbook-reading"
+          "$RUNNER_TEMP/tatarbook-reading" "$RUNNER_TEMP/course/dictionary.json"
       - name: Build iOS without signing
         if: ${{ !cancelled() }}
         run: |
