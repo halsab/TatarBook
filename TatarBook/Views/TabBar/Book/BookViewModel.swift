@@ -7,6 +7,16 @@ struct ReadingPlace: Hashable, Codable {
     var block: String?
     var fraction: Double = 0
     var parents: [String] = []
+    // An explicit answer destination never becomes a separate reading page.
+    var answer: String? = nil
+    var answerBlock: String? = nil
+
+    var withoutAnswer: ReadingPlace {
+        var copy = self
+        copy.answer = nil
+        copy.answerBlock = nil
+        return copy
+    }
 
     func offset(in bounds: CGRect) -> CGFloat {
         max(0, bounds.minY + bounds.height * CGFloat(fraction) - 8)
@@ -15,7 +25,8 @@ struct ReadingPlace: Hashable, Codable {
 
 enum BookRoute: Hashable {
     case page(ReadingPlace, highlight: Bool = false)
-    case search, bookmarks
+    case search(scope: String?)
+    case bookmarks
 }
 
 extension ContentModel {
@@ -109,15 +120,31 @@ struct BookIndex {
     private(set) var nodes: [String: ContentModel] = [:]
     private(set) var parents: [String: [String]] = [:]
     private(set) var chapters: [String] = []
-    let roots: [ContentModel]
+    private(set) var roots: [ContentModel] = []
+    // Answer nodes and blocks retain their raw IDs for saved references and search.
+    // Keyed by the visible question block or exercise chapter that precedes the answer.
+    private(set) var answersByAnchor: [String: [String]] = [:]
+    private(set) var answerAnchors: [String: String] = [:]
 
     init(_ book: BookModel) {
-        roots = book.content
         visit(book.content, parents: [])
+        roots = book.content.filter { answerAnchors[$0.id] == nil }
+        chapters = chapters.filter { answerAnchors[$0] == nil }
     }
 
     private mutating func visit(_ items: [ContentModel], parents path: [String]) {
+        var preceding: String?
         for node in items {
+            if node.role == .answer, node.kind == .chapter {
+                // In the published course an answer follows a block or a practice page.
+                // For a future first-child answer there is still an explicit parent entry point.
+                if let anchor = preceding ?? path.last {
+                    answerAnchors[node.id] = anchor
+                    answersByAnchor[anchor, default: []].append(node.id)
+                }
+            } else {
+                preceding = node.id
+            }
             nodes[node.id] = node
             parents[node.id] = path
             if let title = node.title {
@@ -137,11 +164,29 @@ struct BookIndex {
         fields.append(Field(id: id, text: text, normalized: BookSearch.normalize(text), rank: rank))
     }
 
-    func results(_ query: String) -> [Hit] {
+    func children(of id: String) -> [ContentModel] {
+        (nodes[id]?.contents ?? []).filter { answerAnchors[$0.id] == nil }
+    }
+
+    func answers(at anchor: String) -> [ContentModel] {
+        (answersByAnchor[anchor] ?? []).compactMap { nodes[$0] }
+    }
+
+    func answerContaining(_ id: String) -> String? {
+        ([id] + Array((parents[id] ?? []).reversed())).first { answerAnchors[$0] != nil }
+    }
+
+    func results(_ query: String, scope: String? = nil) -> [Hit] {
         let needle = BookSearch.normalize(query.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !needle.isEmpty else { return [] }
         var best: [String: Hit] = [:]
         for (i, f) in fields.enumerated() where f.normalized.contains(needle) {
+            if let scope {
+                // Include answers attached to this exercise even if the raw answer node
+                // is a sibling. Searching must follow the visible reading hierarchy.
+                let anchor = answerContaining(f.id).flatMap { answerAnchors[$0] } ?? f.id
+                guard anchor == scope || parents[anchor]?.contains(scope) == true else { continue }
+            }
             let rank = f.normalized == needle && f.rank == 1 ? 0 : f.rank
             if let other = best[f.id], other.rank <= rank { continue }
             best[f.id] = Hit(id: f.id, text: f.text, rank: rank, order: i)
@@ -155,6 +200,12 @@ struct BookIndex {
 
     func place(_ id: String) -> ReadingPlace? {
         guard let item = nodes[id] else { return nil }
+        if let answer = answerContaining(id), let anchor = answerAnchors[answer],
+           var target = place(anchor) {
+            target.answer = answer
+            target.answerBlock = item.kind == .block ? id : nil
+            return target
+        }
         let chapter = item.kind == .chapter ? id : parents[id]?.last
         guard let chapter else { return nil }
         return ReadingPlace(chapter: chapter, block: item.kind == .block ? id : nil,
@@ -163,9 +214,16 @@ struct BookIndex {
 
     func restored(_ saved: ReadingPlace?) -> ReadingPlace? {
         guard let saved else { return nil }
-        if let id = saved.block, var result = place(id), result.block != nil {
-            result.fraction = min(1, max(0, saved.fraction))
+        if let answer = saved.answer, let result = place(saved.answerBlock ?? answer),
+           result.answer == answer {
             return result
+        }
+        if let id = saved.block, var result = place(id) {
+            if result.answer != nil { return result }
+            if result.block != nil {
+                result.fraction = min(1, max(0, saved.fraction))
+                return result
+            }
         }
         for id in [saved.chapter] + Array(saved.parents.reversed()) where nodes[id]?.kind == .chapter {
             return place(id)
@@ -197,7 +255,6 @@ struct BookIndex {
 final class BookViewModel: ObservableObject {
     let index: BookIndex
     @Published var path: [BookRoute] = []
-    @Published var query = ""
     @Published private(set) var saved: [String]
     @Published private(set) var last: ReadingPlace?
     private let defaults: UserDefaults
@@ -217,6 +274,7 @@ final class BookViewModel: ObservableObject {
     }
 
     func remember(_ place: ReadingPlace) {
+        let place = place.withoutAnswer
         guard place != last, let data = try? JSONEncoder().encode(place) else { return }
         last = place
         defaults.set(data, forKey: prefix + "place")

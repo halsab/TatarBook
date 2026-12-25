@@ -64,11 +64,17 @@ struct BookmarksPage: View {
 
 struct BookSearchPage: View {
     @EnvironmentObject private var reader: BookViewModel
+    let scope: String?
+    @State private var input = ""
     @State private var hits: [BookIndex.Hit] = []
     @State private var applied = ""
 
     private var query: String {
-        reader.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        input.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var searchTitle: String {
+        scope == nil ? "Китаптан эзләү" : "Бүлектән эзләү"
     }
 
     var body: some View {
@@ -92,29 +98,31 @@ struct BookSearchPage: View {
             .buttonStyle(.plain)
         }
         .listStyle(.plain)
-        .searchable(text: $reader.query, placement: .navigationBarDrawer(displayMode: .always),
-                    prompt: "Китаптан эзләү")
+        .searchable(text: $input, placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: Text(searchTitle))
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
-        .navigationTitle("Китаптан эзләү")
+        .navigationTitle(searchTitle)
         .navigationBarTitleDisplayMode(.inline)
         .modifier(BookNavigationBackground())
         .overlay {
             if query.isEmpty {
-                ContentUnavailableView("Китаптан эзләү", systemImage: "magnifyingglass",
-                    description: Text("Эзләү өчен сүз яки сүзтезмә кертегез."))
+                ContentUnavailableView(searchTitle, systemImage: "magnifyingglass",
+                    description: Text(scope.flatMap { reader.index.nodes[$0]?.title }.map {
+                        $0 + " бүлегеннән эзләү өчен сүз яки сүзтезмә кертегез."
+                    } ?? "Эзләү өчен сүз яки сүзтезмә кертегез."))
             } else if query == applied && hits.isEmpty {
                 ContentUnavailableView("Бернәрсә дә табылмады", systemImage: "magnifyingglass",
                     description: Text("Башка сүз яки сүзтезмә белән эзләп карагыз."))
             }
         }
-        .task(id: reader.query) {
+        .task(id: input) {
             let query = self.query
             guard query != applied else { return }
             if !query.isEmpty { try? await Task.sleep(for: .milliseconds(130)) }
             guard !Task.isCancelled else { return }
             applied = query
-            hits = reader.index.results(query)
+            hits = reader.index.results(query, scope: scope)
         }
     }
 
