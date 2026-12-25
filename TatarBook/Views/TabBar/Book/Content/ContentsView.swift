@@ -20,7 +20,6 @@ struct ContentsView: View {
     @State private var flash = false
     @State private var visited = false
     @State private var revealDestination: RevealDestination?
-    @State private var readerHeight: CGFloat = 0
     @Namespace private var space
 
     var body: some View {
@@ -57,7 +56,6 @@ struct ContentsView: View {
                 .coordinateSpace(name: space)
             }
             .modifier(LessonToolbar(chapter: page))
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { readerHeight = $0 }
             .scrollPosition($scroll)
             .onPreferenceChange(BlockFrames.self) { values in
                 frames = values
@@ -89,8 +87,7 @@ struct ContentsView: View {
             }
             .onDisappear { save() }
             .sheet(item: $revealDestination) { destination in
-                BookRevealSheet(destination: destination, items: reader.index.reveals(at: destination.id),
-                                readerHeight: readerHeight)
+                BookRevealSheet(destination: destination, items: reader.index.reveals(at: destination.id))
             }
             .task(id: flash) {
                 guard flash else { return }
@@ -270,30 +267,14 @@ private struct RevealDestination: Identifiable {
 
 private struct BookRevealSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
     let destination: RevealDestination
     let items: [BookIndex.RevealItem]
-    let readerHeight: CGFloat
     @State private var path: [String]
-    @State private var measuredHeight: CGFloat = 0
-    @State private var expanded = false
 
-    init(destination: RevealDestination, items: [BookIndex.RevealItem], readerHeight: CGFloat) {
+    init(destination: RevealDestination, items: [BookIndex.RevealItem]) {
         self.destination = destination
         self.items = items
-        self.readerHeight = readerHeight
         _path = State(initialValue: items.count > 1 ? destination.selection.map { [$0] } ?? [] : [])
-    }
-
-    private var fittedDetent: PresentationDetent {
-        guard measuredHeight > 0, readerHeight > 0 else { return .medium }
-        // Fit short content. Keep longer content scrollable, with room to expand.
-        return .height(ceil(min(max(140, measuredHeight), max(140, readerHeight * 0.85))))
-    }
-
-    private var currentID: String? {
-        items.count == 1 ? items.first?.id : path.last
     }
 
     var body: some View {
@@ -302,38 +283,10 @@ private struct BookRevealSheet: View {
                 if items.count == 1, let item = items.first {
                     detail(item)
                 } else {
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            ForEach(items) { item in
-                                NavigationLink(value: item.id) {
-                                    HStack {
-                                        Label {
-                                            VStack(alignment: .leading, spacing: 4) {
-                                                Text(item.heading).foregroundStyle(.primary)
-                                                if item.title != nil {
-                                                    Text(item.typeLabel).font(.caption).foregroundStyle(.secondary)
-                                                }
-                                            }
-                                        } icon: {
-                                            Image(systemName: item.kind.symbol).foregroundStyle(.tint)
-                                        }
-                                        Spacer()
-                                        Image(systemName: "chevron.forward")
-                                            .font(.footnote.weight(.semibold))
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    .padding(.vertical, 12)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                if item.id != items.last?.id { Divider() }
-                            }
-                        }
-                        .padding(.horizontal)
+                    ViewThatFits(in: .vertical) {
+                        menuRows.fixedSize(horizontal: false, vertical: true)
+                        ScrollView { menuRows }
                     }
-                    .modifier(RevealContentMeasurement { height in
-                        if currentID == nil { measuredHeight = height }
-                    })
                     .navigationTitle("Ярдәм")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar { closeButton }
@@ -345,9 +298,39 @@ private struct BookRevealSheet: View {
                 }
             }
         }
-        .modifier(RevealSheetSizing(regular: sizeClass == .regular,
-                                    compactHeight: verticalSizeClass == .compact,
-                                    fitted: fittedDetent, expanded: $expanded))
+        // Native content fitting, with the platform's standard form width.
+        // Leave size, safe areas and presentation behavior to SwiftUI.
+        .presentationSizing(.form.fitted(horizontal: false, vertical: true))
+    }
+
+    private var menuRows: some View {
+        VStack(spacing: 0) {
+            ForEach(items) { item in
+                NavigationLink(value: item.id) {
+                    HStack {
+                        Label {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(item.heading).foregroundStyle(.primary)
+                                if item.title != nil {
+                                    Text(item.typeLabel).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        } icon: {
+                            Image(systemName: item.kind.symbol).foregroundStyle(.tint)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.forward")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 12)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if item.id != items.last?.id { Divider() }
+            }
+        }
+        .padding(.horizontal)
     }
 
     @ToolbarContentBuilder
@@ -360,9 +343,6 @@ private struct BookRevealSheet: View {
 
     private func detail(_ item: BookIndex.RevealItem) -> some View {
         RevealDetail(item: item, block: item.id == destination.selection ? destination.block : nil)
-            .modifier(RevealContentMeasurement { height in
-                if currentID == item.id { measuredHeight = height }
-            })
             .navigationTitle(item.heading)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { closeButton }
@@ -376,60 +356,31 @@ private struct RevealDetail: View {
 
     var body: some View {
         if let node = reader.index.nodes[item.id] {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(spacing: 16) {
-                        let blocks = node.kind == .chapter ? node.contents ?? [] : [node]
-                        ForEach(blocks) { block in
-                            BookBlock(item: block, navigationHeading: block.id == blocks.first?.id ? item.heading : nil)
-                                .id(block.id)
+            // SwiftUI sizes the natural content first. If it exceeds the
+            // offered space, use a real scroll view without measuring height.
+            ViewThatFits(in: .vertical) {
+                blocksContent(node).fixedSize(horizontal: false, vertical: true)
+                ScrollViewReader { proxy in
+                    ScrollView { blocksContent(node) }
+                        .task {
+                            if let block {
+                                await Task.yield()
+                                proxy.scrollTo(block, anchor: .top)
+                            }
                         }
-                    }
-                    .padding()
-                }
-                .task {
-                    if let block {
-                        await Task.yield()
-                        proxy.scrollTo(block, anchor: .top)
-                    }
                 }
             }
         }
     }
-}
 
-// Measure the actual scroll content rather than guessing from character count.
-// The navigation bar is native; include its reported top inset (at least its
-// standard compact height) and the bottom inset in the initial detent.
-private struct RevealContentMeasurement: ViewModifier {
-    let report: (CGFloat) -> Void
-
-    func body(content: Content) -> some View {
-        content.onScrollGeometryChange(for: CGFloat.self) { geometry in
-            ceil(geometry.contentSize.height + max(44, geometry.contentInsets.top) + geometry.contentInsets.bottom)
-        } action: { _, height in
-            if height.isFinite, height > 0 { report(height) }
+    private func blocksContent(_ node: ContentModel) -> some View {
+        VStack(spacing: 16) {
+            let blocks = node.kind == .chapter ? node.contents ?? [] : [node]
+            ForEach(blocks) { block in
+                BookBlock(item: block, navigationHeading: block.id == blocks.first?.id ? item.heading : nil)
+                    .id(block.id)
+            }
         }
-    }
-}
-
-private struct RevealSheetSizing: ViewModifier {
-    let regular: Bool
-    let compactHeight: Bool
-    let fitted: PresentationDetent
-    @Binding var expanded: Bool
-
-    func body(content: Content) -> some View {
-        if regular {
-            content.presentationSizing(.form.fitted(horizontal: false, vertical: true))
-        } else if compactHeight {
-            content.presentationDetents([.large])
-        } else {
-            content.presentationDetents([fitted, .large], selection: Binding(
-                get: { expanded ? .large : fitted },
-                set: { expanded = $0 == .large }
-            ))
-            .presentationDragIndicator(.visible)
-        }
+        .padding()
     }
 }
