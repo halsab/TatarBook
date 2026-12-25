@@ -6,7 +6,7 @@ struct BookView: View {
     var body: some View {
         if let course = app.course {
             BookContentView(book: course.book, source: app.source.rawValue)
-                .id("\(app.source.rawValue)-\(course.book.revision)")
+                .id(app.source.rawValue)
                 .tint(app.tintColor)
                 #if DEBUG
                 .safeAreaInset(edge: .bottom) {

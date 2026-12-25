@@ -22,8 +22,9 @@ final class AppManager: ObservableObject {
     }
 
     private var request: Task<Void, Never>?
+    private var loaders: [ReadingDataSource: CourseLoader] = [:]
     private var generation = UUID()
-    private var lastSuccess: Date?
+    @Published private(set) var lastSuccess: Date?
     var isNeedLoad: Bool { course == nil }
 
     init() {
@@ -38,12 +39,10 @@ final class AppManager: ObservableObject {
         let scheme = defaults.data(forKey: "storedColorScheme").flatMap { try? JSONDecoder().decode(AppColorScheme.self, from: $0) }
         tintColor = (tint ?? .blue).color
         colorScheme = (scheme ?? .system).mode
-        course = try? CourseStore(source: initial).read().validated()
     }
 
     func readingVersion(for type: FileType) -> String {
-        guard let revision = course?.manifest.file(type)?.revision else { return "" }
-        return String(revision)
+        course?.manifest.file(type)?.version ?? ""
     }
 
     func refreshIfNeeded() {
@@ -58,9 +57,15 @@ final class AppManager: ObservableObject {
         isLoading = true
         updateFailed = false
         let token = generation
-        let loader = CourseLoader(source: source)
+        let loader = loaders[source] ?? CourseLoader(source: source)
+        loaders[source] = loader
         request = Task { [weak self] in
+            if let cached = await loader.cachedCourse(),
+               let self, self.generation == token, self.course == nil {
+                self.course = cached
+            }
             do {
+                try Task.checkCancellation()
                 let next = try await loader.update()
                 guard let self, self.generation == token else { return }
                 if self.course?.manifest != next.manifest { self.course = next }
@@ -84,7 +89,8 @@ final class AppManager: ObservableObject {
         lastSuccess = nil
         source = next
         UserDefaults.standard.set(next.rawValue, forKey: "course.source")
-        course = try? CourseStore(source: next).read().validated()
+        course = nil
+        updateFailed = false
         updateConfig()
     }
     #endif

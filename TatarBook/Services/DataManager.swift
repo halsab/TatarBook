@@ -32,20 +32,33 @@ struct Course {
     let dictionary: DictionaryModel
 
     func validate() throws {
-        guard book.revision == manifest.file(.book)?.revision,
-              tests.revision == manifest.file(.test)?.revision,
-              dictionary.revision == manifest.file(.dictionary)?.revision,
+        guard book.version == manifest.file(.book)?.version,
+              tests.version == manifest.file(.test)?.version,
+              dictionary.version == manifest.file(.dictionary)?.version,
               !tests.content.isEmpty, !dictionary.content.isEmpty else { throw CourseError.invalidContent }
 
         var ids: [String: CourseLink.Kind] = [:]
         var paragraphs: [String: [String]] = [:]
+        var revealOwners = Set<String>()
         func register(_ id: String, _ kind: CourseLink.Kind) throws {
             guard !id.isEmpty, ids[id] == nil else { throw CourseError.invalidContent }
             ids[id] = kind
         }
-        func visit(_ nodes: [ContentModel]) throws {
+        func visit(_ nodes: [ContentModel], insideReveal: Bool = false) throws {
             guard !nodes.isEmpty else { throw CourseError.invalidContent }
+            let ordinary = nodes.filter { $0.revealKind == nil }
+            let ordinaryIDs = Set(ordinary.map(\.id))
+            let blockIDs = Set(ordinary.filter { $0.kind == .block }.map(\.id))
             for node in nodes {
+                let isReveal = node.revealKind != nil
+                if isReveal {
+                    guard !insideReveal, let owner = node.revealFor,
+                          ordinaryIDs.contains(owner), node.id != owner,
+                          node.kind == .chapter || blockIDs.contains(owner),
+                          revealOwners.insert(owner).inserted else { throw CourseError.invalidContent }
+                } else {
+                    guard node.revealFor == nil, node.reveal == nil else { throw CourseError.invalidContent }
+                }
                 let hasBody = node.text != nil || node.list != nil || node.rule != nil ||
                     node.vTable != nil || node.hTable != nil
                 switch node.kind {
@@ -53,7 +66,7 @@ struct Course {
                     guard !hasBody, node.title?.isEmpty == false, let children = node.contents
                     else { throw CourseError.invalidContent }
                     try register(node.id, .chapter)
-                    try visit(children)
+                    try visit(children, insideReveal: insideReveal || isReveal)
                 case .block:
                     guard hasBody, node.title == nil, node.contents == nil else { throw CourseError.invalidContent }
                     try register(node.id, .block)

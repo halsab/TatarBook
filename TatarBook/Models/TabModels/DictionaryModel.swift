@@ -8,6 +8,6 @@
 import Foundation
 
 struct DictionaryModel: Serializable {
-    let revision: Int
+    let version: String
     let content: [Word]
 }
