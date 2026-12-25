@@ -41,6 +41,8 @@ struct CourseRegression {
             precondition(!visibleIDs.contains(answer) && visibleIDs.contains(anchor))
             precondition(!index.chapters.contains(answer))
             precondition(index.answers(at: anchor).contains { $0.id == answer })
+            precondition(index.reveals(at: anchor).contains { $0.id == answer })
+            precondition(index.reveals(at: answer).isEmpty)
             let target = index.place(answer)!
             precondition(target.reveal == answer && target.withoutReveal == index.place(anchor))
             precondition(index.reveals(on: target.chapter).contains { $0.id == answer && $0.kind == .answer })
@@ -63,6 +65,24 @@ struct CourseRegression {
         precondition(twoAnswers.map(\.id) == ["l018", "l019"])
         precondition(twoAnswers.map(\.typeLabel) == ["Җавап 1", "Җавап 2"])
         precondition(twoAnswers.map(\.title) == ["Йә турындагы җавап", "Соңгы тамга турындагы җавап"])
+        // Different questions on the same page must not share a reveal button.
+        precondition(index.reveals(at: "b0068").map(\.id) == ["l018"])
+        precondition(index.reveals(at: "b0071").map(\.id) == ["l019"])
+        precondition(index.reveals(at: "l020").isEmpty)
+        precondition(index.reveals(at: "l011").map(\.id) == ["l012"])
+        // Check the marked translations when testing the exact current dev package.
+        if book.revision >= 3 {
+            let expected = Dictionary(uniqueKeysWithValues: stride(from: 201, through: 243, by: 2).map {
+                (String(format: "b%04d", $0), String(format: "b%04d", $0 - 1))
+            })
+            let actual = index.revealAnchors.filter { index.nodes[$0.key]?.revealKind == .translation }
+            precondition(actual == expected && actual.count == 22)
+            for (id, anchor) in expected {
+                precondition(index.reveals(at: anchor).map(\.id) == [id])
+                precondition(visibleIDs.contains(anchor) && !visibleIDs.contains(id))
+                precondition(index.place(id)?.withoutReveal == index.place(anchor))
+            }
+        }
         // Typed blocks use an optional wire field, and no title heuristics.
         let typedJSON = """
         {"revision":1,"links":[],"content":[{"id":"l1","kind":"chapter","role":"reading","title":"Уку","contents":[
@@ -87,6 +107,9 @@ struct CourseRegression {
         precondition(typed.restored(ReadingPlace(chapter: "l1", block: "b2")) == typed.place("b2"))
         precondition(typed.results("Белем", scope: "l1").contains { $0.id == "b2" })
         precondition(typed.reveals(on: "missing").isEmpty)
+        precondition(typed.reveals(at: "b1").map(\.id) == helpers.map(\.id))
+        precondition(typed.reveals(at: "l1").isEmpty && typed.reveals(at: "b6").isEmpty)
+        precondition(typed.reveals(at: "b1").map(\.typeLabel) == ["Тәрҗемә", "Җавап 1", "Җавап 2", "Ярдәм"])
 
         precondition(index.results("ХӘРЕФНЕ ТАНУ", scope: "l008").first?.id == "l008")
         precondition(index.results("ХӘРЕФНЕ ТАНУ", scope: "l013").isEmpty)
