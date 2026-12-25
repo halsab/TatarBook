@@ -6,8 +6,18 @@ import Foundation
 struct CourseContractRegression {
     enum FixtureError: Error { case malformed, mismatch(String) }
 
+    static func decode(manifest: Manifest, book: Data, tests: Data, dictionary: Data) throws -> Course {
+        let decoder = JSONDecoder()
+        let course = Course(manifest: manifest,
+            book: try decoder.decode(BookModel.self, from: book),
+            tests: try decoder.decode(TestModel.self, from: tests),
+            dictionary: try decoder.decode(DictionaryModel.self, from: dictionary))
+        try course.validate()
+        return course
+    }
+
     static func main() throws {
-        guard CommandLine.arguments.count == 2 else { throw FixtureError.malformed }
+        guard (2...3).contains(CommandLine.arguments.count) else { throw FixtureError.malformed }
         let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
         guard let fixtures = try JSONSerialization.jsonObject(with: data) as? [[String: Any]],
               !fixtures.isEmpty else { throw FixtureError.malformed }
@@ -32,11 +42,7 @@ struct CourseContractRegression {
             let dictionaryData = try JSONSerialization.data(withJSONObject: dictionary)
             let course: Course
             do {
-                course = Course(manifest: manifest,
-                    book: try decoder.decode(BookModel.self, from: bookData),
-                    tests: try decoder.decode(TestModel.self, from: testData),
-                    dictionary: try decoder.decode(DictionaryModel.self, from: dictionaryData))
-                try course.validate()
+                course = try decode(manifest: manifest, book: bookData, tests: testData, dictionary: dictionaryData)
             } catch CourseError.invalidContent {
                 guard !valid else { throw FixtureError.mismatch("Unexpected rejection of \(id): invalid content") }
                 negative += 1
@@ -61,5 +67,20 @@ struct CourseContractRegression {
         }
         guard positive > 0, negative > 0 else { throw FixtureError.malformed }
         print("PASS: \(positive) valid and \(negative) invalid cross-repository contract fixtures")
+
+        if CommandLine.arguments.count == 3 {
+            // Validate the actual generated candidate package as well as examples.
+            // The producer checks the byte hashes separately; this job exercises
+            // the authoritative app decoder, manifest and content rules.
+            let root = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
+            func read(_ path: String) throws -> Data {
+                try Data(contentsOf: root.appendingPathComponent(path))
+            }
+            let actualManifest = try decoder.decode(Manifest.self, from: read("manifest.json"))
+            try actualManifest.validate()
+            let actual = try decode(manifest: actualManifest, book: read("book.json"),
+                tests: read("test.json"), dictionary: read("dictionary.json"))
+            print("PASS: candidate \(actual.manifest.version), \(actual.book.content.count) roots, \(actual.tests.content.count) tests, \(actual.dictionary.content.count) words")
+        }
     }
 }
