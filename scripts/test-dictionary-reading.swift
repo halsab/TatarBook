@@ -34,10 +34,18 @@ struct DictionaryReadingRegression {
         precondition(Word(id: "example", tatar: "белем", oldTatar: "علم", readingTt: " \n ").visibleReadingTt == nil)
         precondition(Word(id: "example", tatar: "белем", oldTatar: "علم", readingTt: " гыйлем ").visibleReadingTt == "гыйлем")
 
-        for reading in ["null", "42", #"["гыйлем"]"#] {
-            let raw = "{\"id\":\"w1\",\"tatar\":\"белем\",\"oldTatar\":\"علم\",\"readingTt\":" + reading + "}"
-            let decoded = try decoder.decode(Word.self, from: Data(raw.utf8))
-            precondition(decoded.readingTt == nil && decoded.visibleReadingTt == nil)
+        for (field, invalidValue) in [("readingTt", "42"), ("readingTt", #"["гыйлем"]"#),
+                                      ("ru", #""знание""#), ("explanationTt", "42"),
+                                      ("readingTt", "null"), ("ru", "null"), ("explanationTt", "null")] {
+            let raw = "{\"id\":\"w1\",\"tatar\":\"белем\",\"oldTatar\":\"علم\",\"" + field + "\":" + invalidValue + "}"
+            do {
+                _ = try decoder.decode(Word.self, from: Data(raw.utf8))
+                preconditionFailure("Accepted malformed optional field: " + field)
+            } catch DecodingError.typeMismatch(_, _) {
+                precondition(invalidValue != "null")
+            } catch DecodingError.valueNotFound(_, _) {
+                precondition(invalidValue == "null")
+            }
         }
         // The real entry w00121 contains a decorative tatweel. Plain Arabic
         // input must still find it. Joining controls likewise aren't letters.
@@ -53,9 +61,9 @@ struct DictionaryReadingRegression {
         let reversed = alphabet.reversed().map {
             Word(id: String($0), tatar: String($0), oldTatar: "ب")
         }
-        let sorted = DictionarySearchIndex(reversed)
+        let sorted = DictionarySearchIndex.prepare(Array(reversed))!
         precondition(sorted.words.map(\.tatar) == alphabet.map { String($0) })
-        let index = DictionarySearchIndex([stretched, joined, wordWithHamza, word])
+        let index = DictionarySearchIndex.prepare([stretched, joined, wordWithHamza, word])!
         precondition(index.matches("بحت")?.map(\.id) == ["w00121"])
         precondition(index.matches("كومبهسى")?.map(\.id) == ["joined"])
         precondition(index.matches("  [ГЫЙЛЕМ] ")?.map(\.id) == ["w1"])
@@ -63,6 +71,37 @@ struct DictionaryReadingRegression {
         precondition(index.matches(" ")?.count == 4)
         precondition(index.matches("искомое отсутствует")?.isEmpty == true)
         precondition(index.matches("بحت", isCancelled: { true }) == nil)
+        let deep = Word(id: "a", tatar: "аб", oldTatar: "اب", explanationTt: "Су турында.")
+        let prefix = Word(id: "b", tatar: "суган", oldTatar: "سوغان")
+        let exact = Word(id: "c", tatar: "су", oldTatar: "سو")
+        let substring = Word(id: "d", tatar: "басу", oldTatar: "باسو")
+        let rank = DictionarySearchIndex.prepare([deep, prefix, exact, substring])!
+        precondition(rank.matches("су")?.map(\.id) == ["c", "b", "d", "a"])
+        precondition(rank.matches("\u{2067}سو\u{2069}")?.first?.id == "c")
+        precondition(rank.matches("\u{2067}\u{2069}")?.isEmpty == true)
+        precondition(DictionarySearchIndex.prepare([deep], isCancelled: { true }) == nil)
+        var calls = 0
+        precondition(DictionarySearchIndex.prepare([deep, exact, prefix], isCancelled: {
+            calls += 1
+            return calls > 3
+        }) == nil && calls == 4)
+        precondition(index.matches("", isCancelled: { true }) == nil)
+        if CommandLine.arguments.count > 1 {
+            let model = try decoder.decode(DictionaryModel.self, from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])))
+            let real = DictionarySearchIndex.prepare(model.content)!
+            for (query, expectedID) in [("су", "w00623"), ("тел", "w00988"), ("ят", "w01208"), ("ләвәш", "w06004")] {
+                let hits = real.matches(query)!
+                precondition(hits.contains(where: { $0.id == expectedID }), "Missing actual entry: " + expectedID)
+                let exactHeadword: (Word) -> Bool = { word in
+                    [word.tatar, word.oldTatar, word.readingTt ?? ""]
+                        .map(Word.searchForm).contains(Word.searchForm(query))
+                }
+                precondition(hits.first.map(exactHeadword) == true)
+                precondition(hits.prefix(while: exactHeadword).contains(where: { $0.id == expectedID }))
+            }
+            precondition(real.matches("\u{2067}قلم\u{2069}")?.map(\.id) == real.matches("قلم")?.map(\.id))
+            print("PASS: actual package, \(model.content.count) words")
+        }
         print("PASS: optional reading, multilingual search, formatting, Tatar collation and cancellation")
     }
 }

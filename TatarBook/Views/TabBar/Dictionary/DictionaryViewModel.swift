@@ -1,21 +1,22 @@
-import Combine
+import Observation
 import Foundation
 
 @MainActor
-final class DictionaryViewModel: ObservableObject {
-    @Published private(set) var filteredWords: [Word] = []
-    @Published private(set) var isSearching = false
-    @Published var searchQuery = "" {
+@Observable
+final class DictionaryViewModel {
+    private(set) var filteredWords: [Word] = []
+    private(set) var isSearching = false
+    var searchQuery = "" {
         didSet {
             if searchQuery != oldValue { filter() }
         }
     }
 
-    private var index: DictionarySearchIndex?
-    private var indexTask: Task<Void, Never>?
-    private var searchTask: Task<Void, Never>?
-    private var indexGeneration = UUID()
-    private var searchGeneration = UUID()
+    @ObservationIgnored private var index: DictionarySearchIndex?
+    @ObservationIgnored private var indexTask: Task<Void, Never>?
+    @ObservationIgnored private var searchTask: Task<Void, Never>?
+    @ObservationIgnored private var indexGeneration = UUID()
+    @ObservationIgnored private var searchGeneration = UUID()
 
     deinit {
         indexTask?.cancel()
@@ -34,8 +35,8 @@ final class DictionaryViewModel: ObservableObject {
         guard !content.isEmpty else { return }
 
         indexTask = Task.detached(priority: .userInitiated) { [weak self] in
-            let prepared = DictionarySearchIndex(content)
-            guard !Task.isCancelled else { return }
+            guard let prepared = DictionarySearchIndex.prepare(content, isCancelled: { Task.isCancelled }),
+                  !Task.isCancelled else { return }
             await self?.install(prepared, generation: generation)
         }
     }
@@ -59,6 +60,7 @@ final class DictionaryViewModel: ObservableObject {
         }
 
         let query = searchQuery
+        filteredWords = []
         isSearching = true
         searchTask = Task.detached(priority: .userInitiated) { [weak self] in
             guard let matches = index.matches(query, isCancelled: { Task.isCancelled }),

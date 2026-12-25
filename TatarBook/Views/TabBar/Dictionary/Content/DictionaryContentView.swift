@@ -16,6 +16,8 @@ struct DictionaryContentView: View {
                     ProgressView()
                 } else if !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     ContentUnavailableView.search(text: searchQuery)
+                } else {
+                    ContentUnavailableView("Әлегә сүзләр юк", systemImage: "book.closed")
                 }
             }
         }
@@ -23,9 +25,6 @@ struct DictionaryContentView: View {
     }
 }
 
-struct DictionaryContentView_Previews: PreviewProvider {
-    @State private static var query = ""
-    static var previews: some View {
-        DictionaryContentView(filteredWords: [], searchQuery: $query, isSearching: false)
-    }
+#Preview {
+    DictionaryContentView(filteredWords: [], searchQuery: .constant(""), isSearching: false)
 }

@@ -11,37 +11,31 @@ struct TestView: View {
     
     @EnvironmentObject var appManager: AppManager
     @State private var selectedTestIDs: Set<Test.ID> = []
+    @State private var activeTests: [Test] = []
+    @State private var isPlaying = false
     var body: some View {
-            NavigationView {
-                TestContentView(
-                    tests: appManager.course?.tests.content ?? [],
-                    selectedTestIDs: $selectedTestIDs
-                )
-                .navigationTitle(Text("Тест"))
-                .navigationBarTitleDisplayMode(.inline)
+        NavigationStack {
+            TestContentView(
+                tests: appManager.course?.tests.content ?? [],
+                selectedTestIDs: $selectedTestIDs,
+                onStart: { selection in
+                    activeTests = selection
+                    isPlaying = true
+                }
+            )
+            .navigationDestination(isPresented: $isPlaying) {
+                TestGameView(tests: activeTests)
             }
-            .navigationViewStyle(.stack)
-        .onChange(of: appManager.course?.manifest) { _, _ in
+            .navigationTitle(Text("Тест"))
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .onChange(of: appManager.course?.manifest.file(.test)?.sha256) { _, _ in
             selectedTestIDs.formIntersection((appManager.course?.tests.content ?? []).map(\.id))
         }
-        #if DEBUG
-        .safeAreaInset(edge: .bottom) {
-            if appManager.updateFailed && appManager.source == .dev {
-                VStack(spacing: 4) {
-                    Text("Dev: мәгълүматны йөкләп булмады.").font(.footnote)
-                    Button("Кабатларга") { appManager.updateConfig() }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .background(.regularMaterial)
-            }
-        }
-        #endif
     }
 }
 
-struct TestView_Previews: PreviewProvider {
-    static var previews: some View {
-        TestView()
-    }
+#Preview {
+    TestView()
+        .environmentObject(AppManager())
 }

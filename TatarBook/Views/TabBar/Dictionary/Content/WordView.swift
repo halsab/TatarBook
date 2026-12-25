@@ -43,10 +43,9 @@ struct WordView: View {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         let lemma = Text(verbatim: word.tatar).foregroundColor(.primary)
-        let line = translations.isEmpty
-            ? lemma
-            : lemma + Text(verbatim: " — " + translations.joined(separator: "; "))
-                .foregroundColor(.secondary)
+        let translation = Text(verbatim: translations.joined(separator: "; "))
+            .foregroundColor(.secondary)
+        let line = translations.isEmpty ? lemma : Text("\(lemma) — \(translation)")
 
         return line
             .font(.system(.body, design: .serif))
@@ -65,6 +64,7 @@ struct WordView: View {
                     .environment(\.layoutDirection, .leftToRight)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(Text("Укылышы: \(reading)"))
+                    .textSelection(.enabled)
             }
         } else {
             historicalWord
@@ -72,11 +72,12 @@ struct WordView: View {
     }
 
     private var historicalWord: some View {
-        Text(.init(word.oldTatar))
+        Text(verbatim: word.oldTatar)
             .font(.system(.title, design: .serif))
             .foregroundColor(.accentColor)
             .multilineTextAlignment(.trailing)
             .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
     }
 }
 

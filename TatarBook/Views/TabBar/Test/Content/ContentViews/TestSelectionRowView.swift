@@ -22,7 +22,8 @@ struct TestSelectionRowView: View {
             HStack(spacing: 0) {
                 Image(systemName: isSelected ? "checkmark.circle" : "circle")
                     .padding()
-                Text(.init(test.name))
+                    .accessibilityHidden(true)
+                Text(verbatim: test.name)
                     .font(.system(.body, design: .serif))
                     .foregroundColor(.primary)
                     .padding([.top, .bottom, .trailing])
@@ -30,6 +31,8 @@ struct TestSelectionRowView: View {
                     .multilineTextAlignment(.leading)
             }
         }
+        .buttonStyle(.plain)
+        .contentShape(Rectangle())
         .background(backgroundColor)
         .cornerRadius(12)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
