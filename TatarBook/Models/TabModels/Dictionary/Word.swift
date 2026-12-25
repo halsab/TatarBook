@@ -54,23 +54,33 @@ struct Word: Serializable, Identifiable, Sendable {
 
     var indexedSearchForms: [String] {
         let fields = searchFields
-        return fields.headwords + fields.descriptions
+        return fields.headwords + fields.translations + fields.explanations
     }
 
-    fileprivate var searchFields: (headwords: [String], descriptions: [String]) {
+    fileprivate var searchFields: (headwords: [String], translations: [String], explanations: [String]) {
         var headwords = [tatar, oldTatar]
         if let reading = readingTt { headwords.append(reading) }
         if let reading = visibleReadingTt { headwords.append("[" + reading + "]") }
-        var descriptions = ru ?? []
-        if let explanation = explanationTt { descriptions.append(explanation) }
         return (
             headwords.map(Self.searchForm).filter { !$0.isEmpty },
-            descriptions.map(Self.searchForm).filter { !$0.isEmpty }
+            (ru ?? []).map(Self.searchForm).filter { !$0.isEmpty },
+            [explanationTt].compactMap { $0 }.map(Self.searchForm).filter { !$0.isEmpty }
         )
     }
 
     static func searchForm(_ value: String) -> String {
         SearchNormalization.key(value)
+    }
+}
+
+// Empty input browses the dictionary; formatting-only input must not do so.
+enum DictionarySearchQuery: Equatable, Sendable {
+    case all
+    case text(String)
+
+    init(_ raw: String) {
+        self = raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? .all : .text(Word.searchForm(raw))
     }
 }
 
@@ -85,21 +95,47 @@ struct DictionarySearchIndex: Sendable {
     private struct Entry: Sendable {
         let word: Word
         let headwords: [String]
-        let descriptions: [String]
+        let translations: [String]
+        let explanations: [String]
 
         init(_ word: Word) {
             self.word = word
             let fields = word.searchFields
             headwords = fields.headwords
-            descriptions = fields.descriptions
+            translations = fields.translations
+            explanations = fields.explanations
         }
 
         func relevance(_ query: String) -> Int? {
             if headwords.contains(query) { return 0 }
-            if headwords.contains(where: { $0.hasPrefix(query) }) { return 1 }
-            if headwords.contains(where: { $0.contains(query) }) { return 2 }
-            if descriptions.contains(where: { $0.contains(query) }) { return 3 }
+            if translations.contains(query) { return 1 }
+            if headwords.contains(where: { $0.hasPrefix(query) }) { return 2 }
+            if translations.contains(where: { Self.containsWholeTerm(query, in: $0) }) { return 3 }
+            if headwords.contains(where: { $0.contains(query) }) { return 4 }
+            if translations.contains(where: { $0.contains(query) }) { return 5 }
+            if explanations.contains(where: { $0.contains(query) }) { return 6 }
             return nil
+        }
+
+        // Match a whole Russian word or phrase even inside a longer gloss.
+        // Punctuation is a boundary; letters and numbers on either side are not.
+        private static func containsWholeTerm(_ query: String, in gloss: String) -> Bool {
+            var start = gloss.startIndex
+            while start < gloss.endIndex,
+                  let match = gloss.range(of: query, range: start..<gloss.endIndex) {
+                let left = match.lowerBound == gloss.startIndex ||
+                    !Self.isWordCharacter(gloss[gloss.index(before: match.lowerBound)])
+                let right = match.upperBound == gloss.endIndex ||
+                    !Self.isWordCharacter(gloss[match.upperBound])
+                if left && right { return true }
+                // A failed boundary isn't proof that a later occurrence is partial.
+                start = gloss.index(after: match.lowerBound)
+            }
+            return false
+        }
+
+        private static func isWordCharacter(_ character: Character) -> Bool {
+            character.isLetter || character.isNumber
         }
 
         var sortKey: [UInt32] {
@@ -141,13 +177,14 @@ struct DictionarySearchIndex: Sendable {
     }
 
     func matches(_ query: String, isCancelled: () -> Bool = { false }) -> [Word]? {
+        matches(query: DictionarySearchQuery(query), isCancelled: isCancelled)
+    }
+
+    func matches(query: DictionarySearchQuery, isCancelled: () -> Bool = { false }) -> [Word]? {
         guard !isCancelled() else { return nil }
-        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return words
-        }
-        let form = Word.searchForm(query)
+        guard case let .text(form) = query else { return words }
         guard !form.isEmpty else { return [] }
-        var groups = [[Word]](repeating: [], count: 4)
+        var groups = [[Word]](repeating: [], count: 7)
         for entry in entries {
             guard !isCancelled() else { return nil }
             if let rank = entry.relevance(form) {

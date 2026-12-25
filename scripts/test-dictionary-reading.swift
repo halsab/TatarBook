@@ -77,6 +77,29 @@ struct DictionaryReadingRegression {
         let substring = Word(id: "d", tatar: "басу", oldTatar: "باسو")
         let rank = DictionarySearchIndex.prepare([deep, prefix, exact, substring])!
         precondition(rank.matches("су")?.map(\.id) == ["c", "b", "d", "a"])
+        // A complete translation outranks partial spelling, translation, and
+        // explanatory hits; within each rank Tatar collation is unchanged.
+        let russianRank = DictionarySearchIndex.prepare([
+            Word(id: "explanation", tatar: "аб", oldTatar: "اب", explanationTt: "дом"),
+            Word(id: "partial", tatar: "агач", oldTatar: "اغاچ", ru: ["покрываться льдом"]),
+            Word(id: "whole", tatar: "аз", oldTatar: "از", ru: ["домовой; дом отдыха"]),
+            Word(id: "exact-translation", tatar: "өй", oldTatar: "ايو", ru: ["дом"]),
+            Word(id: "head-prefix", tatar: "домбыра", oldTatar: "دومبرا"),
+            Word(id: "head-exact", tatar: "дом", oldTatar: "دوم"),
+            Word(id: "head-partial", tatar: "бездомный", oldTatar: "بدوم")
+        ])!
+        precondition(russianRank.matches("дом")?.map(\.id) == [
+            "head-exact", "exact-translation", "head-prefix", "whole",
+            "head-partial", "partial", "explanation"
+        ])
+        precondition(russianRank.matches("дом отдыха")?.map(\.id) == ["whole"])
+        precondition(DictionarySearchQuery("  ДОМ  ") == DictionarySearchQuery("дом"))
+        precondition(DictionarySearchQuery(" и\u{0306}олдыз ") == DictionarySearchQuery("йолдыз"))
+        precondition(DictionarySearchQuery("  ") == .all)
+        precondition(DictionarySearchQuery("ـ") == .text(""))
+        precondition(DictionarySearchQuery("ـ") != DictionarySearchQuery(""))
+        precondition(DictionarySearchQuery(" قَلم ") == DictionarySearchQuery("قلم"))
+        precondition(russianRank.matches(query: .text("дом")) == russianRank.matches("дом"))
         precondition(rank.matches("\u{2067}سو\u{2069}")?.first?.id == "c")
         precondition(rank.matches("\u{2067}\u{2069}")?.isEmpty == true)
         precondition(DictionarySearchIndex.prepare([deep], isCancelled: { true }) == nil)
@@ -100,6 +123,12 @@ struct DictionaryReadingRegression {
                 precondition(hits.prefix(while: exactHeadword).contains(where: { $0.id == expectedID }))
             }
             precondition(real.matches("\u{2067}قلم\u{2069}")?.map(\.id) == real.matches("قلم")?.map(\.id))
+            let homes = real.matches("дом")!.map(\.id)
+            let teachers = real.matches("учитель")!.map(\.id)
+            precondition(homes.firstIndex(of: "w00632")! < homes.firstIndex(of: "w03169")!)
+            precondition(homes.firstIndex(of: "w01021")! < homes.firstIndex(of: "w03169")!)
+            precondition(teachers.firstIndex(of: "w00025")! < teachers.firstIndex(of: "w05370")!)
+            precondition(teachers.firstIndex(of: "w02595")! < teachers.firstIndex(of: "w05370")!)
             print("PASS: actual package, \(model.content.count) words")
         }
         print("PASS: optional reading, multilingual search, formatting, Tatar collation and cancellation")
