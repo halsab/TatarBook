@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct NavigationLinkView: View {
-    @EnvironmentObject private var reader: BookViewModel
+    @Environment(BookViewModel.self) private var reader: BookViewModel
     let node: ContentModel
 
     var body: some View {
@@ -17,7 +17,7 @@ struct NavigationLinkView: View {
 }
 
 struct BookmarksPage: View {
-    @EnvironmentObject private var reader: BookViewModel
+    @Environment(BookViewModel.self) private var reader: BookViewModel
 
     var body: some View {
         List {
@@ -67,7 +67,7 @@ struct BookmarksPage: View {
 }
 
 struct BookSearchPage: View {
-    @EnvironmentObject private var reader: BookViewModel
+    @Environment(BookViewModel.self) private var reader: BookViewModel
     let scope: String?
     @State private var input = ""
     @State private var hits: [BookIndex.Hit] = []
@@ -76,11 +76,11 @@ struct BookSearchPage: View {
     private struct SearchRequest: Equatable {
         let query: String
         let scope: String?
-        let revision: String
+        let bookVersion: String
     }
 
     private var request: SearchRequest {
-        SearchRequest(query: query, scope: scope, revision: reader.revision)
+        SearchRequest(query: query, scope: scope, bookVersion: reader.bookVersion)
     }
 
     private var query: String {

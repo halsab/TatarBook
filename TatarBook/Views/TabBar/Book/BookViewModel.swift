@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import Combine
+import Observation
 
 struct ReadingPlace: Hashable, Codable {
     let chapter: String
@@ -327,13 +328,14 @@ struct BookIndex {
     }
 }
 
-final class BookViewModel: ObservableObject {
-    @Published private(set) var index: BookIndex
-    @Published var path: [BookRoute] = []
-    @Published private(set) var saved: [String]
-    @Published private(set) var revision: String
-    private var marksSubscription: AnyCancellable?
-    @Published private(set) var last: ReadingPlace?
+@Observable
+final class BookViewModel {
+    private(set) var index: BookIndex
+    var path: [BookRoute] = []
+    private(set) var saved: [String]
+    private(set) var bookVersion: String
+    @ObservationIgnored private var marksSubscription: AnyCancellable?
+    private(set) var last: ReadingPlace?
     private let defaults: UserDefaults
     private let prefix: String
 
@@ -341,7 +343,7 @@ final class BookViewModel: ObservableObject {
         let key = "reading." + source + "."
         let index = BookIndex(book)
         self.index = index
-        revision = book.version
+        bookVersion = book.version
         self.defaults = defaults
         prefix = key
         saved = defaults.stringArray(forKey: key + "marks") ?? []
@@ -406,7 +408,7 @@ final class BookViewModel: ObservableObject {
             }
         }
         index = next
-        revision = book.version
+        bookVersion = book.version
         path = restoredPath
         if let target = next.restored(last) {
             remember(target)

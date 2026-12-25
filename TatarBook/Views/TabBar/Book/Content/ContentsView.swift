@@ -8,7 +8,7 @@ private struct BlockFrames: PreferenceKey {
 }
 
 struct ContentsView: View {
-    @EnvironmentObject private var reader: BookViewModel
+    @Environment(BookViewModel.self) private var reader: BookViewModel
     @Environment(\.scenePhase) private var phase
     let place: ReadingPlace
     let query: String?
@@ -111,7 +111,7 @@ struct ContentsView: View {
 }
 
 private struct BookBlock: View {
-    @EnvironmentObject private var reader: BookViewModel
+    @Environment(BookViewModel.self) private var reader: BookViewModel
     let item: ContentModel
     var navigationHeading: String? = nil
     var reveal: ((BookIndex.RevealItem) -> Void)? = nil
@@ -175,7 +175,7 @@ private struct RevealButton: View {
 }
 
 private struct LessonToolbar: ViewModifier {
-    @EnvironmentObject private var reader: BookViewModel
+    @Environment(BookViewModel.self) private var reader: BookViewModel
     let chapter: ContentModel
 
     func body(content: Content) -> some View {
@@ -337,7 +337,7 @@ private struct BookRevealSheet: View {
 }
 
 private struct RevealDetail: View {
-    @EnvironmentObject private var reader: BookViewModel
+    @Environment(BookViewModel.self) private var reader: BookViewModel
     let item: BookIndex.RevealItem
     let block: String?
     let query: String?
