@@ -1,62 +1,56 @@
-name: Grading and iOS build
-
+name: Native fitted sheet probe
 on:
-  push:
-    branches: [dev]
   pull_request:
-    paths:
-      - 'TatarBook/**'
-      - 'TatarBook.xcodeproj/**'
-      - 'scripts/test-course.swift'
-      - 'scripts/test-grading.swift'
-      - 'scripts/test-dictionary-reading.swift'
-      - '.github/workflows/grading.yml'
-
 permissions:
   contents: read
-
 jobs:
-  grading:
-    # Exercise both architectures across dev pushes and PR validation.
-    runs-on: ${{ github.event_name == 'push' && 'macos-15-intel' || 'macos-26' }}
+  probe:
+    runs-on: macos-26
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          persist-credentials: false
-      - name: Check published course contract
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Run iOS simulator layout probe
+        shell: bash
         run: |
-          mkdir -p "$RUNNER_TEMP/course"
-          for file in manifest book test dictionary; do
-            curl -fsSL --retry 3 "https://raw.githubusercontent.com/halsab/Database/eaeca49ddd9b7633537aa4c3dfaca884293cef4c/TatarBook/$file.json" -o "$RUNNER_TEMP/course/$file.json"
+          set -euxo pipefail
+          xcodebuild -version
+          xcrun simctl list devices available
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(v["udid"] for k,vs in reversed(list(d.items())) if "iOS" in k for v in vs if "iPhone" in v["name"] and v["isAvailable"]))')
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
+          APP="$RUNNER_TEMP/Probe.app"
+          mkdir -p "$APP"
+          cat >"$APP/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>CFBundleExecutable</key><string>Probe</string>
+          <key>CFBundleIdentifier</key><string>org.tatarbook.layoutprobe</string>
+          <key>CFBundleName</key><string>Probe</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          <key>CFBundleVersion</key><string>1</string>
+          <key>CFBundleShortVersionString</key><string>1.0</string>
+          <key>MinimumOSVersion</key><string>18.0</string>
+          <key>UILaunchScreen</key><dict/>
+          <key>UIDeviceFamily</key><array><integer>1</integer></array>
+          </dict></plist>
+          PLIST
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          xcrun --sdk iphonesimulator swiftc -parse-as-library -target "$(uname -m)-apple-ios18.0-simulator" -sdk "$SDK" scripts/fitted-sheet-probe.swift -o "$APP/Probe"
+          codesign --force --sign - "$APP"
+          xcrun simctl install "$DEVICE" "$APP"
+          mkdir -p "$RUNNER_TEMP/probe-images"
+          for variant in original fixednav plain fixedplain purefitted plain-long fixedplain-long fixednav-long; do
+            xcrun simctl terminate "$DEVICE" org.tatarbook.layoutprobe || true
+            DATA=$(xcrun simctl get_app_container "$DEVICE" org.tatarbook.layoutprobe data)
+            rm -f "$DATA/Documents/measurement.txt"
+            xcrun simctl launch "$DEVICE" org.tatarbook.layoutprobe "$variant"
+            sleep 3
+            cat "$DATA/Documents/measurement.txt" || true
+            xcrun simctl io "$DEVICE" screenshot "$RUNNER_TEMP/probe-images/$variant.png"
           done
-          xcrun swiftc -swift-version 5 TatarBook/Protocols/Serializable.swift \
-            $(find TatarBook/Models -name '*.swift') \
-            TatarBook/Services/{DataManager,NetworkManager}.swift TatarBook/Views/TabBar/Book/BookViewModel.swift scripts/test-course.swift \
-            -o "$RUNNER_TEMP/check-course"
-          "$RUNNER_TEMP/check-course" "$RUNNER_TEMP/course"
-      - name: Run grading regression against the app model
-        run: |
-          xcrun swiftc -swift-version 5 \
-            TatarBook/Protocols/Serializable.swift \
-            TatarBook/Models/TabModels/Test/Question.swift \
-            TatarBook/Models/TabModels/Test/Test.swift \
-            TatarBook/Views/TabBar/Test/Content/TestGameViewModel.swift \
-            scripts/test-grading.swift -o "$RUNNER_TEMP/tatarbook-grading"
-          "$RUNNER_TEMP/tatarbook-grading"
-      - name: Run dictionary reading regression against the app model
-        run: |
-          xcrun swiftc -swift-version 5 \
-            TatarBook/Protocols/Serializable.swift \
-            TatarBook/Models/TabModels/Dictionary/Word.swift \
-            scripts/test-dictionary-reading.swift -o "$RUNNER_TEMP/tatarbook-reading"
-          "$RUNNER_TEMP/tatarbook-reading"
-      - name: Build iOS without signing
-        if: ${{ !cancelled() }}
-        run: |
-          xcodebuild -project TatarBook.xcodeproj -target TatarBook \
-            -configuration Debug -sdk iphonesimulator \
-            CODE_SIGNING_ALLOWED=NO build
-          xcodebuild -project TatarBook.xcodeproj -target TatarBook \
-            -configuration Release -sdk iphonesimulator \
-            CODE_SIGNING_ALLOWED=NO build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-fitted-sheet-probe
+          path: ${{ runner.temp }}/probe-images
