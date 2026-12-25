@@ -8,6 +8,7 @@ on:
       - 'TatarBook/**'
       - 'TatarBook.xcodeproj/**'
       - 'scripts/test-course.swift'
+      - 'scripts/test-app-lifecycle.swift'
       - 'scripts/test-grading.swift'
       - 'scripts/test-dictionary-reading.swift'
       - '.github/workflows/grading.yml'
@@ -45,6 +46,14 @@ jobs:
             curl -fsSL --retry 3 "https://raw.githubusercontent.com/halsab/Database/$revision/TatarBook/$file.json" -o "$RUNNER_TEMP/current-course/$file.json"
           done
           "$RUNNER_TEMP/check-course" "$RUNNER_TEMP/current-course"
+      - name: Check app lifecycle and explicit refresh
+        run: |
+          xcrun swiftc -swift-version 5 -D DEBUG TatarBook/Protocols/Serializable.swift \
+            TatarBook/Helpers/SearchNormalization.swift \
+            $(find TatarBook/Models -name '*.swift') \
+            TatarBook/Services/{DataManager,NetworkManager,AppManager}.swift scripts/test-app-lifecycle.swift \
+            -o "$RUNNER_TEMP/check-app-lifecycle"
+          "$RUNNER_TEMP/check-app-lifecycle" "$RUNNER_TEMP/course"
       - name: Run grading regression against the app model
         run: |
           xcrun swiftc -swift-version 5 \

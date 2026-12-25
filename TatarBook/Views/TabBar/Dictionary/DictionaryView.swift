@@ -49,16 +49,16 @@ struct DictionaryView: View {
     
     private var dictionaryNavigationLabel: some View {
         let title = Text("Сүзлек").foregroundColor(.primary)
-        let count = Text(vm.filteredWords.count, format: .number).foregroundColor(.secondary)
+        let count = vm.isSearching
+            ? Text("Эзләү…").foregroundColor(.secondary)
+            : Text(vm.filteredWords.count, format: .number).foregroundColor(.secondary)
 
         return Text("\(title) \(count)")
             .font(.headline)
             .lineLimit(1)
             .minimumScaleFactor(0.75)
-            .contentTransition(sizeClass == .regular ? .numericText(value: Double(vm.filteredWords.count)) : .identity)
-            .animation(sizeClass == .regular ? AppMotion.fade : nil, value: vm.filteredWords.count)
-            .accessibilityLabel(Text("Сүзлек. Сүзләр саны"))
-            .accessibilityValue(Text(vm.filteredWords.count, format: .number))
+            .contentTransition(sizeClass == .regular && !vm.isSearching ? .numericText(value: Double(vm.filteredWords.count)) : .identity)
+            .animation(sizeClass == .regular && !vm.isSearching ? AppMotion.fade : nil, value: vm.filteredWords.count)
     }
 
 }

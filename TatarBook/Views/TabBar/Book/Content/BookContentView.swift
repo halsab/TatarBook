@@ -1,16 +1,32 @@
 import SwiftUI
 
 struct BookContentView: View {
-    @State private var reader: BookViewModel
-    private let book: BookModel
+    @State private var reader: BookViewModel? = nil
+    let book: BookModel
+    let source: String
 
     init(book: BookModel, source: String) {
         self.book = book
-        _reader = State(initialValue: BookViewModel(book, source: source))
+        self.source = source
     }
 
     var body: some View {
-        @Bindable var reader = reader
+        if let reader {
+            ReaderNavigation(reader: reader)
+        } else {
+            ScaledProgressView()
+                .task {
+                    guard reader == nil else { return }
+                    reader = BookViewModel(book, source: source)
+                }
+        }
+    }
+}
+
+private struct ReaderNavigation: View {
+    @Bindable var reader: BookViewModel
+
+    var body: some View {
         NavigationStack(path: $reader.path) {
             ScrollView {
                 VStack(spacing: 16) {
@@ -39,13 +55,13 @@ struct BookContentView: View {
                 case let .page(place, query):
                     ContentsView(place: place, query: query)
                         .modifier(BookToolbar(current: place.chapter))
+                        .id(place)
                 case let .search(scope): BookSearchPage(scope: scope)
                 case .bookmarks: BookmarksPage()
                 }
             }
         }
         .environment(reader)
-        .onChange(of: book.version) { _, _ in reader.replaceBook(book) }
     }
 }
 
@@ -60,6 +76,5 @@ struct BookTitle: View {
             .padding()
             .frame(maxWidth: .infinity)
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(.tint, lineWidth: 1))
-            .accessibilityAddTraits(.isHeader)
     }
 }

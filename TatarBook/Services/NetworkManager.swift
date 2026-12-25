@@ -18,10 +18,16 @@ enum ReadingDataSource: String, Hashable {
     }
 }
 
+struct CourseHTTPError: Error {
+    let status: Int
+}
+
 // Disk reads, validation and package installation are isolated from the UI.
 actor CourseLoader {
     let source: ReadingDataSource
     nonisolated let store: CourseStore
+    private let session: URLSession
+    private let fetchOverride: (@Sendable (String) async throws -> Data)?
 
     private struct Snapshot {
         let archive: CourseArchive
@@ -30,9 +36,15 @@ actor CourseLoader {
 
     private var snapshot: Snapshot?
 
-    init(source: ReadingDataSource, directory: URL = .applicationSupportDirectory) {
+    init(source: ReadingDataSource, directory: URL = .applicationSupportDirectory,
+         fetch: (@Sendable (String) async throws -> Data)? = nil) {
         self.source = source
         store = CourseStore(source: source, directory: directory)
+        fetchOverride = fetch
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 10
+        config.timeoutIntervalForResource = 20
+        session = URLSession(configuration: config)
     }
 
     func cachedCourse() -> Course? {
@@ -49,14 +61,16 @@ actor CourseLoader {
 
     private func download(_ path: String) async throws -> Data {
         let url = source.endpoint.appendingPathComponent(path)
-        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw CourseError.networkStatus }
+        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        let (data, response) = try await session.data(for: request)
+        guard let status = (response as? HTTPURLResponse)?.statusCode else { throw URLError(.badServerResponse) }
+        guard status == 200 else { throw CourseHTTPError(status: status) }
         return data
     }
 
     func update() async throws -> Course {
-        try await update(fetch: download)
+        if let fetchOverride { return try await update(fetch: fetchOverride) }
+        return try await update(fetch: download)
     }
 
     func update(fetch: (String) async throws -> Data) async throws -> Course {

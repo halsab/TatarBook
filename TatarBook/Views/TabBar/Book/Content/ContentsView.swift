@@ -21,6 +21,11 @@ struct ContentsView: View {
     @State private var revealDestination: RevealDestination?
     @Namespace private var space
 
+    private var searchTarget: BookFieldAnchor? {
+        guard place.reveal == nil, let block = place.block else { return nil }
+        return reader.index.matchAnchor(block, query: query)
+    }
+
     var body: some View {
         if let page = reader.index.nodes[place.chapter] {
             ScrollView {
@@ -53,14 +58,22 @@ struct ContentsView: View {
                 }
                 .padding()
                 .coordinateSpace(name: space)
+                .environment(\.bookFieldTarget, searchTarget)
+                .environment(\.bookFieldCoordinate, space)
             }
             .modifier(LessonToolbar(chapter: page))
             .scrollPosition($scroll)
             .onPreferenceChange(BlockFrames.self) { values in
                 frames = values
-                guard !restored, let id = place.viewportAnchor, let rect = values[id], rect.height > 0 else { return }
+                guard searchTarget == nil, !restored, let id = place.viewportAnchor, let rect = values[id], rect.height > 0 else { return }
                 restored = true
                 scroll.scrollTo(y: place.offset(in: rect))
+            }
+            .onPreferenceChange(BookFieldFrame.self) { rect in
+                guard !restored, let rect, rect.height > 0 else { return }
+                restored = true
+                moved = true
+                scroll.scrollTo(y: max(0, rect.minY - 8))
             }
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 max(0, geometry.contentOffset.y + geometry.contentInsets.top)
@@ -69,12 +82,16 @@ struct ContentsView: View {
             }
             .onScrollPhaseChange { _, next in
                 if next == .interacting { moved = true }
-                if next == .idle { save() }
+                if next == .idle, moved {
+                    save()
+                    moved = false
+                }
             }
             .onChange(of: phase) { _, value in
-                if value != .active { save() }
+                if value != .active, moved { save() }
             }
             .onAppear {
+                let returning = visited
                 if !visited {
                     visited = true
                     if let id = place.reveal, let anchor = reader.index.revealAnchors[id],
@@ -82,9 +99,13 @@ struct ContentsView: View {
                         revealDestination = RevealDestination(item: item, block: place.revealBlock, query: query)
                     }
                 }
-                save()
+                // Returning from another page records the current viewport, not
+                // the old navigation entry point or the page just left.
+                save(useViewport: returning)
             }
-            .onDisappear { save() }
+            .onDisappear {
+                if moved { save(); moved = false }
+            }
             .sheet(item: $revealDestination) { destination in
                 BookRevealSheet(item: destination.item, block: destination.block, query: destination.query)
             }
@@ -95,10 +116,10 @@ struct ContentsView: View {
         revealDestination = RevealDestination(item: item, block: nil, query: nil)
     }
 
-    private func save() {
+    private func save(useViewport: Bool = false) {
         guard reader.path.last == .page(place, query: query) || reader.path.isEmpty else { return }
         guard !reader.index.children(of: place.chapter).isEmpty else { return }
-        guard moved, !frames.isEmpty else {
+        guard (moved || useViewport), !frames.isEmpty else {
             if place.viewportAnchor != nil || reader.index.children(of: place.chapter).contains(where: { $0.kind == .block }) {
                 reader.remember(place)
             }
@@ -123,6 +144,7 @@ private struct BookBlock: View {
         let symbol = saved ? "bookmark.fill" : "bookmark"
         let visibleHeading = item.heading.map { BookSearch.visible($0) != navigationHeading } ?? false
         ContentView(content: item, navigationHeading: navigationHeading)
+            .environment(\.bookFieldNode, item.id)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 4)
             .padding(.top, (saved || helper != nil) && !visibleHeading ? 44 : 4)
@@ -133,7 +155,6 @@ private struct BookBlock: View {
                     reader.toggle(item.id)
                 } label: { Label(label, systemImage: symbol) }
             }
-            .accessibilityAction(named: Text(label)) { reader.toggle(item.id) }
             .overlay(alignment: .topLeading) {
                 if let reveal, let helper {
                     RevealButton(item: helper, anchor: item.id) { reveal(helper) }
@@ -169,7 +190,7 @@ private struct RevealButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(item.title ?? item.kind.label)
+        .accessibilityLabel(item.kind.label)
         .accessibilityIdentifier("reveal." + anchor)
     }
 }
@@ -301,7 +322,6 @@ private struct BookRevealSheet: View {
                 .font(.headline)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 44)
-                .accessibilityAddTraits(.isHeader)
             HStack {
                 Spacer()
                 closeButton
@@ -342,6 +362,13 @@ private struct RevealDetail: View {
     let block: String?
     let query: String?
     var alwaysScroll = false
+    @State private var scroll = ScrollPosition(edge: .top)
+    @State private var targetRestored = false
+    @Namespace private var space
+
+    private var searchTarget: BookFieldAnchor? {
+        reader.index.matchAnchor(block ?? item.id, query: query)
+    }
 
     var body: some View {
         if let node = reader.index.nodes[item.id] {
@@ -358,14 +385,24 @@ private struct RevealDetail: View {
 
     private func scrollContent(_ node: ContentModel) -> some View {
         ScrollViewReader { proxy in
-            ScrollView { blocksContent(node) }
-                .scrollBounceBehavior(.basedOnSize)
-                .task(id: block) {
-                    if let block {
-                        await Task.yield()
-                        proxy.scrollTo(block, anchor: .top)
-                    }
-                }
+            ScrollView {
+                blocksContent(node)
+                    .coordinateSpace(name: space)
+                    .environment(\.bookFieldCoordinate, space)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollPosition($scroll)
+            .onPreferenceChange(BookFieldFrame.self) { rect in
+                guard !targetRestored, let rect, rect.height > 0 else { return }
+                targetRestored = true
+                scroll.scrollTo(y: max(0, rect.minY - 8))
+            }
+            .task(id: block) {
+                guard searchTarget == nil, let block else { return }
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                proxy.scrollTo(block, anchor: .top)
+            }
         }
     }
 
@@ -375,7 +412,7 @@ private struct RevealDetail: View {
             ForEach(blocks) { block in
                 BookBlock(item: block, navigationHeading: block.id == blocks.first?.id ? item.heading : nil)
                     .modifier(BookSearchPulse(query: self.block == block.id || (self.block == nil && node.kind == .block) ? query : nil))
-                    .id(block.id)
+                    .environment(\.bookFieldTarget, searchTarget)
             }
         }
         .padding()

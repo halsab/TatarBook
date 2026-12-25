@@ -13,6 +13,7 @@ struct TextView: View {
         VStack {
             if let title = textContent.title {
                 BookMatchText(value: title)
+                    .bookField(.textTitle)
                     .font(.system(.title3, design: .serif))
                     .padding(.horizontal, 40)
                     .frame(minHeight: 40)
@@ -29,6 +30,7 @@ struct TextView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach(texts.indices, id: \.self) { index in
                                 BookMatchText(value: texts[index])
+                                    .bookField(.textParagraph(index))
                                     .font(.system(.body, design: .serif))
                                     .multilineTextAlignment(.leading)
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -42,6 +44,7 @@ struct TextView: View {
                 if let footer = textContent.footer {
                     if textContent.texts?.isEmpty == false { Divider() }
                     BookMatchText(value: footer)
+                        .bookField(.textFooter)
                         .font(.system(.callout, design: .serif))
                         .foregroundStyle(.secondary)
                 }
@@ -57,6 +60,7 @@ private struct ArabicTextBlock: View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(paragraphs.indices, id: \.self) { index in
                 BookMatchText(value: paragraphs[index], verbatim: true)
+                    .bookField(.textParagraph(index))
                     .font(.system(.title2, design: .serif))
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)

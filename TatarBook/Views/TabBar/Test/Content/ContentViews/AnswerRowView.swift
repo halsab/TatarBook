@@ -23,18 +23,10 @@ struct AnswerRowView: View {
     var body: some View {
         if isRevealed {
             row
-                .accessibilityElement(children: .combine)
-                .accessibilityValue(Text(resultDescription))
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
         } else {
             Button(action: onSelect) { row }
                 .buttonStyle(.plain)
         }
-    }
-
-    private var resultDescription: String {
-        if isSelected { return isCorrect ? "Сайланган, дөрес җавап" : "Сайланган, ялгыш җавап" }
-        return isCorrect ? "Дөрес җавап" : "Ялгыш җавап"
     }
 
     private var row: some View {

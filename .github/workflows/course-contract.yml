@@ -1,0 +1,47 @@
+name: Course wire contract (Linux)
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - 'TatarBook/Models/**'
+      - 'TatarBook/Protocols/Serializable.swift'
+      - 'TatarBook/Helpers/SearchNormalization.swift'
+      - 'scripts/test-contract.swift'
+      - '.github/workflows/course-contract.yml'
+  pull_request:
+    paths:
+      - 'TatarBook/Models/**'
+      - 'TatarBook/Protocols/Serializable.swift'
+      - 'TatarBook/Helpers/SearchNormalization.swift'
+      - 'scripts/test-contract.swift'
+      - '.github/workflows/course-contract.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Fetch canonical publisher contract fixtures
+        run: |
+          revision=$(git ls-remote --exit-code https://github.com/halsab/Database.git refs/heads/dev | cut -f1)
+          test -n "$revision"
+          mkdir -p "$RUNNER_TEMP/course-contract"
+          curl -fsSL --retry 3 "https://raw.githubusercontent.com/halsab/Database/$revision/TatarBook/tools/contract-fixtures.json" -o "$RUNNER_TEMP/contract-fixtures.json"
+          for file in manifest book test dictionary; do
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/halsab/Database/$revision/TatarBook/$file.json" -o "$RUNNER_TEMP/course-contract/$file.json"
+          done
+      - name: Run exact app validation against shared cases
+        run: |
+          swiftc --version
+          swiftc -swift-version 5 TatarBook/Protocols/Serializable.swift \
+            TatarBook/Helpers/SearchNormalization.swift \
+            $(find TatarBook/Models -name '*.swift') scripts/test-contract.swift \
+            -o "$RUNNER_TEMP/test-contract"
+          "$RUNNER_TEMP/test-contract" "$RUNNER_TEMP/contract-fixtures.json" "$RUNNER_TEMP/course-contract"
