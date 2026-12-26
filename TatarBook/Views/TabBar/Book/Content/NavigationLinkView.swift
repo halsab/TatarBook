@@ -18,12 +18,13 @@ struct NavigationLinkView: View {
 
 struct BookmarksPage: View {
     @Environment(BookViewModel.self) private var reader: BookViewModel
+    let select: (String) -> Void
 
     var body: some View {
         List {
             ForEach(reader.saved, id: \.self) { id in
                 if let item = reader.index.nodes[id] {
-                    Button { reader.open(id) } label: {
+                    Button { select(id) } label: {
                         VStack(alignment: .leading, spacing: 5) {
                             let path = reader.index.path(id)
                             if !path.isEmpty {
@@ -69,6 +70,7 @@ struct BookmarksPage: View {
 struct BookSearchPage: View {
     @Environment(BookViewModel.self) private var reader: BookViewModel
     let scope: String?
+    let select: (String, String) -> Void
     @State private var input = ""
     @State private var hits: [BookIndex.Hit] = []
     @State private var applied: SearchRequest?
@@ -99,7 +101,7 @@ struct BookSearchPage: View {
 
     var body: some View {
         List(request == applied ? hits : []) { hit in
-            Button { reader.open(hit.id, query: request.query) } label: {
+            Button { select(hit.id, request.query) } label: {
                 VStack(alignment: .leading, spacing: 6) {
                     let path = reader.index.path(hit.id)
                     if !path.isEmpty {

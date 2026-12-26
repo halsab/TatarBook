@@ -44,8 +44,6 @@ private struct ReaderNavigation: View {
                     ContentsView(place: place, query: query)
                         .modifier(BookToolbar(current: place.chapter))
                         .id(place)
-                case let .search(scope): BookSearchPage(scope: scope)
-                case .bookmarks: BookmarksPage()
                 }
             }
         }

@@ -29,8 +29,6 @@ struct ReadingPlace: Hashable, Codable {
 
 enum BookRoute: Hashable {
     case page(ReadingPlace, query: String? = nil)
-    case search(scope: String?)
-    case bookmarks
 }
 
 // Index and renderer share the address of each actual visible field.

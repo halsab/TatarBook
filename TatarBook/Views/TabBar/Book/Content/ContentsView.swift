@@ -286,7 +286,6 @@ private struct RevealDestination: Identifiable {
 }
 
 private struct BookRevealSheet: View {
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var selectedDetent: PresentationDetent = .fraction(1.0 / 3.0)
@@ -314,26 +313,11 @@ private struct BookRevealSheet: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .modifier(BookNavigationBackground())
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        #if compiler(>=6.2)
-                        if #available(iOS 26.0, *) {
-                            Button(role: .close) { dismiss() }
-                                .accessibilityLabel("Ябарга")
-                        } else {
-                            legacyCloseButton
-                        }
-                        #else
-                        legacyCloseButton
-                        #endif
-                    }
+                    ToolbarItem(placement: .topBarTrailing) { BookSheetCloseButton() }
                 }
         }
     }
 
-    private var legacyCloseButton: some View {
-        Button("Ябарга", systemImage: "xmark") { dismiss() }
-            .labelStyle(.iconOnly)
-    }
 }
 
 private struct RevealDetail: View {
