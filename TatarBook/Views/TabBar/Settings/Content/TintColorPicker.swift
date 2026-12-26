@@ -4,15 +4,17 @@ struct TintColorPicker: View {
     @Binding var tint: AppManager.TintColor
 
     var body: some View {
-        Picker("Кушымтаның төп төсе", selection: $tint) {
+        Picker(selection: $tint) {
             ForEach(AppManager.TintColor.allCases) { choice in
-                Label {
-                    Text(choice.title)
-                } icon: {
-                    Image(systemName: "circle.fill").foregroundStyle(choice.color)
-                }
-                .tag(choice)
+                Text(choice.title)
+                    .foregroundColor(choice.color)
+                    .font(.system(.body, design: .rounded))
+                    .bold()
+                    .tag(choice)
             }
+        } label: {
+            Text("Кушымтаның төп төсе")
+                .font(.system(.body, design: .rounded))
         }
     }
 }
