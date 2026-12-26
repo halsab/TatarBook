@@ -48,6 +48,15 @@ struct BookToolbar: ViewModifier {
             .navigationBarTitleDisplayMode(.inline)
             .modifier(BookNavigationBackground())
             .toolbar {
+                if current == nil, let place = reader.last {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Дәвам итәргә", systemImage: "clock.arrow.circlepath") {
+                            reader.path.append(.page(place))
+                        }
+                        .labelStyle(.iconOnly)
+                        .accessibilityLabel("Дәвам итәргә")
+                    }
+                }
                 #if compiler(>=6.4)
                 if #available(iOS 27.0, *) {
                     ToolbarItem(placement: .topBarTrailing) { outlineButton }
