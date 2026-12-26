@@ -37,9 +37,15 @@ struct BookTableView: View {
                                         BookMatchText(value: value)
                                             .font(.system(header ? .headline : .body, design: .serif))
                                             .multilineTextAlignment(.center)
-                                            .fixedSize(horizontal: false, vertical: true)
+                                            .lineLimit(nil)
+                                            .lineSpacing(4)
                                             .frame(maxWidth: 220)
-                                            .padding(8)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 12)
+                                            // Measure the padded content at the bounded column
+                                            // width before filling the row. Wrapped Arabic must
+                                            // determine the row's intrinsic height, not overflow it.
+                                            .fixedSize(horizontal: false, vertical: true)
                                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                                             .background {
                                                 if header {
@@ -58,8 +64,12 @@ struct BookTableView: View {
                             }
                         }
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                     .overlay { Rectangle().strokeBorder(.tint, lineWidth: 1) }
                 }
+                // The horizontal viewport should use the grid's natural full
+                // height even when the table sits inside a vertical ScrollView.
+                .fixedSize(horizontal: false, vertical: true)
                 .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
                 .defaultScrollAnchor(.center, for: .alignment)
                 .task(id: target) {
@@ -81,5 +91,29 @@ struct BookTableView: View {
         TableSimpleCellContent(head: "ب", rows: ["ба", "бә"])
     ])
     .padding()
+    .tint(.indigo)
+}
+
+#Preview("Wrapped old-script table") {
+    ScrollView {
+        HTableView(hTableContent: [
+            TableSimpleCellContent(head: "Сүз башында", rows: [
+                "آت، آي، آش، آق، آو، آول، آوش، آوق، آل، آقل، آر، آرق، آرش، آور",
+                "بِسْمِ اللَّهِ"
+            ]),
+            TableSimpleCellContent(head: "Мисаллар", rows: [
+                "توُره، کوُیه، کوُله، كوُموُش، توُتوُن، بوُرکت، بوُتوُن، ئوُچوُن، بوُرتک"
+            ])
+        ])
+        VTableView(vTableContent: [
+            TableSimpleCellContent(head: "Укылышы", rows: [
+                "کوُن – کون، کوُز – کوز؛ طوُیار – طویار، قوُل – قول؛ قوُرت – قرت، کوُرت – کرت"
+            ]),
+            TableSimpleCellContent(head: "Мисал", rows: ["بِسْمِ اللَّهِ"])
+        ])
+    }
+    .frame(width: 320)
+    .padding()
+    .environment(\.dynamicTypeSize, .accessibility2)
     .tint(.indigo)
 }
