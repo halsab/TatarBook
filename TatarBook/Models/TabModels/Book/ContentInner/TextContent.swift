@@ -14,6 +14,7 @@ struct TextContent: Serializable {
     let style: String?
 
     var usesArabicLayout: Bool { style == "arabic" }
+    var usesOrderedList: Bool { style == "ordered" }
 
     init(title: String?, texts: [String]?, footer: String?, style: String? = nil) {
         self.title = title
