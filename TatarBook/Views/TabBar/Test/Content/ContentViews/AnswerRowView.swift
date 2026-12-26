@@ -30,24 +30,40 @@ struct AnswerRowView: View {
     }
 
     private var row: some View {
-        HStack(spacing: 0) {
-            Image(systemName: feedback == nil ? "circle" : (isCorrect ? "checkmark.circle" : "xmark.circle"))
-                .foregroundColor(feedback)
-                .padding()
+        let shape = RoundedRectangle(cornerRadius: 12)
+
+        return HStack(spacing: 12) {
+            Image(systemName: feedback == nil ? "circle" : (isCorrect ? "checkmark.circle.fill" : "xmark.circle.fill"))
+                .font(.body.weight(.medium))
+                .foregroundStyle(feedback ?? Color.secondary)
                 .accessibilityHidden(true)
 
             Text(verbatim: answer)
                 .font(.system(.body, design: .serif))
-                .foregroundColor(.primary)
-                .padding([.top, .bottom, .trailing])
+                .foregroundStyle(.primary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .background(feedback?.opacity(0.3) ?? .clear, in: RoundedRectangle(cornerRadius: 8))
+        .padding()
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .background(feedback?.opacity(0.15) ?? Color.secondary.opacity(0.12), in: shape)
         .overlay {
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(.secondary, lineWidth: 2)
+            shape.strokeBorder(feedback?.opacity(0.45) ?? Color.secondary.opacity(0.15), lineWidth: 1)
         }
-        .contentShape(Rectangle())
+        .contentShape(shape)
     }
+}
+
+#Preview("Answer states") {
+    ScrollView {
+        VStack(spacing: 16) {
+            AnswerRowView(answer: "Каршыдагы кешенең ишарәсен күреп килә.", isSelected: false, isCorrect: false, isRevealed: false, onSelect: {})
+            AnswerRowView(answer: "Аның тавышын ишетә дә көчкә-көчкә килә.", isSelected: false, isCorrect: true, isRevealed: true, onSelect: {})
+            AnswerRowView(answer: "Ялгыш җавап", isSelected: true, isCorrect: false, isRevealed: true, onSelect: {})
+            AnswerRowView(answer: "Укылыш: آول — авыл", isSelected: true, isCorrect: true, isRevealed: true, onSelect: {})
+        }
+        .padding()
+    }
+    .environment(\.dynamicTypeSize, .accessibility1)
 }
