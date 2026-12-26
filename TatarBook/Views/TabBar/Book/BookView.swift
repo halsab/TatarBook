@@ -39,8 +39,18 @@ struct BookNavigationBackground: ViewModifier {
 struct BookToolbar: ViewModifier {
     @Environment(BookViewModel.self) private var reader
     let current: String?
-    @State private var showOutline = false
-    @State private var destination: String?
+    @State private var activeSheet: ReaderSheet?
+    @State private var destination: SheetDestination?
+
+    private enum ReaderSheet: String, Identifiable {
+        case outline, search, bookmarks
+        var id: String { rawValue }
+    }
+
+    private enum SheetDestination {
+        case outline(String)
+        case result(String, query: String?)
+    }
 
     func body(content: Content) -> some View {
         content
@@ -48,6 +58,15 @@ struct BookToolbar: ViewModifier {
             .navigationBarTitleDisplayMode(.inline)
             .modifier(BookNavigationBackground())
             .toolbar {
+                if current == nil, let place = reader.last {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Дәвам итәргә", systemImage: "clock.arrow.circlepath") {
+                            reader.path.append(.page(place))
+                        }
+                        .labelStyle(.iconOnly)
+                        .accessibilityLabel("Дәвам итәргә")
+                    }
+                }
                 #if compiler(>=6.4)
                 if #available(iOS 27.0, *) {
                     ToolbarItem(placement: .topBarTrailing) { outlineButton }
@@ -63,19 +82,50 @@ struct BookToolbar: ViewModifier {
                 standardToolbarItems
                 #endif
             }
-            .sheet(isPresented: $showOutline, onDismiss: {
-                if let destination {
-                    self.destination = nil
-                    if destination != current { reader.selectOutline(destination) }
+            .sheet(item: $activeSheet, onDismiss: openSelection) { sheet in
+                switch sheet {
+                case .outline:
+                    BookOutline(current: current, index: reader.index) { id in
+                        close(with: .outline(id))
+                    }
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+                case .search:
+                    NavigationStack {
+                        BookSearchPage(scope: current) { id, query in
+                            close(with: .result(id, query: query))
+                        }
+                        .toolbar { ToolbarItem(placement: .topBarTrailing) { BookSheetCloseButton() } }
+                    }
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+                case .bookmarks:
+                    NavigationStack {
+                        BookmarksPage { id in
+                            close(with: .result(id, query: nil))
+                        }
+                        .toolbar { ToolbarItem(placement: .topBarTrailing) { BookSheetCloseButton() } }
+                    }
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
                 }
-            }) {
-                BookOutline(current: current, index: reader.index) { id in
-                    destination = id
-                    showOutline = false
-                }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
             }
+    }
+
+    private func close(with selection: SheetDestination) {
+        destination = selection
+        activeSheet = nil
+    }
+
+    private func openSelection() {
+        guard let selection = destination else { return }
+        destination = nil
+        switch selection {
+        case let .outline(id):
+            if id != current { reader.selectOutline(id) }
+        case let .result(id, query):
+            reader.open(id, query: query)
+        }
     }
 
     private var standardToolbarItems: some ToolbarContent {
@@ -87,21 +137,20 @@ struct BookToolbar: ViewModifier {
     }
 
     private var outlineButton: some View {
-        Button("Эчтәлек", systemImage: "list.bullet") { showOutline = true }
+        Button("Эчтәлек", systemImage: "list.bullet") { activeSheet = .outline }
     }
 
     private var searchButton: some View {
-        Button("Эзләү", systemImage: "magnifyingglass") { reader.path.append(.search(scope: current)) }
+        Button("Эзләү", systemImage: "magnifyingglass") { activeSheet = .search }
     }
 
     private var bookmarksButton: some View {
-        Button("Кыстыргычлар", systemImage: "bookmark") { reader.path.append(.bookmarks) }
+        Button("Кыстыргычлар", systemImage: "bookmark") { activeSheet = .bookmarks }
     }
 }
 
 struct BookOutline: View {
     @Environment(\.layoutDirection) private var layoutDirection
-    @Environment(\.dismiss) private var dismiss
     let current: String?
     let index: BookIndex
     let select: (String) -> Void
@@ -176,20 +225,26 @@ struct BookOutline: View {
             .navigationBarTitleDisplayMode(.inline)
             .modifier(BookNavigationBackground())
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    #if compiler(>=6.2)
-                    if #available(iOS 26.0, *) {
-                        Button(role: .close) { dismiss() }
-                            .accessibilityLabel("Ябарга")
-                    } else {
-                        legacyCloseButton
-                    }
-                    #else
-                    legacyCloseButton
-                    #endif
-                }
+                ToolbarItem(placement: .topBarTrailing) { BookSheetCloseButton() }
             }
         }
+    }
+}
+
+struct BookSheetCloseButton: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            Button(role: .close) { dismiss() }
+                .accessibilityLabel("Ябарга")
+        } else {
+            legacyCloseButton
+        }
+        #else
+        legacyCloseButton
+        #endif
     }
 
     private var legacyCloseButton: some View {

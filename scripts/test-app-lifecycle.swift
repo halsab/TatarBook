@@ -60,6 +60,8 @@ struct AppLifecycleRegression {
         let parts = manifest.version.split(separator: ".").map { UInt64($0)! }
         let next = CourseArchive(manifest: Manifest(schemaVersion: manifest.schemaVersion,
             version: "\(parts[0]).\(parts[1]).\(parts[2] + 1)", files: manifest.files), files: files)
+        let later = CourseArchive(manifest: Manifest(schemaVersion: manifest.schemaVersion,
+            version: "\(parts[0]).\(parts[1]).\(parts[2] + 2)", files: manifest.files), files: files)
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let suite = "app.lifecycle." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
@@ -68,36 +70,66 @@ struct AppLifecycleRegression {
             try? FileManager.default.removeItem(at: directory)
         }
         defaults.set("Prod", forKey: "course.source")
-        // A recent successful check must no longer prevent a new eligible check.
-        defaults.set(Date(), forKey: "course.Prod.lastSuccess")
         let transport = Transport(base)
         let loader = CourseLoader(source: .prod, directory: directory, fetch: { try await transport.fetch($0) })
         _ = try loader.store.install(base)
         let app = AppManager(defaults: defaults, makeLoader: { _ in loader })
         let settings = UUID()
 
+        // A held cold-start network request cannot block the cached reader.
         await transport.prepare(archive: next, hold: true)
         app.startOnce()
-        try await wait { app.course != nil && app.isOpening }
+        try await wait { app.course?.manifest == base.manifest && app.isLoading }
         try await wait { await transport.continuation != nil }
-        app.openSavedCourse()
-        precondition(!app.isOpening && !app.isLoading && app.course?.manifest == base.manifest)
-        await transport.resume()
         app.startOnce()
         app.updateConfig() // Reading screen cannot request a refresh.
-        precondition(!app.isLoading && app.course?.manifest == base.manifest)
+        let launchCalls = await transport.calls
+        precondition(launchCalls == 1)
 
-        await transport.prepare(archive: next, hold: true)
+        // Briefly opening and leaving Settings must not cancel the launch check.
         app.setSettingsVisible(settings, true)
+        app.setSettingsVisible(settings, false)
+        precondition(app.isLoading && app.course?.manifest == base.manifest)
+        await transport.resume()
+        try await wait { !app.isLoading }
+        precondition(app.course?.manifest == base.manifest && app.updateFailure == nil)
+        let downloaded = await loader.cachedCourse()
+        precondition(downloaded?.manifest == next.manifest)
+
+        // A new cold launch exposes the installed data even when offline.
+        let restartTransport = Transport(next)
+        let restartedLoader = CourseLoader(source: .prod, directory: directory,
+            fetch: { try await restartTransport.fetch($0) })
+        let restarted = AppManager(defaults: defaults, makeLoader: { _ in restartedLoader })
+        await restartTransport.prepare(archive: next, hold: true, failure: CourseHTTPError(status: 503))
+        restarted.startOnce()
+        try await wait { restarted.course?.manifest == next.manifest && restarted.isLoading }
+        try await wait { await restartTransport.continuation != nil }
+        await restartTransport.resume()
+        try await wait { !restarted.isLoading }
+        precondition(restarted.course?.manifest == next.manifest && restarted.updateFailure == .server)
+
+        let afterLaunch = await transport.calls
+        app.startOnce()
+        app.updateConfig()
+        precondition(!app.isLoading)
+        let repeatedLaunchCalls = await transport.calls
+        precondition(repeatedLaunchCalls == afterLaunch)
+
+        // Entering Settings publishes the staged snapshot; leaving before the
+        // new Settings request completes cancels only that request.
+        await transport.prepare(archive: later, hold: true)
+        app.setSettingsVisible(settings, true)
+        try await wait { app.course?.manifest == next.manifest }
         try await wait { await transport.continuation != nil }
         app.setSettingsVisible(settings, false)
-        precondition(!app.isLoading && app.course?.manifest == base.manifest)
+        precondition(!app.isLoading && app.course?.manifest == next.manifest)
         await transport.resume()
 
-        await transport.prepare(archive: next)
+        await transport.prepare(archive: later)
         app.setSettingsVisible(settings, true)
         try await wait { !app.isLoading }
-        precondition(app.course?.manifest == next.manifest && app.updateFailure == nil)
+        precondition(app.course?.manifest == later.manifest && app.updateFailure == nil)
         let count = await transport.calls
         app.setSettingsVisible(settings, true)
         app.startOnce()
@@ -106,17 +138,35 @@ struct AppLifecycleRegression {
         precondition(repeated == count)
         app.setSettingsVisible(settings, false)
 
-        await transport.prepare(archive: next, failure: CourseHTTPError(status: 404))
+        await transport.prepare(archive: later, failure: CourseHTTPError(status: 404))
         app.setSettingsVisible(settings, true)
         try await wait { !app.isLoading }
-        precondition(app.course?.manifest == next.manifest && app.updateFailure == .notPublished)
+        precondition(app.course?.manifest == later.manifest && app.updateFailure == .notPublished)
         app.setSettingsVisible(settings, false)
-        await transport.prepare(archive: next, failure: CourseHTTPError(status: 503))
+        await transport.prepare(archive: later, failure: CourseHTTPError(status: 503))
         app.setSettingsVisible(settings, true)
         try await wait { !app.isLoading }
         precondition(app.updateFailure == .server)
         precondition(AppManager.UpdateFailure(URLError(.notConnectedToInternet)) == .network)
         app.setSettingsVisible(settings, false)
+
+        // A genuine first load has no data until download succeeds. Failure
+        // exposes retry, not a source choice or an invalid empty reader.
+        let initialTransport = Transport(base)
+        let initialLoader = CourseLoader(source: .prod, directory: directory.appendingPathComponent("empty"),
+            fetch: { try await initialTransport.fetch($0) })
+        let initial = AppManager(defaults: defaults, makeLoader: { _ in initialLoader })
+        await initialTransport.prepare(archive: base, failure: CourseHTTPError(status: 503))
+        initial.startOnce()
+        try await wait { !initial.isLoading }
+        precondition(initial.course == nil && initial.updateFailed)
+        await initialTransport.prepare(archive: base, hold: true)
+        initial.updateConfig()
+        try await wait { await initialTransport.continuation != nil }
+        precondition(initial.course == nil && initial.isLoading && !initial.updateFailed)
+        await initialTransport.resume()
+        try await wait { !initial.isLoading }
+        precondition(initial.course?.manifest == base.manifest && !initial.updateFailed)
 
         #if DEBUG
         // Switching while an earlier source is suspended must never reveal the
@@ -139,6 +189,6 @@ struct AppLifecycleRegression {
         precondition(switching.source == .dev && switching.updateFailure == nil)
         #endif
 
-        print("PASS: cold cache, explicit offline entry, settings-only refresh, cancellation, re-entry and HTTP error categories")
+        print("PASS: immediate cold cache, staged background update, offline restart, Settings refresh and cancellation, first-load retry and HTTP error categories")
     }
 }

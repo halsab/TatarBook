@@ -28,7 +28,7 @@ private struct AppRootView: View {
 
     var body: some View {
         ZStack {
-            if appManager.isOpening || appManager.course == nil {
+            if appManager.course == nil {
                 DownloadingView()
             } else {
                 TabBarView(selection: Binding(

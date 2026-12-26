@@ -427,7 +427,12 @@ struct CourseRegression {
 
         // Same input + revised scope/model must use the changed index; generic
         // tests exercise the model revision, not the SwiftUI task lifecycle.
-        first.path.append(.search(scope: "parent"))
+        let visiblePath = first.path
+        first.open("block1", query: "bold phrase")
+        precondition(first.path == visiblePath + [.page(first.index.place("block1")!, query: "bold phrase")])
+        first.path.removeLast()
+        first.open("block2")
+        precondition(first.path == visiblePath + [.page(first.index.place("block2")!)])
         precondition(first.index.results("Old search value", scope: "parent").first?.id == "block2")
         let grownJSON = json.replacingOccurrences(of: "1.0.0", with: "1.0.1")
             .replacingOccurrences(of: "Old search value", with: "New search value")

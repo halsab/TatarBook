@@ -31,18 +31,6 @@ private struct ReaderNavigation: View {
             ScrollView {
                 VStack(spacing: 16) {
                     BookTitle(text: "Иске имля")
-                    if let place = reader.last {
-                        Button {
-                            reader.path.append(.page(place))
-                        } label: {
-                            Text("Дәвам итәргә")
-                                .foregroundStyle(.tint)
-                                .underline()
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
                     ForEach(reader.index.roots) { node in
                         NavigationLinkView(node: node)
                     }
@@ -56,8 +44,6 @@ private struct ReaderNavigation: View {
                     ContentsView(place: place, query: query)
                         .modifier(BookToolbar(current: place.chapter))
                         .id(place)
-                case let .search(scope): BookSearchPage(scope: scope)
-                case .bookmarks: BookmarksPage()
                 }
             }
         }
