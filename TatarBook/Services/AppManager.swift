@@ -8,9 +8,7 @@ final class AppManager {
     private(set) var course: Course?
     private(set) var source: ReadingDataSource
     private(set) var isLoading = false
-    private(set) var isOpening = true
     private(set) var updateFailure: UpdateFailure?
-    private(set) var lastSuccess: Date?
     var tint: TintColor {
         didSet { defaults.set(tint.rawValue, forKey: "storedTintColor") }
     }
@@ -27,6 +25,7 @@ final class AppManager {
     @ObservationIgnored private var started = false
     @ObservationIgnored private var settingsWindows: Set<UUID> = []
     @ObservationIgnored private var request: Task<Void, Never>?
+    @ObservationIgnored private var continuesOutsideSettings = false
     @ObservationIgnored private var loaders: [ReadingDataSource: CourseLoader] = [:]
     @ObservationIgnored private var generation = UUID()
     private static let log = Logger(subsystem: "com.tatar.imlyakitap", category: "course")
@@ -48,48 +47,41 @@ final class AppManager {
         course?.manifest.file(type)?.version ?? ""
     }
 
-    private var successKey: String { "course." + source.rawValue + ".lastSuccess" }
-
     // App lifetime, not scene lifetime: returning from the background cannot
     // initiate a network refresh.
     func startOnce() {
         guard !started else { return }
         started = true
-        beginUpdate(opening: true)
+        beginUpdate(continuesOutsideSettings: true)
     }
 
     func setSettingsVisible(_ id: UUID, _ visible: Bool) {
         if visible {
             guard settingsWindows.insert(id).inserted else { return }
-            if !isOpening { beginUpdate(opening: false) }
+            beginUpdate(continuesOutsideSettings: false)
         } else {
             guard settingsWindows.remove(id) != nil else { return }
-            if settingsWindows.isEmpty && !isOpening { cancelUpdate() }
+            if settingsWindows.isEmpty && !continuesOutsideSettings { cancelUpdate() }
         }
     }
 
     func updateConfig() {
         // Explicit retry is available on the initial loading screen or in Settings.
         guard course == nil || !settingsWindows.isEmpty else { return }
-        beginUpdate(opening: course == nil)
-    }
-
-    func openSavedCourse() {
-        guard isOpening, course != nil else { return }
-        cancelUpdate()
-        isOpening = false
+        beginUpdate(continuesOutsideSettings: course == nil)
     }
 
     private func cancelUpdate() {
         request?.cancel()
         generation = UUID()
         request = nil
+        continuesOutsideSettings = false
         isLoading = false
     }
 
-    private func beginUpdate(opening: Bool) {
+    private func beginUpdate(continuesOutsideSettings: Bool) {
         guard !isLoading else { return }
-        isOpening = opening
+        self.continuesOutsideSettings = continuesOutsideSettings
         isLoading = true
         updateFailure = nil
         let token = generation
@@ -100,30 +92,29 @@ final class AppManager {
             guard let self, self.generation == token, !Task.isCancelled else { return }
             if let cached, self.course?.manifest != cached.manifest {
                 self.course = cached
-                self.lastSuccess = self.defaults.object(forKey: self.successKey) as? Date
             }
             do {
                 let next = try await loader.update()
                 guard self.generation == token, !Task.isCancelled else { return }
-                if self.course?.manifest != next.manifest { self.course = next }
-                let now = Date()
-                self.lastSuccess = now
-                self.defaults.set(now, forKey: self.successKey)
+                // A cold-start update may finish after reading has begun.
+                // Keep the installed package on disk without replacing the visible
+                // course until the next Settings visit or cold launch.
+                if (self.course == nil || !self.settingsWindows.isEmpty),
+                   self.course?.manifest != next.manifest {
+                    self.course = next
+                }
             } catch {
                 guard self.generation == token, !Task.isCancelled else { return }
                 if self.course == nil {
                     let recovered = await loader.cachedCourse()
                     guard self.generation == token, !Task.isCancelled else { return }
-                    if let recovered {
-                        self.course = recovered
-                        self.lastSuccess = self.defaults.object(forKey: self.successKey) as? Date
-                    }
+                    if let recovered { self.course = recovered }
                 }
                 let failure = UpdateFailure(error)
                 self.updateFailure = failure
                 Self.log.error("Course update failed: \(failure.rawValue, privacy: .public)")
             }
-            self.isOpening = false
+            self.continuesOutsideSettings = false
             self.isLoading = false
             self.request = nil
         }
@@ -134,11 +125,10 @@ final class AppManager {
         guard next != source else { return }
         started = true
         cancelUpdate()
-        lastSuccess = nil
         course = nil
         source = next
         defaults.set(next.rawValue, forKey: "course.source")
-        beginUpdate(opening: true)
+        beginUpdate(continuesOutsideSettings: true)
     }
     #endif
 
@@ -155,16 +145,6 @@ final class AppManager {
                 }
             } else {
                 self = error is URLError ? .network : .publication
-            }
-        }
-
-        var message: String {
-            switch self {
-            case .network: return "Сервер белән элемтә урнаштырып булмады. Интернетка тоташуны тикшерегез."
-            case .notPublished: return "Мәгълүмат серверда әле бастырылмаган яки бетерелгән."
-            case .server: return "Сервер вакытлыча җавап бирә алмый. Соңрак кабатлап карагыз."
-            case .publication: return "Яңа мәгълүмат дөрес түгел яки әлегә әзер түгел."
-            case .storage: return "Мәгълүматны җайланмада саклап булмады. Буш урынны тикшерегез."
             }
         }
     }
