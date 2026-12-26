@@ -20,25 +20,11 @@ struct ListView: View {
             }
             
             if let texts = textContent.texts {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(texts.indices, id: \.self) { index in
-                        HStack {
-                            VStack {
-                                Circle()
-                                    .frame(width: 8, height: 8)
-                                    .foregroundStyle(.tint)
-                                    .padding(.top)
-                                Spacer()
-                            }
-                            BookMatchText(value: texts[index])
-                                .bookField(.listItem(index))
-                                .font(.system(.body, design: .serif))
-                                .fixedSize(horizontal: false, vertical: true)
-                            Spacer()
-                        }
-                        if index != texts.count - 1 {
-                            Divider()
-                        }
+                Group {
+                    if textContent.usesOrderedList {
+                        orderedRows(texts)
+                    } else {
+                        bulletRows(texts)
                     }
                 }
                 .padding()
@@ -54,6 +40,58 @@ struct ListView: View {
             }
         }
     }
+
+    private func orderedRows(_ texts: [String]) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
+            ForEach(texts.indices, id: \.self) { index in
+                GridRow(alignment: .firstTextBaseline) {
+                    Text(verbatim: "\(index + 1).")
+                        .font(.system(.body, design: .serif).weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(.tint)
+                        .gridColumnAlignment(.trailing)
+                    item(texts[index], index: index)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if index != texts.count - 1 {
+                    Divider()
+                        .gridCellUnsizedAxes(.horizontal)
+                }
+            }
+        }
+        // List markers and the paragraph layout stay left-to-right even when
+        // an item contains a right-to-left quotation.
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    private func bulletRows(_ texts: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(texts.indices, id: \.self) { index in
+                HStack {
+                    VStack {
+                        Circle()
+                            .frame(width: 8, height: 8)
+                            .foregroundStyle(.tint)
+                            .padding(.top)
+                        Spacer()
+                    }
+                    item(texts[index], index: index)
+                    Spacer()
+                }
+                if index != texts.count - 1 {
+                    Divider()
+                }
+            }
+        }
+    }
+
+    private func item(_ value: String, index: Int) -> some View {
+        BookMatchText(value: value)
+            .bookField(.listItem(index))
+            .font(.system(.body, design: .serif))
+            .fixedSize(horizontal: false, vertical: true)
+    }
 }
 
 #Preview {
@@ -64,4 +102,15 @@ struct ListView: View {
     ))
     .preferredColorScheme(.dark)
     .padding()
+}
+
+#Preview("Ordered questions, narrow width") {
+    ListView(textContent: TextContent(
+        title: "Үзең тикшер",
+        texts: ["Каф хәрефе нинди сүзләрдә языла? Мисаллар күрсәт.", "Кәф хәрефе ничә төрле була?"],
+        footer: nil, style: "ordered"
+    ))
+    .tint(.indigo)
+    .padding()
+    .frame(width: 320)
 }

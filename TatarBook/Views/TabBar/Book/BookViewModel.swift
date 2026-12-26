@@ -56,6 +56,18 @@ extension ContentModel {
         }
     }
 
+    // A one-block answer sheet already has its native navigation heading.
+    // Use the same omission in the renderer and search index: its internal
+    // heading is redundant, whereas subheadings in a multi-block answer
+    // still provide useful structure.
+    var revealBodyHeadingToSuppress: String? {
+        guard let revealKind else { return nil }
+        if kind == .chapter, revealKind == .answer, let contents, contents.count == 1 {
+            return contents.first?.bookmarkHeading
+        }
+        return bookmarkHeading
+    }
+
     var bookmarkExcerpt: String? {
         let headings = [title, text?.title, list?.title].compactMap { $0 }.map { BookSearch.visible($0) }
         return passages.first {
@@ -266,10 +278,10 @@ struct BookIndex {
                 if let title = node.title { add(BookSearch.visible(title), node.id, field: .chapterTitle, rank: 1) }
                 let isSheet = revealAnchors[node.id] != nil
                 visit(node.contents ?? [], parents: path + [node.id], insideReveal: insideReveal || isSheet,
-                      sheetHeading: isSheet ? node.bookmarkHeading : nil)
+                      sheetHeading: isSheet ? node.revealBodyHeadingToSuppress : nil)
             } else {
                 // A standalone reveal renders its heading in the sheet header.
-                let hiddenHeading = revealAnchors[node.id] != nil ? node.bookmarkHeading : (position == 0 ? sheetHeading : nil)
+                let hiddenHeading = revealAnchors[node.id] != nil ? node.revealBodyHeadingToSuppress : (position == 0 ? sheetHeading : nil)
                 if revealAnchors[node.id] != nil, let hiddenHeading {
                     add(hiddenHeading, node.id, field: .chapterTitle, rank: 2)
                 }

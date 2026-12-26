@@ -85,9 +85,14 @@ struct Course {
         !values.isEmpty && values.allSatisfy(visible)
     }
 
-    private static func validText(_ text: TextContent) -> Bool {
-        guard text.style == nil || text.style == "arabic",
+    private static func validText(_ text: TextContent, isList: Bool = false) -> Bool {
+        guard text.style == nil || text.style == (isList ? "ordered" : "arabic"),
               text.title != nil || text.texts != nil || text.footer != nil else { return false }
+        if text.usesOrderedList {
+            guard let items = text.texts, !items.isEmpty,
+                  items.allSatisfy({ $0.range(of: #"^\s*[0-9]+\.\s"#, options: .regularExpression) == nil })
+            else { return false }
+        }
         return text.title.map(visible) != false && text.footer.map(visible) != false &&
             text.texts.map(validStrings) != false
     }
@@ -134,7 +139,8 @@ struct Course {
                     try visit(children, insideReveal: insideReveal || isReveal)
                 case .block:
                     guard hasBody, node.title == nil, node.contents == nil, node.role == nil,
-                          node.text.map(Self.validText) != false, node.list.map(Self.validText) != false,
+                          node.text.map({ Self.validText($0) }) != false,
+                          node.list.map({ Self.validText($0, isList: true) }) != false,
                           node.rule.map(Self.validStrings) != false,
                           node.hTable.map(Self.validTable) != false, node.vTable.map(Self.validTable) != false else { throw CourseError.invalidContent }
                     try register(node.id, .block)

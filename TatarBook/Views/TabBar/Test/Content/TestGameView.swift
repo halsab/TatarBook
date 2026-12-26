@@ -5,61 +5,66 @@ struct TestGameView: View {
     @State private var vm = TestGameViewModel()
     let tests: [Test]
 
+    private enum ScrollAnchor: Hashable { case top }
+
     var body: some View {
         @Bindable var model = vm
         ScrollViewReader { proxy in
             ScrollView {
                 if let round = vm.round {
                     VStack(spacing: 16) {
-                        let answered = round.number - (round.selectedOptionID == nil ? 1 : 0)
-                        ProgressView(value: Double(answered), total: Double(vm.questionsCount)) {
+                        ProgressView(value: Double(round.number), total: Double(vm.questionsCount)) {
                             Text("\(round.number)/\(vm.questionsCount)")
-                                .font(.caption.monospacedDigit())
+                                .contentTransition(.numericText(value: Double(round.number)))
                         }
+                        .progressViewStyle(TestProgressStyle())
                         .accessibilityLabel("Сорау")
                         .accessibilityValue(Text("\(round.number)/\(vm.questionsCount)"))
 
-                        Text(verbatim: round.question.text)
-                            .font(.system(.headline, design: .serif))
-                            .multilineTextAlignment(.center)
-                            .accessibilityAddTraits(.isHeader)
+                        VStack(spacing: 16) {
+                            Text(verbatim: round.question.text)
+                                .font(.system(.headline, design: .serif))
+                                .multilineTextAlignment(.center)
+                                .accessibilityAddTraits(.isHeader)
 
-                        ForEach(round.options) { option in
-                            AnswerRowView(
-                                answer: option.text,
-                                isSelected: round.selectedOptionID == option.id,
-                                isCorrect: option.isCorrect,
-                                isRevealed: round.selectedOptionID != nil
-                            ) {
-                                withAnimation(AppMotion.change) {
-                                    vm.select(optionID: option.id, roundID: round.id)
+                            ForEach(round.options) { option in
+                                AnswerRowView(
+                                    answer: option.text,
+                                    isSelected: round.selectedOptionID == option.id,
+                                    isCorrect: option.isCorrect,
+                                    isRevealed: round.selectedOptionID != nil
+                                ) {
+                                    withAnimation(AppMotion.change) {
+                                        vm.select(optionID: option.id, roundID: round.id)
+                                    }
                                 }
                             }
-                        }
 
-                        if round.selectedOptionID != nil && !vm.hasFinished {
-                            Button {
-                                withAnimation(AppMotion.change) {
-                                    vm.nextQuestion(roundID: round.id)
+                            if round.selectedOptionID != nil && !vm.hasFinished {
+                                Button {
+                                    withAnimation(AppMotion.change) {
+                                        vm.nextQuestion(roundID: round.id)
+                                    }
+                                } label: {
+                                    Text(round.number == vm.questionsCount ? "Тәмамларга" : "Киләсе сорау")
+                                        .frame(maxWidth: .infinity, minHeight: 44)
                                 }
-                            } label: {
-                                Text(round.number == vm.questionsCount ? "Тәмамларга" : "Киләсе сорау")
-                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                .buttonStyle(.borderedProminent)
                             }
-                            .buttonStyle(.borderedProminent)
                         }
+                        .id(round.id)
                     }
                     .padding()
-                    .id(round.id)
+                    .id(ScrollAnchor.top)
                 } else {
                     ContentUnavailableView("Әлегә сораулар юк", systemImage: "list.number")
                 }
             }
             .onChange(of: vm.round?.id) { _, id in
-                guard let id else { return }
-                // Follow the new round, rather than retaining the preceding
-                // answer list's scroll offset (especially with large text).
-                proxy.scrollTo(id, anchor: .top)
+                guard id != nil else { return }
+                // Keep the bar's identity stable so its value can animate,
+                // while returning to the start of each new question.
+                proxy.scrollTo(ScrollAnchor.top, anchor: .top)
             }
         }
         .navigationBarTitleDisplayMode(.inline)
@@ -72,6 +77,49 @@ struct TestGameView: View {
     }
 }
 
+// Retains the original rounded, tinted progress design, using SwiftUI's
+// ProgressView configuration for the value and label.
+private struct TestProgressStyle: ProgressViewStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        let progress = CGFloat(configuration.fractionCompleted ?? 0)
+        let shape = RoundedRectangle(cornerRadius: 8)
+
+        return ZStack {
+            if let label = configuration.label {
+                label
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .background {
+            GeometryReader { proxy in
+                shape
+                    .fill(.tint.opacity(0.3))
+                    .frame(width: proxy.size.width * progress)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .overlay {
+            shape.strokeBorder(.tint.opacity(0.3), lineWidth: 2)
+        }
+        .animation(AppMotion.change, value: progress)
+    }
+}
+
 #Preview {
     TestGameView(tests: [])
+}
+
+#Preview("Progress") {
+    VStack(spacing: 16) {
+        ForEach([1, 3, 6], id: \.self) { number in
+            ProgressView(value: Double(number), total: 6) {
+                Text("\(number)/6")
+            }
+            .progressViewStyle(TestProgressStyle())
+        }
+    }
+    .padding()
 }
