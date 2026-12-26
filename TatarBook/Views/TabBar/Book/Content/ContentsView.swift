@@ -296,63 +296,43 @@ private struct BookRevealSheet: View {
 
     var body: some View {
         if horizontalSizeClass == .compact || verticalSizeClass == .compact {
-            VStack(spacing: 0) {
-                header
-                RevealDetail(item: item, block: block, query: query, alwaysScroll: true)
-            }
-            .frame(maxHeight: .infinity, alignment: .top)
-            .presentationDetents([.fraction(1.0 / 3.0), .large], selection: $selectedDetent)
-            .presentationDragIndicator(.visible)
-            .presentationContentInteraction(.scrolls)
+            navigation(alwaysScroll: true)
+                .presentationDetents([.fraction(1.0 / 3.0), .large], selection: $selectedDetent)
+                .presentationDragIndicator(.visible)
+                .presentationContentInteraction(.scrolls)
         } else {
-            // A regular-width form can fit its intrinsic content. ViewThatFits
-            // falls back to scrolling when content exceeds the offered space.
-            VStack(spacing: 0) {
-                header
-                RevealDetail(item: item, block: block, query: query)
-            }
-            .presentationSizing(.form.fitted(horizontal: false, vertical: true))
+            // Keep the system's fitted presentation for a regular-width form.
+            navigation(alwaysScroll: false)
+                .presentationSizing(.form.fitted(horizontal: false, vertical: true))
         }
     }
 
-    private var header: some View {
-        ZStack {
-            BookMatchText(value: item.heading)
-                .modifier(BookSearchPulse(query: query))
-                .font(.headline)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 44)
-            HStack {
-                Spacer()
-                closeButton
-            }
+    private func navigation(alwaysScroll: Bool) -> some View {
+        NavigationStack {
+            RevealDetail(item: item, block: block, query: query, alwaysScroll: alwaysScroll)
+                .navigationTitle(item.heading)
+                .navigationBarTitleDisplayMode(.inline)
+                .modifier(BookNavigationBackground())
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        #if compiler(>=6.2)
+                        if #available(iOS 26.0, *) {
+                            Button(role: .close) { dismiss() }
+                                .accessibilityLabel("Ябарга")
+                        } else {
+                            legacyCloseButton
+                        }
+                        #else
+                        legacyCloseButton
+                        #endif
+                    }
+                }
         }
-        .padding(.horizontal)
-        .padding(.vertical, 8)
     }
 
-    @ViewBuilder
-    private var closeButton: some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            Button("Ябарга", systemImage: "xmark", role: .close) { dismiss() }
-                .labelStyle(.iconOnly)
-                .buttonBorderShape(.circle)
-                .controlSize(.regular)
-                .buttonStyle(.glass)
-        } else {
-            closeControl.buttonStyle(.bordered)
-        }
-        #else
-        closeControl.buttonStyle(.bordered)
-        #endif
-    }
-
-    private var closeControl: some View {
+    private var legacyCloseButton: some View {
         Button("Ябарга", systemImage: "xmark") { dismiss() }
             .labelStyle(.iconOnly)
-            .controlSize(.regular)
-            .buttonBorderShape(.circle)
     }
 }
 
