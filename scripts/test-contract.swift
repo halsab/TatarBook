@@ -55,6 +55,11 @@ struct CourseContractRegression {
                 continue
             }
             guard valid else { throw FixtureError.mismatch("Unexpected acceptance of \(id)") }
+            if id == "list-style-ordered" || id == "list-style-bullet" {
+                guard let list = course.book.content.first?.contents?.first?.list,
+                      list.usesOrderedList == (id == "list-style-ordered"),
+                      !list.usesArabicLayout else { throw FixtureError.mismatch("List style changed \(id)") }
+            }
             // Omitted optionals must round trip as valid wire data, not null.
             let encoder = JSONEncoder()
             let roundTrip = try decoder.decode(BookModel.self, from: encoder.encode(course.book))
