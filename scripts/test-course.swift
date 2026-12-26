@@ -106,7 +106,8 @@ struct CourseRegression {
         precondition(index.results("камыш", scope: "l102").contains { $0.id == "l082" })
         precondition(!index.results("камыш", scope: "l008").contains { $0.id == "l082" })
         // A sibling answer belongs to its corresponding practice page, not another section.
-        let answerQuery = index.nodes["b0048"]!.passages.first!
+        let answer = index.nodes["b0048"]!
+        let answerQuery = answer.passages.first { index.matchAnchor(answer.id, query: $0) != nil }!
         precondition(index.results(answerQuery, scope: "l011").contains { $0.id == "b0048" })
         precondition(!index.results(answerQuery, scope: "l008").contains { $0.id == "b0048" })
         reader.toggle("b0048")
@@ -239,6 +240,53 @@ struct CourseRegression {
             }
         }
         print("PASS: general course invariants")
+    }
+
+    static func checkOrderedQuestionAnswerPresentation() {
+        let json = """
+        {"version":"0.0.1","links":[],"content":[
+          {"id":"lesson","kind":"chapter","role":"lesson","title":"Дәрес","contents":[
+            {"id":"questions","kind":"block","list":{"title":"Сораулар","texts":["Беренче сорау","Икенче сорау"],"style":"ordered"}},
+            {"id":"single","kind":"chapter","role":"answer","revealFor":"questions","title":"Җавапны чагыштыр","contents":[
+              {"id":"answers","kind":"block","list":{"title":"Сан һәм исем","texts":["Беренче чишелеш","Икенче чишелеш"],"style":"ordered"}}
+            ]},
+            {"id":"practice","kind":"block","text":{"texts":["Күнегү"]}},
+            {"id":"multiple","kind":"chapter","role":"answer","revealFor":"practice","title":"Җаваплар","contents":[
+              {"id":"first","kind":"block","text":{"title":"Беренче бүлек","texts":["Аңлатма"]}},
+              {"id":"second","kind":"block","text":{"title":"Икенче бүлек","texts":["Нәтиҗә"]}}
+            ]},
+            {"id":"bullet","kind":"block","list":{"texts":["Гадәти исемлек"]}}
+          ]}
+        ]}
+        """
+        let index = BookIndex(try! JSONDecoder().decode(BookModel.self, from: Data(json.utf8)))
+        precondition(index.nodes["questions"]?.list?.usesOrderedList == true)
+        precondition(index.nodes["answers"]?.list?.usesOrderedList == true)
+        precondition(index.nodes["bullet"]?.list?.usesOrderedList == false)
+
+        // The sheet has one native title and no invisible internal heading
+        // in search. Ordered answer rows retain their own field addresses.
+        precondition(index.reveal(at: "questions")?.heading == "Җавапны чагыштыр")
+        precondition(index.nodes["single"]?.revealBodyHeadingToSuppress == "Сан һәм исем")
+        precondition(index.matchAnchor("answers", query: "Сан һәм исем") == nil)
+        precondition(index.results("Сан һәм исем").isEmpty)
+        precondition(index.matchAnchor("single", query: "Җавапны чагыштыр")?.field == .chapterTitle)
+        precondition(index.matchAnchor("answers", query: "Икенче чишелеш")?.field == .listItem(1))
+        precondition(index.matchAnchor("questions", query: "Беренче сорау")?.field == .listItem(0))
+        precondition(index.matchAnchor("bullet", query: "Гадәти исемлек")?.field == .listItem(0))
+
+        // Distinct multi-block subheadings still organize the explanation.
+        precondition(index.nodes["multiple"]?.revealBodyHeadingToSuppress == "Җаваплар")
+        precondition(index.matchAnchor("first", query: "Беренче бүлек")?.field == .textTitle)
+        precondition(index.matchAnchor("second", query: "Икенче бүлек")?.field == .textTitle)
+
+        // A body heading identical to the native title is suppressed as before.
+        let duplicated = json.replacingOccurrences(of: "Беренче бүлек", with: "Җаваплар")
+        let duplicatedIndex = BookIndex(try! JSONDecoder().decode(BookModel.self, from: Data(duplicated.utf8)))
+        precondition(duplicatedIndex.matchAnchor("first", query: "Җаваплар") == nil)
+        precondition(duplicatedIndex.matchAnchor("multiple", query: "Җаваплар")?.field == .chapterTitle)
+        precondition(duplicatedIndex.matchAnchor("second", query: "Икенче бүлек")?.field == .textTitle)
+        print("PASS: ordered lists and answer-sheet heading visibility")
     }
 
     static func checkSyntheticReader() {
@@ -736,6 +784,7 @@ struct CourseRegression {
         precondition(offline?.manifest == course.manifest)
         checkReaderInvariants(course.book)
         checkSyntheticReader()
+        checkOrderedQuestionAnswerPresentation()
         try checkReaderUpdates()
         try checkRevealValidation(course)
         try checkStrictContent(course)

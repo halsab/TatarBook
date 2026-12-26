@@ -134,7 +134,7 @@ struct ContentsView: View {
 private struct BookBlock: View {
     @Environment(BookViewModel.self) private var reader: BookViewModel
     let item: ContentModel
-    var navigationHeading: String? = nil
+    var suppressedHeading: String? = nil
     var reveal: ((BookIndex.RevealItem) -> Void)? = nil
 
     var body: some View {
@@ -142,8 +142,8 @@ private struct BookBlock: View {
         let saved = reader.saved.contains(item.id)
         let label = saved ? "Кыстыргычны бетерергә" : "Кыстыргыч өстәргә"
         let symbol = saved ? "bookmark.fill" : "bookmark"
-        let visibleHeading = item.heading.map { BookSearch.visible($0) != navigationHeading } ?? false
-        ContentView(content: item, navigationHeading: navigationHeading)
+        let visibleHeading = item.heading.map { BookSearch.visible($0) != suppressedHeading } ?? false
+        ContentView(content: item, suppressedHeading: suppressedHeading)
             .environment(\.bookFieldNode, item.id)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 4)
@@ -374,7 +374,7 @@ private struct RevealDetail: View {
         VStack(spacing: 16) {
             let blocks = node.kind == .chapter ? node.contents ?? [] : [node]
             ForEach(blocks) { block in
-                BookBlock(item: block, navigationHeading: block.id == blocks.first?.id ? item.heading : nil)
+                BookBlock(item: block, suppressedHeading: block.id == blocks.first?.id ? node.revealBodyHeadingToSuppress : nil)
                     .modifier(BookSearchPulse(query: self.block == block.id || (self.block == nil && node.kind == .block) ? query : nil))
                     .environment(\.bookFieldTarget, searchTarget)
             }
