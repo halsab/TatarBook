@@ -132,6 +132,7 @@ struct ContentsView: View {
         guard url.scheme == InlineWordReference.scheme else { return .systemAction }
         guard detailDestination == nil,
               let reference = reader.index.inlineWords.reference(for: url),
+              reader.index.parents[reference.blockID]?.last == place.chapter,
               let course = app.course, course.book.version == reader.bookVersion,
               let words = course.words(for: reference)
         else { return .discarded }
