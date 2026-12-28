@@ -27,6 +27,18 @@ struct CourseContractRegression {
                   index.references(blockID: "b1", paragraph: 1).isEmpty,
                   index.reference(for: URL(string: "tatarbook-word://missing/0/0")!) == nil
             else { throw FixtureError.mismatch("Inline reference grouping/order/routing") }
+            guard let raw = course.book.content.first?.contents?.first?.text?.texts?.first,
+                  let attributed = index.attributedParagraph(raw, blockID: "b1", paragraph: 0),
+                  String(attributed.characters).utf8.elementsEqual(raw.utf8)
+            else { throw FixtureError.mismatch("Inline text is not byte-identical") }
+            let runs = attributed.runs.compactMap { run -> (String, URL)? in
+                guard let url = run.link else { return nil }
+                return (String(attributed[run.range].characters), url)
+            }
+            guard runs.map({ $0.0 }) == ["نَوبتنده", "تكبرله‌نب", "نَوبتنده"],
+                  runs.map({ $0.1 }) == refs.map(\.url),
+                  index.attributedParagraph(raw, blockID: "unlinked", paragraph: 0) == nil
+            else { throw FixtureError.mismatch("Inline link runs changed text or word identity") }
         }
         if id == "inline-word-exact-graphemes" {
             guard let paragraph = course.book.content.first?.contents?.first?.text?.texts?[1]
