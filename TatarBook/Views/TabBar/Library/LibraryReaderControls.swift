@@ -36,7 +36,7 @@ private struct ReaderIconButton<Icon: View>: View {
         .buttonBorderShape(.circle)
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            button.buttonStyle(.glass).buttonSizing(.fixed).tint(.primary)
+            button.buttonStyle(.glass).buttonSizing(.fitted).tint(.primary)
         } else {
             button.buttonStyle(.bordered).tint(.primary)
         }
