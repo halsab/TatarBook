@@ -1,7 +1,11 @@
-import CoreGraphics
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
+#if canImport(Combine)
 import Combine
 import Observation
+#endif
 
 struct ReadingPlace: Hashable, Codable {
     let chapter: String
@@ -534,6 +538,7 @@ actor BookSearchStore {
     }
 }
 
+#if canImport(Combine)
 /// Retain the per-window navigation instance for the same verified book.
 /// SwiftUI may reconstruct input views for unrelated course updates; only a
 /// genuinely different source or book digest should recreate this graph.
@@ -635,3 +640,5 @@ final class BookViewModel {
         path.append(.page(place, query: query))
     }
 }
+
+#endif
