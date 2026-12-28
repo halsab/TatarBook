@@ -606,6 +606,17 @@ struct CourseRegression {
         return "\(components[0]).\(components[1]).\(components[2] + 1)"
     }
 
+    private static func replacement(_ file: Manifest.File, version: String, data: Data) -> Manifest.File {
+        let hash = CourseArchive.checksum(data)
+        let path = file.path == "\(file.name.rawValue).json" ? file.path : "content/\(file.name.rawValue)/\(hash).json"
+        return Manifest.File(name: file.name, path: path, version: version, sha256: hash)
+    }
+
+    private actor FetchTrace {
+        var requests: [String] = []
+        func append(_ path: String) -> Int { requests.append(path); return requests.count }
+    }
+
     private actor FetchGate {
         private var entered = false
         private var release: CheckedContinuation<Void, Never>?
@@ -637,7 +648,6 @@ struct CourseRegression {
         func newLoader(_ name: String) -> CourseLoader {
             CourseLoader(source: .prod, directory: directory.appendingPathComponent(name))
         }
-        func metadata(_ manifest: Manifest) throws -> Data { try JSONEncoder().encode(manifest) }
         func nextTests(_ count: Int) throws -> (manifest: Manifest, bytes: Data) {
             var packageVersion = base.version
             var testVersion = course.tests.version
@@ -647,8 +657,7 @@ struct CourseRegression {
             }
             let bytes = try JSONEncoder().encode(TestModel(version: testVersion, content: course.tests.content))
             let files = base.files.map { file in
-                file.name == .test ? Manifest.File(name: .test, path: file.path, version: testVersion,
-                    sha256: CourseArchive.checksum(bytes)) : file
+                file.name == .test ? replacement(file, version: testVersion, data: bytes) : file
             }
             return (Manifest(schemaVersion: 1, version: packageVersion, files: files), bytes)
         }
@@ -670,7 +679,7 @@ struct CourseRegression {
         let broken = CourseLoader(source: .prod, directory: brokenPath)
         do {
             _ = try await broken.update { path in
-                if path == "manifest.json" { return try metadata(base) }
+                if path == "manifest.json" { return try JSONEncoder().encode(base) }
                 return archive.files[path]!
             }
             preconditionFailure("Accepted an unpersistable package")
@@ -683,20 +692,20 @@ struct CourseRegression {
         // Start with a cached base so unchanged book/dictionary are not fetched.
         let moving = newLoader("moving-branch")
         _ = try moving.store.install(archive)
-        var requests: [String] = []
+        let olderPath = older.manifest.file(.test)!.path
+        let newerPath = newer.manifest.file(.test)!.path
+        let requests = FetchTrace()
         let refreshed = try await moving.update { path in
-            requests.append(path)
-            switch path {
-            case "manifest.json":
-                return try metadata(requests.count == 1 ? older.manifest : newer.manifest)
-            case "test.json":
-                return newer.bytes
-            default:
-                preconditionFailure("Unchanged file fetched during branch retry: " + path)
+            let count = await requests.append(path)
+            if path == "manifest.json" {
+                return try JSONEncoder().encode(count == 1 ? older.manifest : newer.manifest)
             }
+            precondition(path == olderPath || path == newerPath)
+            return newer.bytes
         }
         precondition(refreshed.manifest == newer.manifest)
-        precondition(requests == ["manifest.json", "test.json", "manifest.json", "test.json"])
+        let recorded = await requests.requests
+        precondition(recorded == ["manifest.json", olderPath, "manifest.json", newerPath])
         let refreshedStore = try moving.store.read().validated()
         precondition(refreshedStore.manifest == newer.manifest)
 
@@ -704,21 +713,22 @@ struct CourseRegression {
         // then reject persistent corruption without replacing the archive.
         let corrupt = newLoader("stable-corruption")
         _ = try corrupt.store.install(archive)
-        var corruptRequests: [String] = []
+        let corruptRequests = FetchTrace()
         do {
             _ = try await corrupt.update { path in
-                corruptRequests.append(path)
-                if path == "manifest.json" { return try metadata(older.manifest) }
+                _ = await corruptRequests.append(path)
+                if path == "manifest.json" { return try JSONEncoder().encode(older.manifest) }
                 return Data("invalid".utf8)
             }
             preconditionFailure("Accepted corrupt data")
         } catch CourseError.invalidDownload {}
-        precondition(corruptRequests == ["manifest.json", "test.json", "manifest.json", "test.json"])
+        let corruptRecorded = await corruptRequests.requests
+        precondition(corruptRecorded == ["manifest.json", olderPath, "manifest.json", olderPath])
         let retained = await corrupt.cachedCourse()
         precondition(retained?.manifest == base)
         let retried = try await corrupt.update { path in
-            if path == "manifest.json" { return try metadata(older.manifest) }
-            precondition(path == "test.json")
+            if path == "manifest.json" { return try JSONEncoder().encode(older.manifest) }
+            precondition(path == olderPath)
             return older.bytes
         }
         precondition(retried.manifest == older.manifest)
@@ -730,8 +740,8 @@ struct CourseRegression {
         let cancelGate = FetchGate()
         let cancelled = Task {
             try await cancelLoader.update { path in
-                if path == "manifest.json" { return try metadata(older.manifest) }
-                precondition(path == "test.json")
+                if path == "manifest.json" { return try JSONEncoder().encode(older.manifest) }
+                precondition(path == olderPath)
                 await cancelGate.pause()
                 return older.bytes
             }
@@ -753,16 +763,16 @@ struct CourseRegression {
         let overlapGate = FetchGate()
         let slow = Task {
             try await overlap.update { path in
-                if path == "manifest.json" { return try metadata(older.manifest) }
-                precondition(path == "test.json")
+                if path == "manifest.json" { return try JSONEncoder().encode(older.manifest) }
+                precondition(path == olderPath)
                 await overlapGate.pause()
                 return older.bytes
             }
         }
         await overlapGate.waitUntilEntered()
         let winner = try await overlap.update { path in
-            if path == "manifest.json" { return try metadata(newer.manifest) }
-            precondition(path == "test.json")
+            if path == "manifest.json" { return try JSONEncoder().encode(newer.manifest) }
+            precondition(path == newerPath)
             return newer.bytes
         }
         await overlapGate.resume()
@@ -774,6 +784,38 @@ struct CourseRegression {
         let final = await overlap.cachedCourse()
         let finalStore = try overlap.store.read().validated()
         precondition(final?.manifest == newer.manifest && finalStore.manifest == newer.manifest)
+        // In the opposite completion order the newer coherent transaction
+        // must still win; blanket snapshot equality would incorrectly reject it.
+        let reversed = newLoader("overlap-newer-last")
+        _ = try reversed.store.install(archive)
+        let newerGate = FetchGate()
+        let delayedNewer = Task {
+            try await reversed.update { path in
+                if path == "manifest.json" { return try JSONEncoder().encode(newer.manifest) }
+                precondition(path == newerPath)
+                await newerGate.pause()
+                return newer.bytes
+            }
+        }
+        await newerGate.waitUntilEntered()
+        let olderFirst = try await reversed.update { path in
+            if path == "manifest.json" { return try JSONEncoder().encode(older.manifest) }
+            precondition(path == olderPath)
+            return older.bytes
+        }
+        precondition(olderFirst.manifest == older.manifest)
+        await newerGate.resume()
+        let newerLast = try await delayedNewer.value
+        precondition(newerLast.manifest == newer.manifest)
+        // Newer package number does not legitimize rolling back a component.
+        let rollback = Manifest(schemaVersion: 1, version: incrementPatch(newer.manifest.version), files: base.files)
+        do {
+            _ = try await reversed.update { path in
+                precondition(path == "manifest.json")
+                return try JSONEncoder().encode(rollback)
+            }
+            preconditionFailure("accepted disjoint component rollback")
+        } catch CourseError.staleVersion {}
         print("PASS: transient cache, atomic storage failure, bounded branch retry, corruption, cancellation and reentrant update")
     }
 
@@ -835,7 +877,7 @@ struct CourseRegression {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: tmp) }
         let loader = CourseLoader(source: .prod, directory: tmp)
-        func read(_ path: String) throws -> Data {
+        let read: @Sendable (String) async throws -> Data = { path in
             try Data(contentsOf: root.appendingPathComponent(path))
         }
         let initial = await loader.cachedCourse()
@@ -865,7 +907,7 @@ struct CourseRegression {
         precondition(cached.manifest == course.manifest)
         _ = try await loader.update { path in
             precondition(path == "manifest.json")
-            return try read(path)
+            return try await read(path)
         }
 
         precondition(CourseVersion("0.0.10")! > CourseVersion("0.0.9")!)
@@ -876,14 +918,13 @@ struct CourseRegression {
 
         let old = saved.manifest
         let changed = old.files.map { file in
-            file.name == .test ? Manifest.File(name: .test, path: file.path, version: incrementPatch(file.version),
-                                               sha256: CourseArchive.checksum(Data("valid".utf8))) : file
+            file.name == .test ? replacement(file, version: incrementPatch(file.version), data: Data("valid".utf8)) : file
         }
         let next = Manifest(schemaVersion: 1, version: incrementPatch(old.version), files: changed)
         do {
             _ = try await loader.update { path in
                 if path == "manifest.json" { return try JSONEncoder().encode(next) }
-                precondition(path == "test.json")
+                precondition(path == next.file(.test)!.path)
                 return Data("corrupt".utf8)
             }
             fatalError("accepted corrupt update")
@@ -894,8 +935,7 @@ struct CourseRegression {
         precondition(after.manifest == old)
         // A changed file with unchanged version must be rejected before downloading.
         let staleFiles = old.files.map { file in
-            file.name == .test ? Manifest.File(name: .test, path: file.path, version: file.version,
-                                               sha256: CourseArchive.checksum(Data("different".utf8))) : file
+            file.name == .test ? replacement(file, version: file.version, data: Data("different".utf8)) : file
         }
         let stale = Manifest(schemaVersion: 1, version: incrementPatch(old.version), files: staleFiles)
         do {
@@ -919,13 +959,12 @@ struct CourseRegression {
         let newTests = TestModel(version: incrementPatch(priorTest.version), content: course.tests.content)
         let testBytes = try JSONEncoder().encode(newTests)
         let newEntries = old.files.map { file in
-            file.name == .test ? Manifest.File(name: .test, path: file.path, version: newTests.version,
-                                               sha256: CourseArchive.checksum(testBytes)) : file
+            file.name == .test ? replacement(file, version: newTests.version, data: testBytes) : file
         }
         let upgraded = Manifest(schemaVersion: 1, version: incrementPatch(old.version), files: newEntries)
         let upgradedCourse = try await loader.update { path in
             if path == "manifest.json" { return try JSONEncoder().encode(upgraded) }
-            precondition(path == "test.json")
+            precondition(path == upgraded.file(.test)!.path)
             return testBytes
         }
         precondition(upgradedCourse.manifest == upgraded)

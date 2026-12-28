@@ -31,26 +31,13 @@ struct SettingsView: View {
                             TintColorPicker(tint: $appManager.tint)
                         }
                     }
-                    #if DEBUG
-                    Section {
-                        Picker(selection: Binding(
-                            get: { appManager.source },
-                            set: { appManager.selectReadingSource($0) }
-                        )) {
-                            Text("Prod").tag(ReadingDataSource.prod)
-                            Text("Dev").tag(ReadingDataSource.dev)
-                        } label: {
-                            Text("Мәгълүмат чыганагы")
-                                .font(.system(.body, design: .rounded))
-                        }
-                        .pickerStyle(.menu)
-                        if appManager.updateFailed {
+                    if appManager.updateFailed {
+                        Section {
                             Text("Мәгълүматны яңартып булмады.")
                                 .foregroundStyle(.secondary)
                             Button("Кабатларга") { appManager.updateConfig() }
                         }
                     }
-                    #endif
                     Section {
                         VStack(spacing: 8) {
                             Text("Бу кушымта «Иман» нәшрияте тарафыннан бастыралган «Иске татар имлясы буенча дәреслек» нигезендә ясалды.")

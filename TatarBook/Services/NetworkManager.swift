@@ -2,22 +2,16 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+#if DEBUG && canImport(OSLog)
+import OSLog
+#endif
 
-enum ReadingDataSource: String, Hashable {
+enum ReadingDataSource: String, Hashable, Sendable {
+    // Keep the installed production cache namespace; there is one publication.
     case prod = "Prod"
-    #if DEBUG
-    case dev = "Dev"
-    #endif
 
     var endpoint: URL {
-        switch self {
-        case .prod:
-            return URL(string: "https://raw.githubusercontent.com/halsab/Database/main/TatarBook/")!
-        #if DEBUG
-        case .dev:
-            return URL(string: "https://raw.githubusercontent.com/halsab/Database/dev/TatarBook/")!
-        #endif
-        }
+        URL(string: "https://raw.githubusercontent.com/halsab/Database/main/TatarBook/")!
     }
 }
 
@@ -25,41 +19,185 @@ struct CourseHTTPError: Error {
     let status: Int
 }
 
+// Test transports observe the same freshness and absolute deadline as URLSession.
+typealias CourseFetch = @Sendable (String, Bool, ContinuousClock.Instant) async throws -> Data
+
+#if DEBUG && canImport(OSLog)
+private final class CourseMetricsDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let source: ReadingDataSource
+
+    init(source: ReadingDataSource) { self.source = source }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        let path = task.originalRequest?.url?.path ?? ""
+        let file = path.components(separatedBy: "/TatarBook/").last ?? ""
+        func milliseconds(_ from: Date?, _ to: Date?) -> String {
+            guard let from, let to else { return "n/a" }
+            return String(format: "%.1f", to.timeIntervalSince(from) * 1_000)
+        }
+        for item in metrics.transactionMetrics {
+            let name = item.networkProtocolName ?? ""
+            let protocolName = ["h2", "h3", "http/1.1", "http/1.0"].contains(name) ? name : "unknown"
+            AppLog.network.debug("source=\(source.rawValue) file=\(AppLog.fileName(file)) protocol=\(protocolName) reused=\(item.isReusedConnection) fetchType=\(item.resourceFetchType.rawValue) dnsMs=\(milliseconds(item.domainLookupStartDate, item.domainLookupEndDate)) tlsMs=\(milliseconds(item.secureConnectionStartDate, item.secureConnectionEndDate)) ttfbMs=\(milliseconds(item.requestEndDate, item.responseStartDate)) transferMs=\(milliseconds(item.responseStartDate, item.responseEndDate)) wireBytes=\(item.countOfResponseBodyBytesReceived) decodedBytes=\(item.countOfResponseBodyBytesAfterDecoding)")
+        }
+    }
+}
+#endif
+
+/// One session per source; core and library use the same connection pool but
+/// their actors never block one another on decoding or disk installation.
+private struct CourseTransport: Sendable {
+    let source: ReadingDataSource
+    let session: URLSession
+    let fetchOverride: CourseFetch?
+    let duration: Duration
+    private static let maxAttempts = 3
+
+    init(source: ReadingDataSource, duration: Duration, fetchOverride: CourseFetch?) {
+        self.source = source
+        self.duration = duration
+        self.fetchOverride = fetchOverride
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.timeoutIntervalForRequest = 10
+        // The operation has an absolute deadline, even when fragmented network
+        // traffic keeps the idle timer alive. Allow a slow resource to use its
+        // remaining share of the operation budget, rather than a fixed 20s cap.
+        config.timeoutIntervalForResource = max(0.001, Self.seconds(duration))
+        #if DEBUG && canImport(OSLog)
+        session = URLSession(configuration: config, delegate: CourseMetricsDelegate(source: source), delegateQueue: nil)
+        #else
+        session = URLSession(configuration: config)
+        #endif
+    }
+
+    private static func seconds(_ duration: Duration) -> Double {
+        let parts = duration.components
+        return Double(parts.seconds) + Double(parts.attoseconds) / 1e18
+    }
+
+    func deadline() -> ContinuousClock.Instant { ContinuousClock.now + duration }
+
+    static func check(_ deadline: ContinuousClock.Instant) throws {
+        try Task.checkCancellation()
+        guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
+    }
+
+    private func download(_ path: String, fresh: Bool, deadline: ContinuousClock.Instant) async throws -> Data {
+        var url = path.split(separator: "/").reduce(source.endpoint) { $0.appendingPathComponent(String($1)) }
+        if fresh, var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            // Recover only once from a stale intermediary representation. The
+            // manifest's exact SHA-256 remains authoritative.
+            components.queryItems = [URLQueryItem(name: "retry", value: UUID().uuidString)]
+            if let freshURL = components.url { url = freshURL }
+        }
+        try Self.check(deadline)
+        let remaining = Self.seconds(deadline - ContinuousClock.now)
+        guard remaining > 0 else { throw URLError(.timedOut) }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData,
+                                 timeoutInterval: min(10, remaining))
+        // The manifest is the only mutable object in a new publication. Do not
+        // trust a locally fresh or unvalidated representation of it on a check.
+        if path == "manifest.json" || fresh { request.setValue("no-cache", forHTTPHeaderField: "Cache-Control") }
+        let (data, response) = try await session.data(for: request)
+        guard let status = (response as? HTTPURLResponse)?.statusCode else { throw URLError(.badServerResponse) }
+        AppLog.network.debug("source=\(source.rawValue) file=\(AppLog.fileName(path)) HTTP=\(status) bytes=\(data.count) fresh=\(fresh)")
+        guard status == 200 else { throw CourseHTTPError(status: status) }
+        return data
+    }
+
+    private static func transient(_ error: Error) -> Bool {
+        // Do not automatically hammer a rate-limited endpoint (429).
+        if let http = error as? CourseHTTPError { return http.status == 408 || (500...599).contains(http.status) }
+        if let url = error as? URLError {
+            switch url.code {
+            case .timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost, .dnsLookupFailed, .resourceUnavailable:
+                return true
+            default: return false
+            }
+        }
+        return false
+    }
+
+    private func fetchOnce(_ path: String, fresh: Bool, deadline: ContinuousClock.Instant,
+                           customFetch: CourseFetch?) async throws -> Data {
+        try Self.check(deadline)
+        // URLSession's async transfer responds to task cancellation. The timer
+        // races the entire transfer, not just inactivity, and the task group
+        // drains both children before returning. Injected test transports should
+        // similarly cooperate with cancellation.
+        return try await withThrowingTaskGroup(of: Data.self) { group in
+            group.addTask {
+                if let fetch = customFetch ?? self.fetchOverride { return try await fetch(path, fresh, deadline) }
+                return try await self.download(path, fresh: fresh, deadline: deadline)
+            }
+            group.addTask {
+                try await ContinuousClock().sleep(until: deadline)
+                throw URLError(.timedOut)
+            }
+            defer { group.cancelAll() }
+            guard let data = try await group.next() else { throw URLError(.timedOut) }
+            try Self.check(deadline)
+            return data
+        }
+    }
+
+    func fetch(_ path: String, fresh: Bool, deadline: ContinuousClock.Instant,
+               using customFetch: CourseFetch? = nil) async throws -> Data {
+        for attempt in 1...Self.maxAttempts {
+            try Self.check(deadline)
+            let started = AppLog.startTime()
+            let bypass = fresh || attempt > 1
+            AppLog.network.debug("source=\(source.rawValue) file=\(AppLog.fileName(path)) attempt=\(attempt)/\(Self.maxAttempts) fresh=\(bypass)")
+            do {
+                let bytes = try await fetchOnce(path, fresh: bypass, deadline: deadline, customFetch: customFetch)
+                AppLog.network.info("file=\(AppLog.fileName(path)) attempt=\(attempt) received=\(bytes.count) elapsed=\(AppLog.elapsed(since: started))")
+                return bytes
+            } catch {
+                try Task.checkCancellation()
+                let delay: Duration = attempt == 1 ? .milliseconds(300) : .milliseconds(900)
+                let retry = attempt < Self.maxAttempts && Self.transient(error) && ContinuousClock.now + delay < deadline
+                AppLog.network.log(retry ? .warning : .error, "file=\(AppLog.fileName(path)) attempt=\(attempt) elapsed=\(AppLog.elapsed(since: started)) retry=\(retry)", error: error)
+                guard retry else { throw error }
+                try await Task.sleep(for: delay)
+            }
+        }
+        throw URLError(.timedOut)
+    }
+
+    static func publishedBodyMissing(_ error: Error) -> Bool {
+        guard let error = error as? CourseHTTPError else { return false }
+        return error.status == 404 || error.status == 410
+    }
+}
+
 // Disk reads, validation and package installation are isolated from the UI.
 actor CourseLoader {
     let source: ReadingDataSource
     nonisolated let store: CourseStore
-    private let session: URLSession
-    private let libraryStore: LibraryWorkStore
-    private let fetchOverride: (@Sendable (String) async throws -> Data)?
-    private typealias Fetch = (String, Bool, ContinuousClock.Instant) async throws -> Data
-    private static let maxAttempts = 3
-    private static let maxUpdateDuration: Duration = .seconds(45)
+    private let transport: CourseTransport
+    private nonisolated let libraryResolver: LibraryWorkResolver
+    private static let maxConcurrentFiles = 3
 
     private struct Snapshot {
-        let archive: CourseArchive
+        let archive: VerifiedCourseArchive
         let course: Course
     }
 
     private var snapshot: Snapshot?
 
-    private struct WorkFlight {
-        let id: UUID
-        let task: Task<Void, Never>
-        var waiters: [UUID: CheckedContinuation<Data, Error>]
-    }
-    private var workFlights: [String: WorkFlight] = [:]
-
     init(source: ReadingDataSource, directory: URL = .applicationSupportDirectory,
-         fetch: (@Sendable (String) async throws -> Data)? = nil) {
+         fetch: (@Sendable (String) async throws -> Data)? = nil,
+         fetchRequest: CourseFetch? = nil, maxUpdateDuration: Duration = .seconds(45)) {
         self.source = source
         store = CourseStore(source: source, directory: directory)
-        libraryStore = LibraryWorkStore(source: source, directory: directory)
-        fetchOverride = fetch
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 10
-        config.timeoutIntervalForResource = 20
-        session = URLSession(configuration: config)
+        let fetchOverride: CourseFetch?
+        if let fetchRequest { fetchOverride = fetchRequest }
+        else if let fetch { fetchOverride = { path, _, _ in try await fetch(path) } }
+        else { fetchOverride = nil }
+        let transport = CourseTransport(source: source, duration: maxUpdateDuration, fetchOverride: fetchOverride)
+        self.transport = transport
+        libraryResolver = LibraryWorkResolver(transport: transport, store: LibraryWorkStore(source: source, directory: directory))
     }
 
     func cachedCourse() -> Course? {
@@ -72,105 +210,279 @@ actor CourseLoader {
             AppLog.cache.debug("source=\(source.rawValue) memory hit package=\(snapshot.archive.manifest.version)")
             return
         }
+        let interval = AppLog.course.beginInterval("Cache hydration")
+        defer { AppLog.course.endInterval(interval) }
+        let start = AppLog.startTime()
         do {
-            let archive = try store.read()
-            let course = try archive.validated()
-            snapshot = Snapshot(archive: archive, course: course)
-            AppLog.cache.info("source=\(source.rawValue) disk hit package=\(archive.manifest.version)")
+            let loaded = try store.load()
+            snapshot = Snapshot(archive: loaded.archive, course: loaded.course)
+            AppLog.cache.info("source=\(source.rawValue) disk hit package=\(loaded.archive.manifest.version) elapsed=\(AppLog.elapsed(since: start))")
         } catch {
             AppLog.cache.log((error as? CocoaError)?.code == .fileReadNoSuchFile ? .debug : .warning,
-                             "source=\(source.rawValue) no usable disk package", error: error)
+                             "source=\(source.rawValue) no usable disk package elapsed=\(AppLog.elapsed(since: start))", error: error)
         }
     }
 
-    private func download(_ path: String, fresh: Bool, deadline: ContinuousClock.Instant) async throws -> Data {
-        var url = path.split(separator: "/").reduce(source.endpoint) { $0.appendingPathComponent(String($1)) }
-        if fresh, var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
-            // CDN branch caches can briefly disagree. Only recovery requests
-            // bypass them; the manifest's exact SHA-256 remains authoritative.
-            components.queryItems = [URLQueryItem(name: "retry", value: UUID().uuidString)]
-            if let freshURL = components.url { url = freshURL }
-        }
-        let remaining = (deadline - ContinuousClock.now).components
-        let seconds = Double(remaining.seconds) + Double(remaining.attoseconds) / 1e18
-        guard seconds > 0 else { throw URLError(.timedOut) }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData,
-                                 timeoutInterval: min(10, seconds))
-        if fresh { request.setValue("no-cache", forHTTPHeaderField: "Cache-Control") }
-        let (data, response) = try await session.data(for: request)
-        guard let status = (response as? HTTPURLResponse)?.statusCode else { throw URLError(.badServerResponse) }
-        AppLog.network.debug("source=\(source.rawValue) file=\(AppLog.fileName(path)) HTTP=\(status) bytes=\(data.count) fresh=\(fresh)")
-        guard status == 200 else { throw CourseHTTPError(status: status) }
-        return data
+    nonisolated func loadLibraryWork(_ descriptor: LibraryWorkDescriptor, course: Course) async throws -> LibraryWork {
+        try await libraryResolver.load(descriptor, course: course)
     }
 
-    private static func transient(_ error: Error) -> Bool {
-        // Avoid hammering a rate-limited endpoint (429). Permanent status
-        // codes need an explicit later retry, not an automatic loop.
-        if let http = error as? CourseHTTPError { return http.status == 408 || (500...599).contains(http.status) }
-        if let url = error as? URLError {
-            switch url.code {
-            case .timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost, .dnsLookupFailed, .resourceUnavailable:
-                return true
-            default: return false
+    // AppManager presents cachedCourse first, then starts this exact update.
+    // Avoid repeating a failed (possibly expensive) disk validation in the same
+    // transaction; independent calls still recover a newly available disk cache.
+    func update(usingHydratedCache: Bool = false) async throws -> Course {
+        try await update(fetching: nil, usingHydratedCache: usingHydratedCache)
+    }
+
+    func update(fetch: @escaping @Sendable (String) async throws -> Data) async throws -> Course {
+        try await update(fetching: { path, _, _ in try await fetch(path) }, usingHydratedCache: false)
+    }
+
+    private enum CoherenceFailure: Error {
+        case staleManifest
+        case bodyMissing(CourseHTTPError)
+        case checksum
+
+        var publicError: Error {
+            switch self {
+            case .staleManifest: return CourseError.staleVersion
+            case let .bodyMissing(error): return error
+            case .checksum: return CourseError.invalidDownload
             }
         }
-        return false
     }
 
-    private func fetchFile(_ path: String, fresh: Bool, deadline: ContinuousClock.Instant,
-                           fetch: Fetch) async throws -> Data {
-        for attempt in 1...Self.maxAttempts {
-            try Task.checkCancellation()
-            guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
-            let started = AppLog.startTime()
-            AppLog.network.debug("source=\(source.rawValue) file=\(AppLog.fileName(path)) attempt=\(attempt)/\(Self.maxAttempts) fresh=\(fresh || attempt > 1)")
+    private func update(fetching fetch: CourseFetch?, usingHydratedCache: Bool) async throws -> Course {
+        try Task.checkCancellation()
+        let deadline = transport.deadline()
+        let start = AppLog.startTime()
+        let interval = AppLog.course.beginInterval("Course update")
+        defer { AppLog.course.endInterval(interval) }
+        AppLog.course.info("source=\(source.rawValue) update begin")
+        defer { AppLog.course.info("source=\(source.rawValue) update ended elapsed=\(AppLog.elapsed(since: start))") }
+        if !usingHydratedCache { readCacheIfNeeded() }
+        var staged: [String: VerifiedFile] = [:]
+        for recovery in [false, true] {
+            let manifest = try await fetchManifest(fetch, fresh: recovery, deadline: deadline)
             do {
-                let data = try await fetch(path, fresh || attempt > 1, deadline)
-                try Task.checkCancellation()
-                guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
-                AppLog.network.info("file=\(AppLog.fileName(path)) attempt=\(attempt) received=\(data.count) elapsed=\(AppLog.elapsed(since: started))")
-                return data
-            } catch {
-                try Task.checkCancellation()
-                let delay: Duration = attempt == 1 ? .milliseconds(300) : .milliseconds(900)
-                let retry = attempt < Self.maxAttempts && Self.transient(error) && ContinuousClock.now + delay < deadline
-                AppLog.network.log(retry ? .warning : .error, "file=\(AppLog.fileName(path)) attempt=\(attempt) elapsed=\(AppLog.elapsed(since: started)) retry=\(retry)", error: error)
-                guard retry else { throw error }
-                try await Task.sleep(for: delay)
+                return try await install(manifest, fetch: fetch, fresh: recovery, deadline: deadline, staged: &staged)
+            } catch let failure as CoherenceFailure {
+                guard !recovery else { throw failure.publicError }
+                AppLog.course.warning("publication representations disagree; refreshing manifest once")
             }
         }
-        AppLog.network.fault("retry loop ended without a result")
-        throw URLError(.timedOut)
+        throw CourseError.invalidDownload
     }
 
-    /// The caller passes the exact visible course snapshot, which may be older
-    /// than a background-installed catalogue. Never fetch a different work body.
-    func loadLibraryWork(_ descriptor: LibraryWorkDescriptor, course: Course) async throws -> LibraryWork {
-        AppLog.library.info("source=\(source.rawValue) open requested")
+    private func fetchManifest(_ fetch: CourseFetch?, fresh: Bool, deadline: ContinuousClock.Instant) async throws -> Manifest {
+        let metadata = try await transport.fetch("manifest.json", fresh: fresh, deadline: deadline, using: fetch)
+        do {
+            let manifest = try JSONDecoder().decode(Manifest.self, from: metadata)
+            try manifest.validate()
+            try CourseTransport.check(deadline)
+            AppLog.course.info("manifest validated package=\(manifest.version) files=\(manifest.files.count) versions=\(manifest.files.map { "\($0.name.rawValue):\($0.version)" }.joined(separator: ","))")
+            return manifest
+        } catch {
+            AppLog.course.error("manifest rejected", error: error)
+            throw error
+        }
+    }
+
+    // The only same-version descriptor change permitted is the exact migration
+    // from the mutable legacy name to its content-addressed URL.
+    private func validateAdvance(_ manifest: Manifest, from old: Manifest, allowCoherenceRetry: Bool) throws {
+        if manifest == old { return }
+        guard let nextVersion = CourseVersion(manifest.version),
+              let previousVersion = CourseVersion(old.version) else { throw CourseError.staleVersion }
+        if nextVersion < previousVersion && allowCoherenceRetry { throw CoherenceFailure.staleManifest }
+        guard nextVersion > previousVersion,
+              old.file(.library) == nil || manifest.file(.library) != nil else { throw CourseError.staleVersion }
+        for entry in manifest.files {
+            guard let prior = old.file(entry.name), prior != entry else { continue }
+            let legacy = prior.name.rawValue + ".json"
+            let immutable = "content/\(entry.name.rawValue)/\(entry.sha256).json"
+            if prior.path == legacy, entry.path == immutable,
+               prior.sha256 == entry.sha256, prior.version == entry.version { continue }
+            // Never go back to a moving path after the immutable contract.
+            guard prior.path == legacy || entry.path == immutable,
+                  let next = CourseVersion(entry.version), let previous = CourseVersion(prior.version),
+                  next > previous else { throw CourseError.staleVersion }
+        }
+    }
+
+    private struct DownloadResult: Sendable {
+        let entry: Manifest.File
+        let result: Result<VerifiedFile, Error>
+    }
+
+    private func downloadChanged(_ entries: [Manifest.File], fetch: CourseFetch?, fresh: Bool,
+                                 deadline: ContinuousClock.Instant, staged: inout [String: VerifiedFile]) async throws {
+        let transport = transport
+        // Capture successes even when a sibling's representation is stale, so
+        // the bounded recovery never re-downloads verified unchanged bytes.
+        var failures: [String: Error] = [:]
+        let download: @Sendable (Manifest.File) async -> DownloadResult = { entry in
+            do {
+                let bytes = try await transport.fetch(entry.path, fresh: fresh, deadline: deadline, using: fetch)
+                try CourseTransport.check(deadline)
+                let file = try VerifiedFile(bytes, expectedSHA256: entry.sha256)
+                try CourseTransport.check(deadline)
+                return DownloadResult(entry: entry, result: .success(file))
+            } catch { return DownloadResult(entry: entry, result: .failure(error)) }
+        }
+        await withTaskGroup(of: DownloadResult.self) { group in
+            var iterator = entries.makeIterator()
+            for _ in 0..<min(Self.maxConcurrentFiles, entries.count) {
+                guard let entry = iterator.next() else { break }
+                group.addTask { await download(entry) }
+            }
+            while let result = await group.next() {
+                switch result.result {
+                case let .success(file):
+                    staged[result.entry.sha256] = file
+                    AppLog.course.info("file=\(result.entry.name.rawValue) version=\(result.entry.version) SHA256 OK bytes=\(file.data.count)")
+                case let .failure(error): failures[result.entry.path] = error
+                }
+                if Task.isCancelled { group.cancelAll() }
+                else if let entry = iterator.next() { group.addTask { await download(entry) } }
+            }
+        }
+        try CourseTransport.check(deadline)
+        for entry in entries {
+            guard let error = failures[entry.path] else { continue }
+            if let courseError = error as? CourseError, case .invalidDownload = courseError { throw CoherenceFailure.checksum }
+            if CourseTransport.publishedBodyMissing(error), let http = error as? CourseHTTPError { throw CoherenceFailure.bodyMissing(http) }
+            throw error
+        }
+    }
+
+    private func install(_ manifest: Manifest, fetch: CourseFetch?, fresh: Bool, deadline: ContinuousClock.Instant,
+                         staged: inout [String: VerifiedFile]) async throws -> Course {
+        let cached = snapshot
+        if let cached {
+            if cached.archive.manifest == manifest { return cached.course }
+            try validateAdvance(manifest, from: cached.archive.manifest, allowCoherenceRetry: true)
+        }
+
+        // Reuse by component identity and verified hash, not the URL: the same
+        // bytes remain valid when a legacy mutable path becomes immutable.
+        var files: [String: VerifiedFile] = [:]
+        var pending: [Manifest.File] = []
+        for entry in manifest.files {
+            if let prior = cached?.archive.manifest.file(entry.name), prior.sha256 == entry.sha256,
+               let file = cached?.archive.files[prior.path] {
+                files[entry.path] = file
+            } else if let file = staged[entry.sha256] {
+                files[entry.path] = file
+            } else {
+                pending.append(entry)
+            }
+        }
+        if !pending.isEmpty {
+            try await downloadChanged(pending, fetch: fetch, fresh: fresh, deadline: deadline, staged: &staged)
+            for entry in pending {
+                guard let file = staged[entry.sha256] else { throw CourseError.invalidDownload }
+                files[entry.path] = file
+            }
+        }
+        try CourseTransport.check(deadline)
+
+        // Actor reentrancy: another transaction may have committed while these
+        // independent transfers were suspended. Recheck monotonic versions
+        // against the *current* snapshot. A newer coherent package may win;
+        // never roll back a component or an entire package.
+        if let current = snapshot {
+            if current.archive.manifest == manifest { return current.course }
+            try validateAdvance(manifest, from: current.archive.manifest, allowCoherenceRetry: false)
+        }
+        let archive = try VerifiedCourseArchive(manifest: manifest, files: files)
+        let interval = AppLog.course.beginInterval("Course installation")
+        defer { AppLog.course.endInterval(interval) }
+        let course = try store.install(archive, reusing: snapshot?.course) {
+            try CourseTransport.check(deadline)
+        }
+        snapshot = Snapshot(archive: archive, course: course)
+        AppLog.course.notice("installed package=\(manifest.version) roots=\(course.book.content.count) tests=\(course.tests.content.count) words=\(course.dictionary.content.count)")
+        return course
+    }
+}
+
+/// A work flight spans transfer, verification, decoding and atomic install.
+/// All waiters share bytes; cross-package semantic validation is per visible
+/// snapshot because its dictionary and reserved IDs may differ.
+private actor LibraryWorkResolver {
+    private let transport: CourseTransport
+    private let store: LibraryWorkStore
+
+    private struct ResolvedKey: Hashable {
+        let descriptor: LibraryWorkDescriptor
+        let manifest: Manifest
+    }
+
+    private struct Waiter {
+        let descriptor: LibraryWorkDescriptor
+        let course: Course
+        let continuation: CheckedContinuation<LibraryWork, Error>
+    }
+
+    private struct Flight {
+        let id: UUID
+        let task: Task<Void, Never>
+        var waiters: [UUID: Waiter]
+    }
+
+    private var flights: [String: Flight] = [:]
+    // Bound fully resolved in-memory copies. Offline verified bodies remain on
+    // disk independently of this tiny cache.
+    private var resolved: [(key: ResolvedKey, work: LibraryWork)] = []
+    private static let maxResolved = 2
+
+    init(transport: CourseTransport, store: LibraryWorkStore) {
+        self.transport = transport
+        self.store = store
+    }
+
+    private func remember(_ work: LibraryWork, for key: ResolvedKey) {
+        resolved.removeAll { $0.key == key }
+        resolved.append((key, work))
+        if resolved.count > Self.maxResolved { resolved.removeFirst() }
+    }
+
+    private func cached(_ key: ResolvedKey) -> LibraryWork? {
+        guard let index = resolved.firstIndex(where: { $0.key == key }) else { return nil }
+        let hit = resolved.remove(at: index)
+        resolved.append(hit)
+        return hit.work
+    }
+
+    private func resolve(_ payload: LibraryWorkPayload, descriptor: LibraryWorkDescriptor, course: Course) throws -> LibraryWork {
+        let key = ResolvedKey(descriptor: descriptor, manifest: course.manifest)
+        if let work = cached(key) { return work }
+        return try course.resolveLibraryWork(payload, descriptor: descriptor)
+    }
+
+    func load(_ descriptor: LibraryWorkDescriptor, course: Course) async throws -> LibraryWork {
         do {
             try Task.checkCancellation()
             try descriptor.validate()
             guard course.containsLibraryDescriptor(descriptor) else { throw CourseError.invalidContent }
-            func resolve(_ data: Data) throws -> LibraryWork {
-                guard CourseArchive.checksum(data) == descriptor.sha256 else { throw CourseError.invalidDownload }
-                let payload = try JSONDecoder().decode(LibraryWorkPayload.self, from: data)
-                let work = try course.resolveLibraryWork(payload, descriptor: descriptor)
-                AppLog.library.info("version=\(descriptor.version) validated bytes=\(data.count) sections=\(work.sections.count) links=\(work.links.count)")
+            let key = ResolvedKey(descriptor: descriptor, manifest: course.manifest)
+            if let work = cached(key) {
+                try Task.checkCancellation()
                 return work
             }
-            if let bytes = try? libraryStore.read(descriptor), CourseArchive.checksum(bytes) == descriptor.sha256 {
-                AppLog.library.info("work cache hit bytes=\(bytes.count)")
+            // A flight is registered before any suspension and retained through
+            // installation. A later caller cannot slip into a cache-miss gap.
+            if flights[descriptor.sha256] == nil, let file = try? store.readVerified(descriptor) {
+                let payload = try JSONDecoder().decode(LibraryWorkPayload.self, from: file.data)
+                let work = try resolve(payload, descriptor: descriptor, course: course)
                 try Task.checkCancellation()
-                return try resolve(bytes)
+                remember(work, for: key)
+                AppLog.library.info("work cache hit bytes=\(file.data.count)")
+                return work
             }
-            AppLog.library.debug("work cache miss or checksum mismatch; fetching")
-            let bytes = try await sharedLibraryBytes(descriptor)
+            let work = try await sharedWork(descriptor, course: course)
             try Task.checkCancellation()
-            let work = try resolve(bytes)
-            try Task.checkCancellation()
-            try libraryStore.install(bytes, descriptor: descriptor)
-            AppLog.library.notice("work cache installed bytes=\(bytes.count)")
             return work
         } catch {
             AppLog.library.log(Task.isCancelled || error is CancellationError ? .info : .error,
@@ -179,154 +491,93 @@ actor CourseLoader {
         }
     }
 
-    private func sharedLibraryBytes(_ descriptor: LibraryWorkDescriptor) async throws -> Data {
+    private func sharedWork(_ descriptor: LibraryWorkDescriptor, course: Course) async throws -> LibraryWork {
         let key = descriptor.sha256
-        let waiter = UUID()
+        let waiterID = UUID()
         return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<LibraryWork, Error>) in
                 guard !Task.isCancelled else { continuation.resume(throwing: CancellationError()); return }
-                if var flight = workFlights[key] {
-                    flight.waiters[waiter] = continuation
-                    workFlights[key] = flight
+                let waiter = Waiter(descriptor: descriptor, course: course, continuation: continuation)
+                if var flight = flights[key] {
+                    flight.waiters[waiterID] = waiter
+                    flights[key] = flight
                 } else {
                     let flightID = UUID()
                     let task = Task { [self] in
                         do {
-                            let data = try await downloadLibraryBytes(descriptor)
-                            finishWorkFlight(key, id: flightID, result: .success(data))
-                        } catch { finishWorkFlight(key, id: flightID, result: .failure(error)) }
+                            let deadline = transport.deadline()
+                            let file = try await download(descriptor, deadline: deadline)
+                            try CourseTransport.check(deadline)
+                            try finish(key, id: flightID, file: file, deadline: deadline)
+                        } catch { fail(key, id: flightID, error: error) }
                     }
-                    workFlights[key] = WorkFlight(id: flightID, task: task, waiters: [waiter: continuation])
+                    flights[key] = Flight(id: flightID, task: task, waiters: [waiterID: waiter])
                 }
             }
         } onCancel: {
-            Task { await self.cancelWorkWaiter(key, waiter: waiter) }
+            Task { await self.cancelWaiter(key, waiter: waiterID) }
         }
     }
 
-    private func finishWorkFlight(_ key: String, id: UUID, result: Result<Data, Error>) {
-        guard let flight = workFlights[key], flight.id == id else { return }
-        workFlights.removeValue(forKey: key)
-        for continuation in flight.waiters.values { continuation.resume(with: result) }
+    private func download(_ descriptor: LibraryWorkDescriptor, deadline: ContinuousClock.Instant) async throws -> VerifiedFile {
+        for fresh in [false, true] {
+            do {
+                let bytes = try await transport.fetch(descriptor.path, fresh: fresh, deadline: deadline)
+                let file = try VerifiedFile(bytes, expectedSHA256: descriptor.sha256)
+                try CourseTransport.check(deadline)
+                return file
+            } catch {
+                try Task.checkCancellation()
+                let invalidHash: Bool
+                if let error = error as? CourseError, case .invalidDownload = error { invalidHash = true }
+                else { invalidHash = false }
+                guard !fresh, invalidHash || CourseTransport.publishedBodyMissing(error) else { throw error }
+            }
+        }
+        throw CourseError.invalidDownload
     }
 
-    private func cancelWorkWaiter(_ key: String, waiter: UUID) {
-        guard var flight = workFlights[key], let continuation = flight.waiters.removeValue(forKey: waiter) else { return }
+    private func finish(_ key: String, id: UUID, file: VerifiedFile, deadline: ContinuousClock.Instant) throws {
+        guard let flight = flights[key], flight.id == id else { return }
+        try CourseTransport.check(deadline)
+        let payload = try JSONDecoder().decode(LibraryWorkPayload.self, from: file.data)
+        var successes: [(Waiter, ResolvedKey, LibraryWork)] = []
+        var failures: [(Waiter, Error)] = []
+        var validated: [ResolvedKey: LibraryWork] = [:]
+        for waiter in flight.waiters.values {
+            let lookup = ResolvedKey(descriptor: waiter.descriptor, manifest: waiter.course.manifest)
+            do {
+                let work: LibraryWork
+                if let prior = validated[lookup] { work = prior }
+                else { work = try resolve(payload, descriptor: waiter.descriptor, course: waiter.course) }
+                validated[lookup] = work
+                successes.append((waiter, lookup, work))
+            } catch { failures.append((waiter, error)) }
+        }
+        try CourseTransport.check(deadline)
+        if let first = successes.first {
+            // Install only after at least one exact visible snapshot validated.
+            try store.install(file, descriptor: first.0.descriptor)
+            AppLog.library.notice("work cache installed bytes=\(file.data.count)")
+            for (_, lookup, work) in successes { remember(work, for: lookup) }
+        }
+        flights.removeValue(forKey: key)
+        for (waiter, _, work) in successes { waiter.continuation.resume(returning: work) }
+        for (waiter, error) in failures { waiter.continuation.resume(throwing: error) }
+    }
+
+    private func fail(_ key: String, id: UUID, error: Error) {
+        guard let flight = flights[key], flight.id == id else { return }
+        flights.removeValue(forKey: key)
+        for waiter in flight.waiters.values { waiter.continuation.resume(throwing: error) }
+    }
+
+    private func cancelWaiter(_ key: String, waiter id: UUID) {
+        guard var flight = flights[key], let waiter = flight.waiters.removeValue(forKey: id) else { return }
         if flight.waiters.isEmpty {
             flight.task.cancel()
-            workFlights.removeValue(forKey: key)
-        } else { workFlights[key] = flight }
-        continuation.resume(throwing: CancellationError())
-    }
-
-    private func downloadLibraryBytes(_ descriptor: LibraryWorkDescriptor) async throws -> Data {
-        let deadline = ContinuousClock.now + Self.maxUpdateDuration
-        let fetch: Fetch
-        if let fetchOverride { fetch = { path, _, _ in try await fetchOverride(path) } }
-        else { fetch = download }
-        let bytes = try await fetchFile(descriptor.path, fresh: false, deadline: deadline, fetch: fetch)
-        if CourseArchive.checksum(bytes) == descriptor.sha256 { return bytes }
-        let retry = try await fetchFile(descriptor.path, fresh: true, deadline: deadline, fetch: fetch)
-        guard CourseArchive.checksum(retry) == descriptor.sha256 else { throw CourseError.invalidDownload }
-        return retry
-    }
-
-    func update() async throws -> Course {
-        if let fetchOverride { return try await update(fetch: fetchOverride) }
-        return try await update(fetching: download)
-    }
-
-    func update(fetch: (String) async throws -> Data) async throws -> Course {
-        try await update(fetching: { path, _, _ in try await fetch(path) })
-    }
-
-    private func update(fetching fetch: Fetch) async throws -> Course {
-        try Task.checkCancellation()
-        let deadline = ContinuousClock.now + Self.maxUpdateDuration
-        let start = AppLog.startTime()
-        AppLog.course.info("source=\(source.rawValue) update begin deadline=\(Self.maxUpdateDuration)")
-        defer { AppLog.course.info("source=\(source.rawValue) update ended elapsed=\(AppLog.elapsed(since: start))") }
-        readCacheIfNeeded()
-        let manifest = try await fetchManifest(fetch, fresh: false, deadline: deadline)
-        // Keep only verified bytes across one publication-coherence recovery.
-        // Successfully fetched unchanged files are never downloaded twice.
-        var staged: [String: Data] = [:]
-        do {
-            return try await install(manifest, fetch: fetch, fresh: false, deadline: deadline, staged: &staged)
-        } catch CourseError.invalidDownload {
-            AppLog.course.warning("checksum mismatch, refetch manifest and retry once without CDN cache")
-            let latest = try await fetchManifest(fetch, fresh: true, deadline: deadline)
-            return try await install(latest, fetch: fetch, fresh: true, deadline: deadline, staged: &staged)
-        }
-    }
-
-    private func fetchManifest(_ fetch: Fetch, fresh: Bool, deadline: ContinuousClock.Instant) async throws -> Manifest {
-        let metadata = try await fetchFile("manifest.json", fresh: fresh, deadline: deadline, fetch: fetch)
-        do {
-            let manifest = try JSONDecoder().decode(Manifest.self, from: metadata)
-            try manifest.validate()
-            try Task.checkCancellation()
-            AppLog.course.info("manifest validated package=\(manifest.version) files=\(manifest.files.count) versions=\(manifest.files.map { "\($0.path):\($0.version)" }.joined(separator: ","))")
-            return manifest
-        } catch {
-            AppLog.course.error("manifest rejected", error: error)
-            throw error
-        }
-    }
-
-    private func install(_ manifest: Manifest, fetch: Fetch, fresh: Bool, deadline: ContinuousClock.Instant,
-                         staged: inout [String: Data]) async throws -> Course {
-        let cached = snapshot
-        if let old = cached {
-            if old.archive.manifest == manifest {
-                AppLog.course.info("package=\(manifest.version) unchanged; all files reused")
-                return old.course
-            }
-            guard let nextVersion = CourseVersion(manifest.version),
-                  let oldVersion = CourseVersion(old.archive.manifest.version),
-                  nextVersion > oldVersion,
-                  old.archive.manifest.file(.library) == nil || manifest.file(.library) != nil
-            else { throw CourseError.staleVersion }
-            for entry in manifest.files {
-                if let prior = old.archive.manifest.file(entry.name), prior != entry {
-                    guard let next = CourseVersion(entry.version), let previous = CourseVersion(prior.version),
-                          next > previous else { throw CourseError.staleVersion }
-                }
-            }
-        }
-
-        var files: [String: Data] = [:]
-        for entry in manifest.files {
-            try Task.checkCancellation()
-            if let bytes = cached?.archive.files[entry.path],
-               cached?.archive.manifest.file(entry.name)?.sha256 == entry.sha256 {
-                files[entry.path] = bytes
-                AppLog.cache.debug("file=\(entry.path) version=\(entry.version) reuse installed bytes=\(bytes.count)")
-            } else if let bytes = staged[entry.sha256] {
-                files[entry.path] = bytes
-                AppLog.cache.debug("file=\(entry.path) version=\(entry.version) reuse verified download bytes=\(bytes.count)")
-            } else {
-                let data = try await fetchFile(entry.path, fresh: fresh, deadline: deadline, fetch: fetch)
-                let hash = CourseArchive.checksum(data)
-                guard hash == entry.sha256 else {
-                    AppLog.course.warning("file=\(entry.path) version=\(entry.version) SHA256 mismatch expected=\(entry.sha256) got=\(hash)")
-                    throw CourseError.invalidDownload
-                }
-                staged[entry.sha256] = data
-                files[entry.path] = data
-                AppLog.course.info("file=\(entry.path) version=\(entry.version) SHA256 OK bytes=\(data.count)")
-            }
-        }
-        try Task.checkCancellation()
-        guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
-        // The atomic store install and snapshot publication execute on the actor.
-        // Another update that finished downloading first must not be overwritten.
-        guard snapshot?.archive.manifest == cached?.archive.manifest
-        else { throw CourseError.staleVersion }
-        let archive = CourseArchive(manifest: manifest, files: files)
-        let course = try store.install(archive)
-        snapshot = Snapshot(archive: archive, course: course)
-        AppLog.course.notice("installed package=\(manifest.version) roots=\(course.book.content.count) tests=\(course.tests.content.count) words=\(course.dictionary.content.count)")
-        return course
+            flights.removeValue(forKey: key)
+        } else { flights[key] = flight }
+        waiter.continuation.resume(throwing: CancellationError())
     }
 }

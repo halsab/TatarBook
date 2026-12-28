@@ -218,9 +218,9 @@ struct CourseContractRegression {
             }
             let actualManifest = try decoder.decode(Manifest.self, from: read("manifest.json"))
             try actualManifest.validate()
-            let actual = try decode(manifest: actualManifest, book: read("book.json"),
-                tests: read("test.json"), dictionary: read("dictionary.json"),
-                library: actualManifest.file(.library) == nil ? nil : read("library.json"))
+            let actual = try decode(manifest: actualManifest, book: read(actualManifest.file(.book)!.path),
+                tests: read(actualManifest.file(.test)!.path), dictionary: read(actualManifest.file(.dictionary)!.path),
+                library: actualManifest.file(.library).map { try read($0.path) })
             try verifyLibrary(actual, bodies: (actual.library?.works ?? []).map { try read($0.path) })
             for link in actual.book.links where link.kind == .test {
                 guard let test = actual.tests.content.first(where: { $0.id == link.to }),

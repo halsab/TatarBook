@@ -8,7 +8,7 @@ import SwiftUI
 @Observable
 final class AppManager {
     private(set) var course: Course?
-    private(set) var source: ReadingDataSource
+    let source: ReadingDataSource = .prod
     private(set) var isLoading = false
     private(set) var updateFailure: UpdateFailure?
     var tint: TintColor {
@@ -30,21 +30,23 @@ final class AppManager {
     @ObservationIgnored private var settingsWindows: Set<UUID> = []
     @ObservationIgnored private var request: Task<Void, Never>?
     @ObservationIgnored private var continuesOutsideSettings = false
-    @ObservationIgnored private var loaders: [ReadingDataSource: CourseLoader] = [:]
+    @ObservationIgnored private var loader: CourseLoader?
     @ObservationIgnored private var generation = UUID()
 
     init(defaults: UserDefaults = .standard,
          makeLoader: @escaping (ReadingDataSource) -> CourseLoader = { CourseLoader(source: $0) }) {
         self.defaults = defaults
         self.makeLoader = makeLoader
-        #if DEBUG
-        source = defaults.string(forKey: "course.source").flatMap(ReadingDataSource.init(rawValue:)) ?? .dev
-        #else
-        source = .prod
-        #endif
         tint = defaults.string(forKey: "storedTintColor").flatMap(TintColor.init(rawValue:)) ?? .blue
         scheme = defaults.string(forKey: "storedColorScheme").flatMap(AppColorScheme.init(rawValue:)) ?? .system
-        AppLog.app.debug("initialized source=\(source.rawValue) sourceStored=\(defaults.string(forKey: "course.source") != nil)")
+        AppLog.app.debug("initialized source=\(source.rawValue)")
+    }
+
+    private func activeLoader() -> CourseLoader {
+        if let loader { return loader }
+        let created = makeLoader(source)
+        loader = created
+        return created
     }
 
     func readingVersion(for type: FileType) -> String {
@@ -54,8 +56,7 @@ final class AppManager {
     func loadLibraryWork(descriptor: LibraryWorkDescriptor, course: Course, source: ReadingDataSource) async throws -> LibraryWork {
         try Task.checkCancellation()
         guard self.source == source else { throw CourseError.staleVersion }
-        let loader = loaders[source] ?? makeLoader(source)
-        loaders[source] = loader
+        let loader = activeLoader()
         let work = try await loader.loadLibraryWork(descriptor, course: course)
         try Task.checkCancellation()
         guard self.source == source else { throw CourseError.staleVersion }
@@ -106,8 +107,7 @@ final class AppManager {
         isLoading = true
         updateFailure = nil
         let token = generation
-        let loader = loaders[source] ?? makeLoader(source)
-        loaders[source] = loader
+        let loader = activeLoader()
         request = Task { [weak self] in
             let cached = await loader.cachedCourse()
             guard let self, self.generation == token, !Task.isCancelled else { return }
@@ -116,7 +116,7 @@ final class AppManager {
                 AppLog.app.notice("present cached package=\(cached.manifest.version)")
             }
             do {
-                let next = try await loader.update()
+                let next = try await loader.update(usingHydratedCache: true)
                 guard self.generation == token, !Task.isCancelled else { return }
                 // A cold-start update may finish after reading has begun.
                 // Keep the installed package on disk without replacing the visible
@@ -130,11 +130,6 @@ final class AppManager {
                 }
             } catch {
                 guard self.generation == token, !Task.isCancelled else { return }
-                if self.course == nil {
-                    let recovered = await loader.cachedCourse()
-                    guard self.generation == token, !Task.isCancelled else { return }
-                    if let recovered { self.course = recovered }
-                }
                 let failure = UpdateFailure(error)
                 self.updateFailure = failure
                 AppLog.app.error("update failed source=\(self.source.rawValue) category=\(failure.rawValue) hasCourse=\(self.course != nil)", error: error)
@@ -146,18 +141,6 @@ final class AppManager {
         }
     }
 
-    #if DEBUG
-    func selectReadingSource(_ next: ReadingDataSource) {
-        guard next != source else { return }
-        started = true
-        cancelUpdate()
-        course = nil
-        source = next
-        AppLog.app.notice("source changed to \(next.rawValue)")
-        defaults.set(next.rawValue, forKey: "course.source")
-        beginUpdate(continuesOutsideSettings: true)
-    }
-    #endif
 
     enum UpdateFailure: String {
         case network, notPublished, server, publication, storage
