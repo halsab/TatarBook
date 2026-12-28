@@ -693,7 +693,8 @@ struct CourseRegression {
         let refreshedStore = try moving.store.read().validated()
         precondition(refreshedStore.manifest == newer.manifest)
 
-        // Same manifest and bad bytes: do not loop/re-download the corrupt body.
+        // Same manifest and bad bytes: allow exactly one cache-bypass retry,
+        // then reject persistent corruption without replacing the archive.
         let corrupt = newLoader("stable-corruption")
         _ = try corrupt.store.install(archive)
         var corruptRequests: [String] = []
@@ -705,7 +706,7 @@ struct CourseRegression {
             }
             preconditionFailure("Accepted corrupt data")
         } catch CourseError.invalidDownload {}
-        precondition(corruptRequests == ["manifest.json", "test.json", "manifest.json"])
+        precondition(corruptRequests == ["manifest.json", "test.json", "manifest.json", "test.json"])
         let retained = await corrupt.cachedCourse()
         precondition(retained?.manifest == base)
         let retried = try await corrupt.update { path in
