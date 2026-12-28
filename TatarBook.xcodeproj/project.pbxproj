@@ -17,6 +17,8 @@
 		5F4DFC822848DC61004890C4 /* WordView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4DFC812848DC61004890C4 /* WordView.swift */; };
 		5F4DFC862848F736004890C4 /* DictionaryContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4DFC852848F736004890C4 /* DictionaryContentView.swift */; };
 		5F4DFC882849034E004890C4 /* TestContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4DFC872849034E004890C4 /* TestContentView.swift */; };
+		80EF0C9F67765E6587F84EF9 /* TestCategoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B06E153C082D553D8983B1E2 /* TestCategoryView.swift */; };
+		612F9B99F7F15AFEA5076D68 /* MixedTestSelectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06C63F8319465494ADA4CDD5 /* MixedTestSelectionView.swift */; };
 		5F4DFC8A28493F56004890C4 /* BookContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4DFC8928493F56004890C4 /* BookContentView.swift */; };
 		5F4DFC8D284949CA004890C4 /* TintColorPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4DFC8C284949CA004890C4 /* TintColorPicker.swift */; };
 		5F4DFC8F284949D7004890C4 /* ColorSchemePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4DFC8E284949D7004890C4 /* ColorSchemePicker.swift */; };
@@ -37,6 +39,9 @@
 		5F91098C27EB797700210E03 /* TabBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F91098B27EB797700210E03 /* TabBarView.swift */; };
 		5F91099127EB84DC00210E03 /* BookView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F91099027EB84DC00210E03 /* BookView.swift */; };
 		5FA5FB6B27F58230003F2ECE /* TestGameView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FA5FB6A27F58230003F2ECE /* TestGameView.swift */; };
+		7D5C7AAA305056039479863A /* QuizQuestionContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD9E5714828A506C89A7BC0A /* QuizQuestionContent.swift */; };
+		F70871AA4C9E542E9D3213CD /* QuizResultView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4484DBA5F78756D9B6E4B2F8 /* QuizResultView.swift */; };
+		7BB0D6A0AD9C5931868E461E /* QuizBottomBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE613BA3A896501A9007FD85 /* QuizBottomBar.swift */; };
 		5FA5FB6D27F58249003F2ECE /* TestGameViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FA5FB6C27F58249003F2ECE /* TestGameViewModel.swift */; };
 		5FA5FB7327F59FFF003F2ECE /* AnswerRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FA5FB7227F59FFF003F2ECE /* AnswerRowView.swift */; };
 		5FAA82EF27EE57A70015A60D /* DictionaryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FAA82EE27EE57A70015A60D /* DictionaryView.swift */; };
@@ -69,6 +74,8 @@
 		5F4DFC812848DC61004890C4 /* WordView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WordView.swift; sourceTree = "<group>"; };
 		5F4DFC852848F736004890C4 /* DictionaryContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictionaryContentView.swift; sourceTree = "<group>"; };
 		5F4DFC872849034E004890C4 /* TestContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestContentView.swift; sourceTree = "<group>"; };
+		B06E153C082D553D8983B1E2 /* TestCategoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestCategoryView.swift; sourceTree = "<group>"; };
+		06C63F8319465494ADA4CDD5 /* MixedTestSelectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MixedTestSelectionView.swift; sourceTree = "<group>"; };
 		5F4DFC8928493F56004890C4 /* BookContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookContentView.swift; sourceTree = "<group>"; };
 		5F4DFC8C284949CA004890C4 /* TintColorPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TintColorPicker.swift; sourceTree = "<group>"; };
 		5F4DFC8E284949D7004890C4 /* ColorSchemePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorSchemePicker.swift; sourceTree = "<group>"; };
@@ -90,6 +97,9 @@
 		5F91098B27EB797700210E03 /* TabBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabBarView.swift; sourceTree = "<group>"; };
 		5F91099027EB84DC00210E03 /* BookView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookView.swift; sourceTree = "<group>"; };
 		5FA5FB6A27F58230003F2ECE /* TestGameView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestGameView.swift; sourceTree = "<group>"; };
+		FD9E5714828A506C89A7BC0A /* QuizQuestionContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuizQuestionContent.swift; sourceTree = "<group>"; };
+		4484DBA5F78756D9B6E4B2F8 /* QuizResultView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuizResultView.swift; sourceTree = "<group>"; };
+		DE613BA3A896501A9007FD85 /* QuizBottomBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuizBottomBar.swift; sourceTree = "<group>"; };
 		5FA5FB6C27F58249003F2ECE /* TestGameViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestGameViewModel.swift; sourceTree = "<group>"; };
 		5FA5FB7227F59FFF003F2ECE /* AnswerRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnswerRowView.swift; sourceTree = "<group>"; };
 		5FAA82EE27EE57A70015A60D /* DictionaryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictionaryView.swift; sourceTree = "<group>"; };
@@ -301,6 +311,8 @@
 			isa = PBXGroup;
 			children = (
 				5F4DFC872849034E004890C4 /* TestContentView.swift */,
+				B06E153C082D553D8983B1E2 /* TestCategoryView.swift */,
+				06C63F8319465494ADA4CDD5 /* MixedTestSelectionView.swift */,
 				5FA5FB7227F59FFF003F2ECE /* AnswerRowView.swift */,
 				5F4DFC6E2846C452004890C4 /* TestSelectionRowView.swift */,
 			);
@@ -340,6 +352,9 @@
 			children = (
 				5FA5FB7127F59FE8003F2ECE /* ContentViews */,
 				5FA5FB6A27F58230003F2ECE /* TestGameView.swift */,
+				FD9E5714828A506C89A7BC0A /* QuizQuestionContent.swift */,
+				4484DBA5F78756D9B6E4B2F8 /* QuizResultView.swift */,
+				DE613BA3A896501A9007FD85 /* QuizBottomBar.swift */,
 				5FA5FB6C27F58249003F2ECE /* TestGameViewModel.swift */,
 			);
 			path = Content;
@@ -483,6 +498,9 @@
 				5FF2735B27EB9C4B0075A855 /* ContentModel.swift in Sources */,
 				5FF2735D27EB9FCA0075A855 /* TextContent.swift in Sources */,
 				5FA5FB6B27F58230003F2ECE /* TestGameView.swift in Sources */,
+				7D5C7AAA305056039479863A /* QuizQuestionContent.swift in Sources */,
+				F70871AA4C9E542E9D3213CD /* QuizResultView.swift in Sources */,
+				7BB0D6A0AD9C5931868E461E /* QuizBottomBar.swift in Sources */,
 				5F4DFC822848DC61004890C4 /* WordView.swift in Sources */,
 				5FA5FB6D27F58249003F2ECE /* TestGameViewModel.swift in Sources */,
 				5F4DFC762847FCF5004890C4 /* Word.swift in Sources */,
@@ -507,6 +525,8 @@
 				5F4DFC862848F736004890C4 /* DictionaryContentView.swift in Sources */,
 				5F7AB88D283F9F31003608B0 /* BookModel.swift in Sources */,
 				5F4DFC882849034E004890C4 /* TestContentView.swift in Sources */,
+				80EF0C9F67765E6587F84EF9 /* TestCategoryView.swift in Sources */,
+				612F9B99F7F15AFEA5076D68 /* MixedTestSelectionView.swift in Sources */,
 				5FF2736A27EBB8860075A855 /* ContentView.swift in Sources */,
 				5FF2737227ECC8FE0075A855 /* ListView.swift in Sources */,
 				5F7AB887283E7D87003608B0 /* DataManager.swift in Sources */,
