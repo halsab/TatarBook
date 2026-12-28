@@ -124,6 +124,28 @@ struct CourseContractRegression {
                     throw FixtureError.mismatch("Stable test link lost: \(link.from) -> \(link.to)")
                 }
             }
+            let references = InlineWordIndex(actual.book.links)
+            let anchored = actual.book.links.filter { $0.anchor != nil }
+            for link in anchored {
+                guard let anchor = link.anchor,
+                      let reference = references.references(blockID: link.from, paragraph: anchor.paragraph)
+                        .first(where: { $0.anchor == anchor }),
+                      reference.wordIDs.contains(link.to),
+                      let words = actual.words(for: reference),
+                      references.reference(for: reference.url)?.wordIDs == words.map(\.id)
+                else { throw FixtureError.mismatch("Published word route failed: " + link.from) }
+            }
+            // An unanchored association remains in CourseLink, but cannot
+            // independently cause an interactive link in the reader.
+            for link in actual.book.links where link.kind == .word && link.anchor == nil {
+                if !anchored.contains(where: { $0.from == link.from && $0.to == link.to && $0.surface == link.surface }),
+                   let existing = references.references(blockID: link.from, paragraph: 0).first(where: {
+                       $0.wordIDs.contains(link.to) && $0.surface == link.surface
+                   }) {
+                    throw FixtureError.mismatch("Unanchored word link became interactive: " + existing.surface)
+                }
+            }
+            print("PASS: \(anchored.count) authored word occurrence associations resolve to dictionary entries")
             print("PASS: candidate \(actual.manifest.version), \(actual.book.content.count) roots, \(actual.tests.content.count) tests, \(actual.dictionary.content.count) words")
         }
     }
