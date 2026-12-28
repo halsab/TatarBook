@@ -36,7 +36,7 @@ enum AppDebugLog {
             }
             // Field names are from our wire model; arbitrary dynamic keys are
             // redacted, while collection indices help find the failed record.
-            let safeKeys: Set<String> = ["manifest", "files", "schemaVersion", "version", "name", "path", "sha256", "content", "links", "id", "kind", "role", "title", "texts", "text", "list", "rule", "hTable", "vTable", "contents", "reveal", "revealFor", "from", "to", "surface", "anchor", "paragraph", "token", "questions", "options", "isCorrect", "context", "prompt", "explanation", "category", "topic", "level", "oldTatar", "tatar", "ru", "readingTt", "explanationTt"]
+            let safeKeys: Set<String> = ["manifest", "files", "schemaVersion", "version", "name", "path", "sha256", "content", "links", "id", "kind", "role", "title", "texts", "text", "list", "rule", "hTable", "vTable", "contents", "reveal", "revealFor", "from", "to", "surface", "anchor", "paragraph", "token", "questions", "options", "isCorrect", "context", "prompt", "explanation", "category", "topic", "level", "oldTatar", "tatar", "ru", "readingTt", "explanationTt", "library", "works", "author", "sections", "paragraphs", "original"]
             let fields = path.map { $0.intValue.map(String.init) ?? (safeKeys.contains($0.stringValue) ? $0.stringValue : "<key>") }
             return "DecodingError.\(kind) at \(fields.joined(separator: "."))"
         }
@@ -253,7 +253,9 @@ actor CourseLoader {
             }
             guard let nextVersion = CourseVersion(manifest.version),
                   let oldVersion = CourseVersion(old.archive.manifest.version),
-                  nextVersion > oldVersion else { throw CourseError.staleVersion }
+                  nextVersion > oldVersion,
+                  old.archive.manifest.file(.library) == nil || manifest.file(.library) != nil
+            else { throw CourseError.staleVersion }
             for entry in manifest.files {
                 if let prior = old.archive.manifest.file(entry.name), prior != entry {
                     guard let next = CourseVersion(entry.version), let previous = CourseVersion(prior.version),

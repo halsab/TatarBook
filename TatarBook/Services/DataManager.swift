@@ -40,8 +40,10 @@ struct CourseArchive: Codable {
         AppDebugLog.event("validate", "package=\(manifest.version) validating manifest and files")
         #endif
         try manifest.validate()
+        guard Set(files.keys) == Set(manifest.files.map(\.path)) else { throw CourseError.invalidDownload }
+        let library: LibraryModel? = manifest.file(.library) == nil ? nil : try decode(.library)
         let course = Course(manifest: manifest, book: try decode(.book),
-                            tests: try decode(.test), dictionary: try decode(.dictionary))
+                            tests: try decode(.test), dictionary: try decode(.dictionary), library: library)
         #if DEBUG
         AppDebugLog.event("validate", "package=\(manifest.version) cross-file validation roots=\(course.book.content.count) tests=\(course.tests.content.count) words=\(course.dictionary.content.count) links=\(course.book.links.count)")
         #endif
