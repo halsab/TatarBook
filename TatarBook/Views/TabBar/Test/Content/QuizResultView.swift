@@ -4,6 +4,7 @@ struct QuizResultView: View {
     let score: Int
     let total: Int
     let mistakes: [TestGameViewModel.Round]
+    let wordScope: QuizWordScope?
     let onRetry: () -> Void
     let onDone: () -> Void
 
@@ -31,7 +32,7 @@ struct QuizResultView: View {
                         let round = mistakes[index]
                         DisclosureGroup {
                             VStack(alignment: .leading, spacing: 16) {
-                                QuizQuestionContent(question: round.question)
+                                QuizQuestionContent(question: round.question, wordScope: wordScope)
                                 ForEach(round.options.filter { $0.id == round.selectedOptionID || $0.isCorrect }) { option in
                                     AnswerRowView(option: option, isSelected: option.id == round.selectedOptionID,
                                                   isRevealed: true, onSelect: {})

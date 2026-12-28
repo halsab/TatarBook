@@ -2,8 +2,10 @@ import SwiftUI
 
 struct TestGameView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppManager.self) private var app
     @State private var vm = TestGameViewModel()
     @State private var confirmExit = false
+    @State private var wordScope: QuizWordScope?
     let tests: [Test]
     let mode: QuizMode
 
@@ -13,7 +15,7 @@ struct TestGameView: View {
         Group {
             if vm.hasFinished {
                 QuizResultView(score: vm.score, total: vm.questionsCount, mistakes: vm.mistakes,
-                               onRetry: vm.retryMistakes, onDone: { dismiss() })
+                               wordScope: wordScope, onRetry: vm.retryMistakes, onDone: { dismiss() })
             } else if let round = vm.round {
                 questionScreen(round)
             } else {
@@ -34,6 +36,9 @@ struct TestGameView: View {
             #if DEBUG
             AppDebugLog.event("quiz", "session opened mode=\(mode.rawValue) tests=\(tests.count) questions=\(tests.reduce(0) { $0 + $1.questions.count })")
             #endif
+            if wordScope == nil, let course = app.course {
+                wordScope = QuizWordScope(course: course, color: app.tint == .monochrome ? .blue : app.tintColor)
+            }
             vm.start(tests: tests, mode: mode)
         }
         #if DEBUG
@@ -93,7 +98,8 @@ struct TestGameView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        QuizQuestionContent(question: round.question)
+                        QuizQuestionContent(question: round.question, wordScope: wordScope)
+                            .id(round.question.id)
                         ForEach(round.options) { option in
                             AnswerRowView(option: option,
                                           isSelected: round.selectedOptionID == option.id,
@@ -184,7 +190,7 @@ private struct TestProgressStyle: ProgressViewStyle {
     }
 }
 
-#Preview { TestGameView(tests: [], mode: .learning) }
+#Preview { TestGameView(tests: [], mode: .learning).environment(AppManager()) }
 
 #Preview("Progress") {
     VStack(spacing: 16) {
