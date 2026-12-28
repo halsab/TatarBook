@@ -125,7 +125,8 @@ struct LibraryReaderView: View {
             NavigationStack {
                 GeometryReader { host in
                     let placement = LibraryReaderPlacement(viewport: deviceFrame, host: host.frame(in: .global))
-                    readingScroll(viewportHeight: placement.size.height)
+                    readingScroll(viewportSize: placement.size)
+                        .ignoresSafeArea(.container, edges: .vertical)
                         .frame(width: placement.size.width, height: placement.size.height)
                         .position(placement.center)
                 }
@@ -170,7 +171,7 @@ struct LibraryReaderView: View {
         .onDisappear { pendingPageTap?.cancel(); persist() }
     }
 
-    private func readingScroll(viewportHeight: CGFloat) -> some View {
+    private func readingScroll(viewportSize: CGSize) -> some View {
         ScrollView {
             // Exact page totals require the actual rendered height; LazyVStack
             // estimates offscreen row heights. A fully laid out, downloaded work
@@ -194,7 +195,7 @@ struct LibraryReaderView: View {
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.horizontal, pageMargin)
             .padding(.vertical, 16)
-            .frame(minHeight: viewportHeight, alignment: .top)
+            .frame(minHeight: viewportSize.height, alignment: .top)
             // An ancestor simultaneous tap also sees plain areas of paragraphs
             // containing native links. A dictionary URL cancels that tap before
             // it can toggle the controls (regardless of callback order).
@@ -203,6 +204,7 @@ struct LibraryReaderView: View {
             .coordinateSpace(name: contentSpace)
             .environment(\.openURL, OpenURLAction { openWordURL($0) })
         }
+        .contentMargins(.vertical, 0, for: .scrollContent)
         .scrollPosition($scroll)
         .onPreferenceChange(LibraryParagraphFrames.self) { values in
             tracking.extents = values
@@ -217,10 +219,13 @@ struct LibraryReaderView: View {
             if tracking.pending == nil { tracking.reconcileMeasuredPosition(revision: revision) }
         }
         .onScrollGeometryChange(for: LibraryViewport.self) { geometry in
-            let viewHeight = max(0, geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom)
+            // The outside device frame is the reading viewport, not the
+            // navigation host's transient adjusted content inset. Normalize
+            // the offset to the actual scroll content origin.
+            let viewHeight = Double(viewportSize.height)
             return LibraryViewport(top: Double(max(0, geometry.contentOffset.y + geometry.contentInsets.top)),
-                maxTop: Double(max(0, geometry.contentSize.height - viewHeight)), visibleHeight: Double(viewHeight),
-                visibleWidth: Double(max(0, geometry.containerSize.width - geometry.contentInsets.leading - geometry.contentInsets.trailing)))
+                maxTop: max(0, Double(geometry.contentSize.height) - viewHeight), visibleHeight: viewHeight,
+                visibleWidth: Double(viewportSize.width))
         } action: { old, viewport in
             tracking.setViewport(viewport)
             tracking.refreshPages(revision: revision)
