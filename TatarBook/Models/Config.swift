@@ -165,7 +165,7 @@ struct Course {
                 // Quiz sections use exactly the same ordinary block model, validation
                 // and global identity space as the textbook; never render reveals.
                 for blocks in [question.context, Optional(question.prompt), question.explanation].compactMap({ $0 }) {
-                    guard blocks.allSatisfy({ $0.kind == .block && $0.revealKind == nil && $0.revealFor == nil })
+                    guard !blocks.isEmpty, blocks.allSatisfy({ $0.kind == .block && $0.revealKind == nil && $0.revealFor == nil })
                     else { throw CourseError.invalidContent }
                     try visit(blocks)
                 }
