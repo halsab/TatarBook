@@ -61,4 +61,3 @@ struct QuizSecondaryButtonStyle: ViewModifier {
         #endif
     }
 }
-

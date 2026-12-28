@@ -28,4 +28,3 @@ struct TestCategoryView: View {
         }
     }
 }
-

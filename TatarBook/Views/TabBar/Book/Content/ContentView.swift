@@ -10,6 +10,7 @@ import SwiftUI
 struct ContentView: View {
     let content: ContentModel
     var suppressedHeading: String? = nil
+    var scriptAwareLines = false
 
     private func display(_ value: TextContent) -> TextContent {
         guard let title = suppressedHeading, let authored = value.title, title == BookSearch.visible(authored) else { return value }
@@ -19,7 +20,7 @@ struct ContentView: View {
     var body: some View {
         VStack(spacing: 16) {
             if let textContent = content.text {
-                TextView(textContent: display(textContent))
+                TextView(textContent: display(textContent), scriptAwareLines: scriptAwareLines)
             }
             if let textContent = content.list {
                 ListView(textContent: display(textContent))

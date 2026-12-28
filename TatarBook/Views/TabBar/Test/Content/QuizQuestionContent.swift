@@ -7,7 +7,7 @@ struct QuizBlocksView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            ForEach(blocks) { block in ContentView(content: block) }
+            ForEach(blocks) { block in ContentView(content: block, scriptAwareLines: true) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -40,7 +40,7 @@ struct QuizFeedbackView: View {
                 Text("Дөрес җавап")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                TextView(textContent: correctOption.content, verbatim: true)
+                TextView(textContent: correctOption.content, verbatim: true, scriptAwareLines: true)
             }
             if let explanation {
                 QuizBlocksView(blocks: explanation)
@@ -49,4 +49,3 @@ struct QuizFeedbackView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
-

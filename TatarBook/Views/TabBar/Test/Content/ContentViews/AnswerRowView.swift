@@ -47,7 +47,7 @@ struct AnswerRowView: View {
                 .foregroundStyle(feedback ?? Color.secondary)
                 .accessibilityHidden(true)
 
-            TextView(textContent: option.content, verbatim: true)
+            TextView(textContent: option.content, verbatim: true, scriptAwareLines: true)
                 .foregroundStyle(.primary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)

@@ -36,13 +36,13 @@ struct QuizResultView: View {
                                     Label("Синең җавабың", systemImage: "xmark.circle.fill")
                                         .font(.subheadline)
                                         .foregroundStyle(.red)
-                                    TextView(textContent: selected.content, verbatim: true)
+                                    TextView(textContent: selected.content, verbatim: true, scriptAwareLines: true)
                                 }
                                 if let correct = round.correctOption {
                                     Label("Дөрес җавап", systemImage: "checkmark.circle.fill")
                                         .font(.subheadline)
                                         .foregroundStyle(.green)
-                                    TextView(textContent: correct.content, verbatim: true)
+                                    TextView(textContent: correct.content, verbatim: true, scriptAwareLines: true)
                                 }
                                 if let explanation = round.question.explanation {
                                     QuizBlocksView(blocks: explanation)
@@ -80,4 +80,3 @@ struct QuizResultView: View {
         })
     }
 }
-

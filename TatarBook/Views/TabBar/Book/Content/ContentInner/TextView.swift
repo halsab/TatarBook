@@ -10,6 +10,7 @@ import SwiftUI
 struct TextView: View {
     let textContent: TextContent
     var verbatim = false
+    var scriptAwareLines = false
     var body: some View {
         VStack {
             if let title = textContent.title {
@@ -30,11 +31,7 @@ struct TextView: View {
                     } else {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach(texts.indices, id: \.self) { index in
-                                BookMatchText(value: texts[index], verbatim: verbatim)
-                                    .bookField(.textParagraph(index))
-                                    .font(.system(.body, design: .serif))
-                                    .multilineTextAlignment(.leading)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                paragraph(texts[index], index: index)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -52,6 +49,37 @@ struct TextView: View {
             }
         }
     }
+
+    @ViewBuilder
+    private func paragraph(_ value: String, index: Int) -> some View {
+        if scriptAwareLines, value.contains("\n") {
+            let runs = TextContent.scriptRuns(value)
+            if runs.contains(where: \.isArabic) {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(runs.indices, id: \.self) { i in
+                        if runs[i].isArabic {
+                            ArabicTextBlock(paragraphs: [runs[i].text])
+                        } else {
+                            ordinaryParagraph(runs[i].text, index: index)
+                        }
+                    }
+                }
+            } else {
+                ordinaryParagraph(value, index: index)
+            }
+        } else {
+            ordinaryParagraph(value, index: index)
+        }
+    }
+
+    private func ordinaryParagraph(_ value: String, index: Int) -> some View {
+        BookMatchText(value: value, verbatim: verbatim)
+            .bookField(.textParagraph(index))
+            .font(.system(.body, design: .serif))
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
 }
 
 private struct ArabicTextBlock: View {
