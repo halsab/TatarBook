@@ -57,9 +57,7 @@ struct QuizQuestionContent: View {
               let reference = scope.presentation.index.reference(for: url),
               question.context?.contains(where: { $0.id == reference.blockID && $0.text?.usesArabicLayout == true }) == true,
               let words = scope.course.words(for: reference) else { return .discarded }
-        #if DEBUG
-        AppDebugLog.event("quiz", "context dictionary lookup opened; matches=\(words.count)")
-        #endif
+        AppLog.quiz.info("context dictionary lookup opened; matches=\(words.count)")
         wordDestination = WordLookupDestination(reference: reference, words: words)
         return .handled
     }

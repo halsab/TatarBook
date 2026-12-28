@@ -2,49 +2,6 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
-#if DEBUG && canImport(OSLog)
-import OSLog
-#endif
-
-#if DEBUG
-// Diagnostics contain fixed operation names, versions, counts, timings and
-// error codes only. No lesson text, search terms, answers, paths or user IDs.
-enum AppDebugLog {
-    static func event(_ category: String, _ message: String) {
-        #if canImport(OSLog)
-        Logger(subsystem: "com.tatar.imlyakitap", category: category).debug("\(message, privacy: .public)")
-        #else
-        print("[\(category)] \(message)")
-        #endif
-    }
-
-    static func error(_ error: Error) -> String {
-        if let http = error as? CourseHTTPError { return "HTTP \(http.status)" }
-        if let url = error as? URLError { return "URLError \(url.code.rawValue)" }
-        if let course = error as? CourseError { return "CourseError.\(course)" }
-        if error is CancellationError { return "cancelled" }
-        // DecodingError's debugDescription may embed source text. Do not log it.
-        if let decoding = error as? DecodingError {
-            let kind: String
-            let path: [any CodingKey]
-            switch decoding {
-            case let .typeMismatch(_, context): kind = "typeMismatch"; path = context.codingPath
-            case let .valueNotFound(_, context): kind = "valueNotFound"; path = context.codingPath
-            case let .keyNotFound(key, context): kind = "keyNotFound"; path = context.codingPath + [key]
-            case let .dataCorrupted(context): kind = "dataCorrupted"; path = context.codingPath
-            @unknown default: return "DecodingError"
-            }
-            // Field names are from our wire model; arbitrary dynamic keys are
-            // redacted, while collection indices help find the failed record.
-            let safeKeys: Set<String> = ["manifest", "files", "schemaVersion", "version", "name", "path", "sha256", "content", "links", "id", "kind", "role", "title", "texts", "text", "list", "rule", "hTable", "vTable", "contents", "reveal", "revealFor", "from", "to", "surface", "anchor", "paragraph", "token", "questions", "options", "isCorrect", "context", "prompt", "explanation", "category", "topic", "level", "oldTatar", "tatar", "ru", "readingTt", "explanationTt", "library", "works", "author", "sections", "paragraphs", "original"]
-            let fields = path.map { $0.intValue.map(String.init) ?? (safeKeys.contains($0.stringValue) ? $0.stringValue : "<key>") }
-            return "DecodingError.\(kind) at \(fields.joined(separator: "."))"
-        }
-        let ns = error as NSError
-        return "\(ns.domain) code=\(ns.code)"
-    }
-}
-#endif
 
 enum ReadingDataSource: String, Hashable {
     case prod = "Prod"
@@ -112,22 +69,17 @@ actor CourseLoader {
 
     private func readCacheIfNeeded() {
         if let snapshot {
-            #if DEBUG
-            AppDebugLog.event("cache", "source=\(source.rawValue) memory hit package=\(snapshot.archive.manifest.version)")
-            #endif
+            AppLog.cache.debug("source=\(source.rawValue) memory hit package=\(snapshot.archive.manifest.version)")
             return
         }
         do {
             let archive = try store.read()
             let course = try archive.validated()
             snapshot = Snapshot(archive: archive, course: course)
-            #if DEBUG
-            AppDebugLog.event("cache", "source=\(source.rawValue) disk hit package=\(archive.manifest.version)")
-            #endif
+            AppLog.cache.info("source=\(source.rawValue) disk hit package=\(archive.manifest.version)")
         } catch {
-            #if DEBUG
-            AppDebugLog.event("cache", "source=\(source.rawValue) no usable disk package: \(AppDebugLog.error(error))")
-            #endif
+            AppLog.cache.log((error as? CocoaError)?.code == .fileReadNoSuchFile ? .debug : .warning,
+                             "source=\(source.rawValue) no usable disk package", error: error)
         }
     }
 
@@ -147,9 +99,7 @@ actor CourseLoader {
         if fresh { request.setValue("no-cache", forHTTPHeaderField: "Cache-Control") }
         let (data, response) = try await session.data(for: request)
         guard let status = (response as? HTTPURLResponse)?.statusCode else { throw URLError(.badServerResponse) }
-        #if DEBUG
-        AppDebugLog.event("network", "source=\(source.rawValue) file=\(path) HTTP=\(status) bytes=\(data.count) fresh=\(fresh)")
-        #endif
+        AppLog.network.debug("source=\(source.rawValue) file=\(AppLog.fileName(path)) HTTP=\(status) bytes=\(data.count) fresh=\(fresh)")
         guard status == 200 else { throw CourseHTTPError(status: status) }
         return data
     }
@@ -173,38 +123,31 @@ actor CourseLoader {
         for attempt in 1...Self.maxAttempts {
             try Task.checkCancellation()
             guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
-            #if DEBUG
-            let started = ContinuousClock.now
-            AppDebugLog.event("network", "source=\(source.rawValue) file=\(path) attempt=\(attempt)/\(Self.maxAttempts) fresh=\(fresh || attempt > 1)")
-            #endif
+            let started = AppLog.startTime()
+            AppLog.network.debug("source=\(source.rawValue) file=\(AppLog.fileName(path)) attempt=\(attempt)/\(Self.maxAttempts) fresh=\(fresh || attempt > 1)")
             do {
                 let data = try await fetch(path, fresh || attempt > 1, deadline)
                 try Task.checkCancellation()
                 guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
-                #if DEBUG
-                AppDebugLog.event("network", "file=\(path) attempt=\(attempt) received=\(data.count) elapsed=\(ContinuousClock.now - started)")
-                #endif
+                AppLog.network.info("file=\(AppLog.fileName(path)) attempt=\(attempt) received=\(data.count) elapsed=\(AppLog.elapsed(since: started))")
                 return data
             } catch {
                 try Task.checkCancellation()
                 let delay: Duration = attempt == 1 ? .milliseconds(300) : .milliseconds(900)
                 let retry = attempt < Self.maxAttempts && Self.transient(error) && ContinuousClock.now + delay < deadline
-                #if DEBUG
-                AppDebugLog.event("network", "file=\(path) attempt=\(attempt) error=\(AppDebugLog.error(error)) elapsed=\(ContinuousClock.now - started) retry=\(retry)")
-                #endif
+                AppLog.network.log(retry ? .warning : .error, "file=\(AppLog.fileName(path)) attempt=\(attempt) elapsed=\(AppLog.elapsed(since: started)) retry=\(retry)", error: error)
                 guard retry else { throw error }
                 try await Task.sleep(for: delay)
             }
         }
+        AppLog.network.fault("retry loop ended without a result")
         throw URLError(.timedOut)
     }
 
     /// The caller passes the exact visible course snapshot, which may be older
     /// than a background-installed catalogue. Never fetch a different work body.
     func loadLibraryWork(_ descriptor: LibraryWorkDescriptor, course: Course) async throws -> LibraryWork {
-        #if DEBUG
-        AppDebugLog.event("library", "source=\(source.rawValue) work=\(descriptor.id) version=\(descriptor.version) open requested")
-        #endif
+        AppLog.library.info("source=\(source.rawValue) open requested")
         do {
             try Task.checkCancellation()
             try descriptor.validate()
@@ -213,34 +156,25 @@ actor CourseLoader {
                 guard CourseArchive.checksum(data) == descriptor.sha256 else { throw CourseError.invalidDownload }
                 let payload = try JSONDecoder().decode(LibraryWorkPayload.self, from: data)
                 let work = try course.resolveLibraryWork(payload, descriptor: descriptor)
-                #if DEBUG
-                AppDebugLog.event("library", "work=\(descriptor.id) validated bytes=\(data.count) sections=\(work.sections.count) links=\(work.links.count)")
-                #endif
+                AppLog.library.info("version=\(descriptor.version) validated bytes=\(data.count) sections=\(work.sections.count) links=\(work.links.count)")
                 return work
             }
             if let bytes = try? libraryStore.read(descriptor), CourseArchive.checksum(bytes) == descriptor.sha256 {
-                #if DEBUG
-                AppDebugLog.event("library", "work=\(descriptor.id) cache hit bytes=\(bytes.count)")
-                #endif
+                AppLog.library.info("work cache hit bytes=\(bytes.count)")
                 try Task.checkCancellation()
                 return try resolve(bytes)
             }
-            #if DEBUG
-            AppDebugLog.event("library", "work=\(descriptor.id) cache miss or checksum mismatch; fetching")
-            #endif
+            AppLog.library.debug("work cache miss or checksum mismatch; fetching")
             let bytes = try await sharedLibraryBytes(descriptor)
             try Task.checkCancellation()
             let work = try resolve(bytes)
             try Task.checkCancellation()
             try libraryStore.install(bytes, descriptor: descriptor)
-            #if DEBUG
-            AppDebugLog.event("library", "work=\(descriptor.id) cache installed bytes=\(bytes.count)")
-            #endif
+            AppLog.library.notice("work cache installed bytes=\(bytes.count)")
             return work
         } catch {
-            #if DEBUG
-            AppDebugLog.event("library", "work=\(descriptor.id) open \(Task.isCancelled || error is CancellationError ? "cancelled" : "rejected") error=\(AppDebugLog.error(error))")
-            #endif
+            AppLog.library.log(Task.isCancelled || error is CancellationError ? .info : .error,
+                               "work open \(Task.isCancelled || error is CancellationError ? "cancelled" : "rejected")", error: error)
             throw error
         }
     }
@@ -309,11 +243,9 @@ actor CourseLoader {
     private func update(fetching fetch: Fetch) async throws -> Course {
         try Task.checkCancellation()
         let deadline = ContinuousClock.now + Self.maxUpdateDuration
-        #if DEBUG
-        let start = ContinuousClock.now
-        AppDebugLog.event("course", "source=\(source.rawValue) update begin deadline=\(Self.maxUpdateDuration)")
-        defer { AppDebugLog.event("course", "source=\(source.rawValue) update ended elapsed=\(ContinuousClock.now - start)") }
-        #endif
+        let start = AppLog.startTime()
+        AppLog.course.info("source=\(source.rawValue) update begin deadline=\(Self.maxUpdateDuration)")
+        defer { AppLog.course.info("source=\(source.rawValue) update ended elapsed=\(AppLog.elapsed(since: start))") }
         readCacheIfNeeded()
         let manifest = try await fetchManifest(fetch, fresh: false, deadline: deadline)
         // Keep only verified bytes across one publication-coherence recovery.
@@ -322,9 +254,7 @@ actor CourseLoader {
         do {
             return try await install(manifest, fetch: fetch, fresh: false, deadline: deadline, staged: &staged)
         } catch CourseError.invalidDownload {
-            #if DEBUG
-            AppDebugLog.event("course", "checksum mismatch, refetch manifest and retry once without CDN cache")
-            #endif
+            AppLog.course.warning("checksum mismatch, refetch manifest and retry once without CDN cache")
             let latest = try await fetchManifest(fetch, fresh: true, deadline: deadline)
             return try await install(latest, fetch: fetch, fresh: true, deadline: deadline, staged: &staged)
         }
@@ -336,14 +266,10 @@ actor CourseLoader {
             let manifest = try JSONDecoder().decode(Manifest.self, from: metadata)
             try manifest.validate()
             try Task.checkCancellation()
-            #if DEBUG
-            AppDebugLog.event("course", "manifest validated package=\(manifest.version) files=\(manifest.files.count) versions=\(manifest.files.map { "\($0.path):\($0.version)" }.joined(separator: ","))")
-            #endif
+            AppLog.course.info("manifest validated package=\(manifest.version) files=\(manifest.files.count) versions=\(manifest.files.map { "\($0.path):\($0.version)" }.joined(separator: ","))")
             return manifest
         } catch {
-            #if DEBUG
-            AppDebugLog.event("course", "manifest rejected: \(AppDebugLog.error(error))")
-            #endif
+            AppLog.course.error("manifest rejected", error: error)
             throw error
         }
     }
@@ -353,9 +279,7 @@ actor CourseLoader {
         let cached = snapshot
         if let old = cached {
             if old.archive.manifest == manifest {
-                #if DEBUG
-                AppDebugLog.event("course", "package=\(manifest.version) unchanged; all files reused")
-                #endif
+                AppLog.course.info("package=\(manifest.version) unchanged; all files reused")
                 return old.course
             }
             guard let nextVersion = CourseVersion(manifest.version),
@@ -377,28 +301,20 @@ actor CourseLoader {
             if let bytes = cached?.archive.files[entry.path],
                cached?.archive.manifest.file(entry.name)?.sha256 == entry.sha256 {
                 files[entry.path] = bytes
-                #if DEBUG
-                AppDebugLog.event("cache", "file=\(entry.path) version=\(entry.version) reuse installed bytes=\(bytes.count)")
-                #endif
+                AppLog.cache.debug("file=\(entry.path) version=\(entry.version) reuse installed bytes=\(bytes.count)")
             } else if let bytes = staged[entry.sha256] {
                 files[entry.path] = bytes
-                #if DEBUG
-                AppDebugLog.event("cache", "file=\(entry.path) version=\(entry.version) reuse verified download bytes=\(bytes.count)")
-                #endif
+                AppLog.cache.debug("file=\(entry.path) version=\(entry.version) reuse verified download bytes=\(bytes.count)")
             } else {
                 let data = try await fetchFile(entry.path, fresh: fresh, deadline: deadline, fetch: fetch)
                 let hash = CourseArchive.checksum(data)
                 guard hash == entry.sha256 else {
-                    #if DEBUG
-                    AppDebugLog.event("course", "file=\(entry.path) version=\(entry.version) SHA256 mismatch expected=\(entry.sha256) got=\(hash)")
-                    #endif
+                    AppLog.course.warning("file=\(entry.path) version=\(entry.version) SHA256 mismatch expected=\(entry.sha256) got=\(hash)")
                     throw CourseError.invalidDownload
                 }
                 staged[entry.sha256] = data
                 files[entry.path] = data
-                #if DEBUG
-                AppDebugLog.event("course", "file=\(entry.path) version=\(entry.version) SHA256 OK bytes=\(data.count)")
-                #endif
+                AppLog.course.info("file=\(entry.path) version=\(entry.version) SHA256 OK bytes=\(data.count)")
             }
         }
         try Task.checkCancellation()
@@ -410,9 +326,7 @@ actor CourseLoader {
         let archive = CourseArchive(manifest: manifest, files: files)
         let course = try store.install(archive)
         snapshot = Snapshot(archive: archive, course: course)
-        #if DEBUG
-        AppDebugLog.event("course", "installed package=\(manifest.version) roots=\(course.book.content.count) tests=\(course.tests.content.count) words=\(course.dictionary.content.count)")
-        #endif
+        AppLog.course.notice("installed package=\(manifest.version) roots=\(course.book.content.count) tests=\(course.tests.content.count) words=\(course.dictionary.content.count)")
         return course
     }
 }

@@ -13,49 +13,33 @@ struct CourseArchive: Codable {
     private func decode<T: Decodable>(_ type: FileType) throws -> T {
         guard let entry = manifest.file(type), let data = files[entry.path],
               Self.checksum(data) == entry.sha256 else {
-            #if DEBUG
-            AppDebugLog.event("decode", "file=\(type.rawValue).json missing or SHA256 mismatch")
-            #endif
+            AppLog.decode.error("file=\(type.rawValue).json missing or SHA256 mismatch")
             throw CourseError.invalidDownload
         }
-        #if DEBUG
-        AppDebugLog.event("decode", "file=\(entry.path) version=\(entry.version) bytes=\(data.count) SHA256 OK; decoding")
-        #endif
+        AppLog.decode.debug("file=\(entry.path) version=\(entry.version) bytes=\(data.count) SHA256 OK; decoding")
         do {
             let decoded = try JSONDecoder().decode(T.self, from: data)
-            #if DEBUG
-            AppDebugLog.event("decode", "file=\(entry.path) decoded")
-            #endif
+            AppLog.decode.info("file=\(entry.path) decoded")
             return decoded
         } catch {
-            #if DEBUG
-            AppDebugLog.event("decode", "file=\(entry.path) rejected: \(AppDebugLog.error(error))")
-            #endif
+            AppLog.decode.error("file=\(entry.path) rejected", error: error)
             throw error
         }
     }
 
     func validated() throws -> Course {
-        #if DEBUG
-        AppDebugLog.event("validate", "package=\(manifest.version) validating manifest and files")
-        #endif
+        AppLog.validate.debug("validating manifest and files")
         try manifest.validate()
         guard Set(files.keys) == Set(manifest.files.map(\.path)) else { throw CourseError.invalidDownload }
         let library: LibraryModel? = manifest.file(.library) == nil ? nil : try decode(.library)
         let course = Course(manifest: manifest, book: try decode(.book),
                             tests: try decode(.test), dictionary: try decode(.dictionary), library: library)
-        #if DEBUG
-        AppDebugLog.event("validate", "package=\(manifest.version) cross-file validation roots=\(course.book.content.count) tests=\(course.tests.content.count) words=\(course.dictionary.content.count) links=\(course.book.links.count)")
-        #endif
+        AppLog.validate.debug("package=\(manifest.version) cross-file validation roots=\(course.book.content.count) tests=\(course.tests.content.count) words=\(course.dictionary.content.count) links=\(course.book.links.count)")
         do {
             try course.validate()
-            #if DEBUG
-            AppDebugLog.event("validate", "package=\(manifest.version) cross-file validation OK")
-            #endif
+            AppLog.validate.info("package=\(manifest.version) cross-file validation OK")
         } catch {
-            #if DEBUG
-            AppDebugLog.event("validate", "package=\(manifest.version) rejected: \(AppDebugLog.error(error))")
-            #endif
+            AppLog.validate.error("package=\(manifest.version) rejected", error: error)
             throw error
         }
         return course
@@ -71,9 +55,7 @@ struct CourseStore {
 
     func read() throws -> CourseArchive {
         let data = try Data(contentsOf: file)
-        #if DEBUG
-        AppDebugLog.event("cache", "disk archive read bytes=\(data.count)")
-        #endif
+        AppLog.cache.debug("disk archive read bytes=\(data.count)")
         let archive = try PropertyListDecoder().decode(CourseArchive.self, from: data)
         excludeFromBackup()
         return archive
@@ -86,17 +68,11 @@ struct CourseStore {
             let encoder = PropertyListEncoder()
             encoder.outputFormat = .binary
             let data = try encoder.encode(archive)
-            #if DEBUG
-            AppDebugLog.event("cache", "package=\(archive.manifest.version) writing atomic archive bytes=\(data.count)")
-            #endif
+            AppLog.cache.debug("package=\(archive.manifest.version) writing atomic archive bytes=\(data.count)")
             try data.write(to: file, options: .atomic)
-            #if DEBUG
-            AppDebugLog.event("cache", "package=\(archive.manifest.version) atomic write complete")
-            #endif
+            AppLog.cache.notice("package=\(archive.manifest.version) atomic write complete")
         } catch {
-            #if DEBUG
-            AppDebugLog.event("cache", "package=\(archive.manifest.version) storage failed: \(AppDebugLog.error(error))")
-            #endif
+            AppLog.cache.error("package=\(archive.manifest.version) storage failed", error: error)
             throw CourseError.storage
         }
         excludeFromBackup()

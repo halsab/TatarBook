@@ -39,9 +39,7 @@ private struct AppRootView: View {
                         // onChange callback racing a completed network request.
                         appManager.setSettingsVisible(windowID, selected == .settings)
                         selection = selected
-                        #if DEBUG
-                        AppDebugLog.event("navigation", "tab selected: \(selected)")
-                        #endif
+                        AppLog.navigation.debug("tab selected: \(selected)")
                     }
                 )).id(appManager.source)
             }
