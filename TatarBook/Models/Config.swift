@@ -159,11 +159,18 @@ struct Course {
         }
         for test in tests.content {
             try register(test.id, .test)
-            guard Self.visible(test.name), !test.questions.isEmpty else { throw CourseError.invalidContent }
+            guard Self.visible(test.name), test.hasValidCatalog, !test.questions.isEmpty else { throw CourseError.invalidContent }
             for question in test.questions {
                 try register(question.id, .question)
+                // Quiz sections use exactly the same ordinary block model, validation
+                // and global identity space as the textbook; never render reveals.
+                for blocks in [question.context, Optional(question.prompt), question.explanation].compactMap({ $0 }) {
+                    guard blocks.allSatisfy({ $0.kind == .block && $0.revealKind == nil && $0.revealFor == nil })
+                    else { throw CourseError.invalidContent }
+                    try visit(blocks)
+                }
                 let options = question.options
-                guard Self.visible(question.text), options.count >= 2,
+                guard options.count >= 2,
                       options.allSatisfy({ Self.validID($0.id) && Self.visible($0.text) }),
                       Set(options.map { Self.displayKey($0.text) }).count == options.count,
                       Set(options.map(\.id)).count == options.count,
