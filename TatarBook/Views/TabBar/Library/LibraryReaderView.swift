@@ -204,13 +204,21 @@ struct LibraryReaderView: View {
                     // first request; retry the same logical target after layout.
                     scroll.scrollTo(y: CGFloat(target))
                 }
-            } else {
+            } else if tracking.pending != nil {
                 applyRestore()
+            } else if !tracking.userScrolling, old.visibleHeight > 0, old.visibleHeight != viewport.visibleHeight {
+                // Rotation, window resizing or completion of a native safe-area
+                // transition can change the viewport independently of content.
+                // Re-anchor to the saved source position, not old screen pixels.
+                tracking.beginRestore(tracking.position)
+                revision += 1
             }
             if tracking.userScrolling { tracking.updateAddress(revision: revision) }
         }
         .onScrollPhaseChange { _, next in
-            if next == .interacting { tracking.beginUserScroll() }
+            if next == .interacting || (next == .animating && tracking.pending == nil) {
+                tracking.beginUserScroll()
+            }
             if next == .idle, tracking.userScrolling {
                 tracking.updateAddress(revision: revision)
                 tracking.userScrolling = false
@@ -276,7 +284,9 @@ struct LibraryReaderView: View {
     }
 
     private func toggleControls() {
-        preservePosition { withAnimation(AppMotion.fade) { controlsVisible.toggle() } }
+        // Let system bars perform their native transition; do not animate the
+        // content geometry ourselves while restoring a reading anchor.
+        preservePosition { controlsVisible.toggle() }
     }
 
     private func switchScript() {

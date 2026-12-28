@@ -126,7 +126,11 @@ struct LibraryViewport: Equatable {
         let visible = extents.filter { $0.value.revision == revision && $0.value.height > 0 }
             .sorted { $0.value.top < $1.value.top }
         let line = top + 8
-        guard let entry = visible.first(where: { $0.value.top + $0.value.height > line }) ?? visible.last else { return nil }
+        // Lazy layout may report prefetched rows while the visible rows have
+        // not appeared yet. Never save a row outside the measured viewport.
+        guard let entry = visible.first(where: {
+            $0.value.top + $0.value.height > line && $0.value.top <= top + max(1, visibleHeight)
+        }) ?? (atEnd ? visible.last(where: { $0.value.top + $0.value.height <= line }) : nil) else { return nil }
         return LibraryReadingPosition(paragraphID: entry.key, fraction: (line - entry.value.top) / entry.value.height,
                                       atEnd: atEnd)
     }

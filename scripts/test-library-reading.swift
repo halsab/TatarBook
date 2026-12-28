@@ -36,6 +36,10 @@ struct LibraryReadingRegression {
         let recovered = reflowedViewport.address(in: ["p2": reflowed], revision: 2)!
         precondition(recovered.paragraphID == anchor.paragraphID && abs(recovered.fraction - anchor.fraction) < 0.0001)
         precondition(abs(layout.progress(recovered) - layout.progress(anchor)) < 0.0001)
+        // A prefetched offscreen lazy row is not a visible reading address.
+        precondition(originalViewport.address(in: ["p3": .init(top: 1000, height: 50, revision: 1)], revision: 1) == nil)
+        // Missing/stale layout revisions never replace the persisted source ID.
+        precondition(originalViewport.address(in: ["p2": before], revision: 2) == nil)
         precondition(layout.progress(LibraryReadingPosition(paragraphID: "p2", fraction: 0.5, atEnd: true)) == 1)
         precondition(layout.restored(LibraryReadingPosition(paragraphID: "removed"))?.paragraphID == "p1")
         precondition(layout.restored(LibraryReadingPosition(paragraphID: "p1", fraction: 999))?.fraction == 1)
