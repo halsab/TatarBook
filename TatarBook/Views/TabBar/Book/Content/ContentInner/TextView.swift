@@ -9,6 +9,7 @@ import SwiftUI
 
 struct TextView: View {
     let textContent: TextContent
+    var verbatim = false
     var body: some View {
         VStack {
             if let title = textContent.title {
@@ -29,7 +30,7 @@ struct TextView: View {
                     } else {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach(texts.indices, id: \.self) { index in
-                                BookMatchText(value: texts[index])
+                                BookMatchText(value: texts[index], verbatim: verbatim)
                                     .bookField(.textParagraph(index))
                                     .font(.system(.body, design: .serif))
                                     .multilineTextAlignment(.leading)
