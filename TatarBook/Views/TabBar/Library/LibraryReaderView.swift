@@ -220,21 +220,22 @@ struct LibraryReaderView: View {
         .onScrollGeometryChange(for: LibraryViewport.self) { geometry in
             let viewHeight = max(0, geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom)
             return LibraryViewport(top: Double(max(0, geometry.contentOffset.y + geometry.contentInsets.top)),
-                maxTop: Double(max(0, geometry.contentSize.height - viewHeight)), visibleHeight: Double(viewHeight))
+                maxTop: Double(max(0, geometry.contentSize.height - viewHeight)), visibleHeight: Double(viewHeight),
+                visibleWidth: Double(max(0, geometry.containerSize.width - geometry.contentInsets.leading - geometry.contentInsets.trailing)))
         } action: { old, viewport in
             tracking.setViewport(viewport)
             tracking.refreshPages(revision: revision)
             if let target = tracking.requestedY {
                 if abs(viewport.top - min(target, viewport.maxTop)) <= 2 {
                     tracking.finishRestore(revision: revision)
-                } else if abs(old.maxTop - viewport.maxTop) > 1 || abs(old.visibleHeight - viewport.visibleHeight) > 1 {
+                } else if abs(old.maxTop - viewport.maxTop) > 1 || viewport.resized(from: old) {
                     // A safe-area or content-size change may have clamped the
                     // first request; retry the same logical target after layout.
                     scroll.scrollTo(y: CGFloat(target))
                 }
             } else if tracking.pending != nil {
                 applyRestore()
-            } else if !tracking.userScrolling, old.visibleHeight > 0, abs(old.visibleHeight - viewport.visibleHeight) > 1 {
+            } else if !tracking.userScrolling, viewport.resized(from: old) {
                 // Rotation, window resizing or a real window safe-area
                 // change can change the viewport independently of content.
                 // Re-anchor to the saved source position, not old screen pixels.

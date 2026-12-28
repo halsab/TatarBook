@@ -124,7 +124,12 @@ struct LibraryReadingRegression {
         // The same anchor in tall and wide windows yields new page counts,
         // never a chrome-specific offset or viewport height.
         let portrait = LibraryViewport(top: 700, maxTop: 1400, visibleHeight: 700)
-        let landscape = LibraryViewport(top: 700, maxTop: 1800, visibleHeight: 300)
+        let landscape = LibraryViewport(top: 700, maxTop: 1800, visibleHeight: 300, visibleWidth: 700)
+        let wide = LibraryViewport(top: 700, maxTop: 1400, visibleHeight: 700, visibleWidth: 900)
+        precondition(wide.resized(from: portrait) && landscape.resized(from: portrait))
+        precondition(!portrait.resized(from: portrait))
+        precondition(!paddingOnly.fitsInViewport(in: ["p": .init(top: 16, height: 624.6, revision: 1)], revision: 1, rowIDs: ["p"]))
+        precondition(!paddingOnly.reachedEnd(in: ["p": .init(top: 16, height: 624.6, revision: 1)], revision: 1, lastRowID: "p"))
         precondition(portrait.pageCount.current == 2 && portrait.pageCount.total == 3)
         precondition(landscape.pageCount.current == 3 && landscape.pageCount.total == 7)
         for viewport in [portrait, landscape] {
