@@ -16,7 +16,10 @@ struct TestGameView: View {
         Group {
             if vm.hasFinished {
                 QuizResultView(score: vm.score, total: vm.questionsCount, mistakes: vm.mistakes,
-                               wordScope: wordScope, onRetry: vm.retryMistakes, onDone: { dismiss() })
+                               wordScope: wordScope, onRetry: {
+                                   vm.retryMistakes()
+                                   AppLog.quiz.info("retry started")
+                               }, onDone: closeSession)
             } else if let round = vm.round {
                 questionScreen(round)
             } else {
@@ -34,9 +37,7 @@ struct TestGameView: View {
             ToolbarItem(placement: .topBarTrailing) { closeButton }
         }
         .onAppear {
-            #if DEBUG
-            AppDebugLog.event("quiz", "session opened mode=\(mode.rawValue) tests=\(tests.count) questions=\(tests.reduce(0) { $0 + $1.questions.count })")
-            #endif
+            AppLog.quiz.info("session opened mode=\(mode.rawValue) tests=\(tests.count) questions=\(tests.reduce(0) { $0 + $1.questions.count })")
             if !wordScopeInitialized {
                 wordScopeInitialized = true
                 // A route may already hold an older value snapshot when a new
@@ -49,12 +50,6 @@ struct TestGameView: View {
             }
             vm.start(tests: tests, mode: mode)
         }
-        #if DEBUG
-        .onChange(of: vm.hasFinished) { _, finished in
-            AppDebugLog.event("quiz", finished ? "session completed" : "retry started")
-        }
-        .onDisappear { AppDebugLog.event("quiz", "session closed") }
-        #endif
     }
 
     @ViewBuilder private var closeButton: some View {
@@ -76,14 +71,19 @@ struct TestGameView: View {
 
     private func requestExit() {
         if vm.needsExitConfirmation { confirmExit = true }
-        else { dismiss() }
+        else { closeSession() }
+    }
+
+    private func closeSession() {
+        AppLog.quiz.debug("session closed")
+        dismiss()
     }
 
     private func confirmClose<V: View>(_ button: V) -> some View {
         button
             .accessibilityLabel("Ябарга")
             .confirmationDialog("Тестны тәмамламыйча чыгаргамы?", isPresented: $confirmExit, titleVisibility: .visible) {
-                Button("Чыгарга", role: .destructive) { dismiss() }
+                Button("Чыгарга", role: .destructive, action: closeSession)
                 Button("Дәвам итәргә", role: .cancel) {}
             } message: {
                 Text("Бу омтылыштагы җаваплар сакланмаячак.")
@@ -143,6 +143,7 @@ struct TestGameView: View {
                             }
                             AppActionButton {
                                 withAnimation(AppMotion.change) { vm.advance(visit: visit) }
+                                AppLog.quiz.notice("session completed", when: vm.hasFinished)
                             } label: {
                                 Text(vm.advanceTitle).frame(maxWidth: .infinity)
                             }

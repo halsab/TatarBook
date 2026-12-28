@@ -103,9 +103,7 @@ struct ContentsView: View {
                 if value != .active, moved { save() }
             }
             .onAppear {
-                #if DEBUG
-                AppDebugLog.event("reader", "page appeared; return=\(visited) linkedSearch=\(query != nil)")
-                #endif
+                AppLog.reader.debug("page appeared; return=\(visited) linkedSearch=\(query != nil)")
                 let returning = visited
                 if !visited {
                     visited = true
@@ -144,16 +142,12 @@ struct ContentsView: View {
         moved = false
         // A value snapshot uses the same game as the catalogue and is not
         // replaced by a later data refresh. Popping leaves the lesson mounted.
-        #if DEBUG
-        AppDebugLog.event("reader", "linked learning test opened; questions=\(test.questions.count)")
-        #endif
+        AppLog.reader.info("linked learning test opened; questions=\(test.questions.count)")
         reader.path.append(.practice(test))
     }
 
     private func openReveal(_ item: BookIndex.RevealItem) {
-        #if DEBUG
-        AppDebugLog.event("reader", "reveal opened")
-        #endif
+        AppLog.reader.debug("reveal opened")
         detailDestination = .reveal(RevealDestination(item: item, block: nil, query: nil))
     }
 
@@ -167,9 +161,7 @@ struct ContentsView: View {
               let course = app.course, course.book.version == reader.bookVersion,
               let words = course.words(for: reference)
         else { return .discarded }
-        #if DEBUG
-        AppDebugLog.event("reader", "inline dictionary lookup opened; matches=\(words.count)")
-        #endif
+        AppLog.reader.info("inline dictionary lookup opened; matches=\(words.count)")
         detailDestination = .word(WordLookupDestination(reference: reference, words: words))
         return .handled
     }

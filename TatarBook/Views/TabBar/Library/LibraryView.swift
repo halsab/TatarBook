@@ -207,9 +207,7 @@ private struct LibraryShelf: View {
             reloadState()
             requestedWork = nil
             reader = LibraryReaderDestination(work: work, course: course, source: source.rawValue, state: state)
-            #if DEBUG
-            AppDebugLog.event("library", "reader opened; paragraphs=\(LibraryWorkLayout(work).paragraphs.count)")
-            #endif
+            AppLog.library.info("reader opened; paragraphs=\(LibraryWorkLayout(work).paragraphs.count)")
         } catch {
             guard !Task.isCancelled, requestedWork == request, app.source == source else { return }
             requestedWork = nil
