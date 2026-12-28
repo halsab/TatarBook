@@ -43,7 +43,11 @@ struct DictionaryView: View {
             }
         }
         .onChange(of: appManager.course?.manifest.file(.dictionary)?.sha256, initial: true) { _, _ in
-            vm.setWords(appManager.course?.dictionary.content ?? [])
+            let words = appManager.course?.dictionary.content ?? []
+            #if DEBUG
+            AppDebugLog.event("dictionary", "index preparation requested words=\(words.count)")
+            #endif
+            vm.setWords(words)
         }
     }
     
