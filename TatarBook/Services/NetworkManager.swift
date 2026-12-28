@@ -202,25 +202,47 @@ actor CourseLoader {
     /// The caller passes the exact visible course snapshot, which may be older
     /// than a background-installed catalogue. Never fetch a different work body.
     func loadLibraryWork(_ descriptor: LibraryWorkDescriptor, course: Course) async throws -> LibraryWork {
-        try Task.checkCancellation()
-        try descriptor.validate()
-        guard course.containsLibraryDescriptor(descriptor) else { throw CourseError.invalidContent }
-        func resolve(_ data: Data) throws -> LibraryWork {
-            guard CourseArchive.checksum(data) == descriptor.sha256 else { throw CourseError.invalidDownload }
-            let payload = try JSONDecoder().decode(LibraryWorkPayload.self, from: data)
-            return try course.resolveLibraryWork(payload, descriptor: descriptor)
-        }
-        if let bytes = try? libraryStore.read(descriptor), CourseArchive.checksum(bytes) == descriptor.sha256 {
+        #if DEBUG
+        AppDebugLog.event("library", "source=\(source.rawValue) work=\(descriptor.id) version=\(descriptor.version) open requested")
+        #endif
+        do {
             try Task.checkCancellation()
-            return try resolve(bytes)
+            try descriptor.validate()
+            guard course.containsLibraryDescriptor(descriptor) else { throw CourseError.invalidContent }
+            func resolve(_ data: Data) throws -> LibraryWork {
+                guard CourseArchive.checksum(data) == descriptor.sha256 else { throw CourseError.invalidDownload }
+                let payload = try JSONDecoder().decode(LibraryWorkPayload.self, from: data)
+                let work = try course.resolveLibraryWork(payload, descriptor: descriptor)
+                #if DEBUG
+                AppDebugLog.event("library", "work=\(descriptor.id) validated bytes=\(data.count) sections=\(work.sections.count) links=\(work.links.count)")
+                #endif
+                return work
+            }
+            if let bytes = try? libraryStore.read(descriptor), CourseArchive.checksum(bytes) == descriptor.sha256 {
+                #if DEBUG
+                AppDebugLog.event("library", "work=\(descriptor.id) cache hit bytes=\(bytes.count)")
+                #endif
+                try Task.checkCancellation()
+                return try resolve(bytes)
+            }
+            #if DEBUG
+            AppDebugLog.event("library", "work=\(descriptor.id) cache miss or checksum mismatch; fetching")
+            #endif
+            let bytes = try await sharedLibraryBytes(descriptor)
+            try Task.checkCancellation()
+            let work = try resolve(bytes)
+            try Task.checkCancellation()
+            try libraryStore.install(bytes, descriptor: descriptor)
+            #if DEBUG
+            AppDebugLog.event("library", "work=\(descriptor.id) cache installed bytes=\(bytes.count)")
+            #endif
+            return work
+        } catch {
+            #if DEBUG
+            AppDebugLog.event("library", "work=\(descriptor.id) open \(Task.isCancelled || error is CancellationError ? "cancelled" : "rejected") error=\(AppDebugLog.error(error))")
+            #endif
+            throw error
         }
-
-        let bytes = try await sharedLibraryBytes(descriptor)
-        try Task.checkCancellation()
-        let work = try resolve(bytes)
-        try Task.checkCancellation()
-        try libraryStore.install(bytes, descriptor: descriptor)
-        return work
     }
 
     private func sharedLibraryBytes(_ descriptor: LibraryWorkDescriptor) async throws -> Data {
