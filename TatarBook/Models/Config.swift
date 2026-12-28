@@ -60,6 +60,17 @@ struct Course {
     let book: BookModel
     let tests: TestModel
     let dictionary: DictionaryModel
+    let wordsByID: [String: Word]
+
+    init(manifest: Manifest, book: BookModel, tests: TestModel, dictionary: DictionaryModel) {
+        self.manifest = manifest
+        self.book = book
+        self.tests = tests
+        self.dictionary = dictionary
+        // Validation still rejects duplicate IDs, but never trap while
+        // decoding an invalid package. The installed snapshot owns the index.
+        wordsByID = Dictionary(dictionary.content.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
 
     private static func displayKey(_ value: String) -> String {
         let visible = String(String.UnicodeScalarView(value.precomposedStringWithCanonicalMapping.unicodeScalars.filter {
