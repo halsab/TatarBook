@@ -12,15 +12,50 @@ struct CourseArchive: Codable {
 
     private func decode<T: Decodable>(_ type: FileType) throws -> T {
         guard let entry = manifest.file(type), let data = files[entry.path],
-              Self.checksum(data) == entry.sha256 else { throw CourseError.invalidDownload }
-        return try JSONDecoder().decode(T.self, from: data)
+              Self.checksum(data) == entry.sha256 else {
+            #if DEBUG
+            AppDebugLog.event("decode", "file=\(type.rawValue).json missing or SHA256 mismatch")
+            #endif
+            throw CourseError.invalidDownload
+        }
+        #if DEBUG
+        AppDebugLog.event("decode", "file=\(entry.path) version=\(entry.version) bytes=\(data.count) SHA256 OK; decoding")
+        #endif
+        do {
+            let decoded = try JSONDecoder().decode(T.self, from: data)
+            #if DEBUG
+            AppDebugLog.event("decode", "file=\(entry.path) decoded")
+            #endif
+            return decoded
+        } catch {
+            #if DEBUG
+            AppDebugLog.event("decode", "file=\(entry.path) rejected: \(AppDebugLog.error(error))")
+            #endif
+            throw error
+        }
     }
 
     func validated() throws -> Course {
+        #if DEBUG
+        AppDebugLog.event("validate", "package=\(manifest.version) validating manifest and files")
+        #endif
         try manifest.validate()
         let course = Course(manifest: manifest, book: try decode(.book),
                             tests: try decode(.test), dictionary: try decode(.dictionary))
-        try course.validate()
+        #if DEBUG
+        AppDebugLog.event("validate", "package=\(manifest.version) cross-file validation roots=\(course.book.content.count) tests=\(course.tests.content.count) words=\(course.dictionary.content.count) links=\(course.book.links.count)")
+        #endif
+        do {
+            try course.validate()
+            #if DEBUG
+            AppDebugLog.event("validate", "package=\(manifest.version) cross-file validation OK")
+            #endif
+        } catch {
+            #if DEBUG
+            AppDebugLog.event("validate", "package=\(manifest.version) rejected: \(AppDebugLog.error(error))")
+            #endif
+            throw error
+        }
         return course
     }
 }
@@ -33,7 +68,11 @@ struct CourseStore {
     }
 
     func read() throws -> CourseArchive {
-        let archive = try PropertyListDecoder().decode(CourseArchive.self, from: Data(contentsOf: file))
+        let data = try Data(contentsOf: file)
+        #if DEBUG
+        AppDebugLog.event("cache", "disk archive read bytes=\(data.count)")
+        #endif
+        let archive = try PropertyListDecoder().decode(CourseArchive.self, from: data)
         excludeFromBackup()
         return archive
     }
@@ -44,8 +83,18 @@ struct CourseStore {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             let encoder = PropertyListEncoder()
             encoder.outputFormat = .binary
-            try encoder.encode(archive).write(to: file, options: .atomic)
+            let data = try encoder.encode(archive)
+            #if DEBUG
+            AppDebugLog.event("cache", "package=\(archive.manifest.version) writing atomic archive bytes=\(data.count)")
+            #endif
+            try data.write(to: file, options: .atomic)
+            #if DEBUG
+            AppDebugLog.event("cache", "package=\(archive.manifest.version) atomic write complete")
+            #endif
         } catch {
+            #if DEBUG
+            AppDebugLog.event("cache", "package=\(archive.manifest.version) storage failed: \(AppDebugLog.error(error))")
+            #endif
             throw CourseError.storage
         }
         excludeFromBackup()
@@ -56,9 +105,11 @@ struct CourseStore {
     // Keep them available offline, outside purgable Caches, without backing
     // them up alongside user-created reading positions and bookmarks.
     private func excludeFromBackup() {
+        #if !os(Linux)
         var url = file
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try? url.setResourceValues(values)
+        #endif
     }
 }
