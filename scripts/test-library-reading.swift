@@ -79,7 +79,11 @@ struct LibraryReadingRegression {
             if FileManager.default.fileExists(atPath: file.path) {
                 let library = try JSONDecoder().decode(LibraryModel.self, from: Data(contentsOf: file))
                 var ids = Set<String>()
-                for work in library.works {
+                for descriptor in library.works {
+                    let payload = try JSONDecoder().decode(LibraryWorkPayload.self, from: Data(contentsOf: root.appendingPathComponent(descriptor.path)))
+                    precondition(payload.id == descriptor.id && payload.version == descriptor.version)
+                    let work = LibraryWork(id: descriptor.id, title: descriptor.title, author: descriptor.author,
+                                           kind: descriptor.kind, level: descriptor.level, sections: payload.sections, links: payload.links)
                     let sequence = LibraryWorkLayout(work)
                     precondition(!sequence.paragraphs.isEmpty)
                     for block in sequence.paragraphs {
