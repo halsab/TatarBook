@@ -21,7 +21,7 @@ struct LibraryReadingPreferences: Codable, Equatable {
     static let defaultSize = 22
 
     var script: LibraryScript = .arabic
-    private(set) var textSize = defaultSize
+    private(set) var textSize = LibraryReadingPreferences.defaultSize
 
     mutating func setTextSize(_ size: Int) {
         textSize = min(Self.maximumSize, max(Self.minimumSize, size))
@@ -75,7 +75,7 @@ struct LibraryWorkLayout {
         // and font. Weighting by paragraph length avoids equal-step progress
         // for a one-line verse and a multi-page paragraph.
         var prefix = [0.0]
-        for paragraph in ordered { prefix.append(prefix.last! + Double(max(1, paragraph.arabic.count))) }
+        for paragraph in ordered { prefix.append((prefix.last ?? 0) + Double(max(1, paragraph.arabic.count))) }
         weights = prefix
         total = prefix.last ?? 0
     }
@@ -147,7 +147,8 @@ struct LibraryReadingState: Codable {
     }
 
     func progress(for work: LibraryWork) -> Double {
-        LibraryWorkLayout(work).progress(positions[work.id])
+        guard let position = positions[work.id] else { return 0 }
+        return LibraryWorkLayout(work).progress(position)
     }
 
     mutating func remember(workID: String, position: LibraryReadingPosition) {
