@@ -132,7 +132,7 @@ struct Course {
             guard Self.validID(id), ids[id] == nil else { throw CourseError.invalidContent }
             ids[id] = kind
         }
-        func visit(_ nodes: [ContentModel], insideReveal: Bool = false) throws {
+        func visit(_ nodes: [ContentModel], insideReveal: Bool = false, allowWordAnchors: Bool = false) throws {
             guard !nodes.isEmpty else { throw CourseError.invalidContent }
             let ordinary = nodes.filter { $0.revealKind == nil }
             let ordinaryIDs = Set(ordinary.map(\.id))
@@ -154,7 +154,7 @@ struct Course {
                     guard !insideReveal, !hasBody, node.reveal == nil, node.title.map(Self.visible) == true, let children = node.contents
                     else { throw CourseError.invalidContent }
                     try register(node.id, .chapter)
-                    try visit(children, insideReveal: insideReveal || isReveal)
+                    try visit(children, insideReveal: insideReveal || isReveal, allowWordAnchors: allowWordAnchors)
                 case .block:
                     guard hasBody, node.title == nil, node.contents == nil, node.role == nil,
                           node.text.map({ Self.validText($0) }) != false,
@@ -163,14 +163,14 @@ struct Course {
                           node.hTable.map(Self.validTable) != false, node.vTable.map(Self.validTable) != false else { throw CourseError.invalidContent }
                     try register(node.id, .block)
                     paragraphs[node.id] = node.text?.texts
-                    if node.text?.usesArabicLayout == true, !insideReveal, !isReveal {
+                    if allowWordAnchors, node.text?.usesArabicLayout == true, !insideReveal, !isReveal {
                         arabicTextBlocks.insert(node.id)
                     }
                 }
             }
         }
         guard book.content.allSatisfy({ $0.kind == .chapter }) else { throw CourseError.invalidContent }
-        try visit(book.content)
+        try visit(book.content, allowWordAnchors: true)
         for word in dictionary.content {
             guard Self.visible(word.tatar), Self.visible(word.oldTatar),
                   word.ru.map(Self.validStrings) != false,
