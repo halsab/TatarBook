@@ -88,7 +88,7 @@ private struct ArabicTextBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(paragraphs.indices, id: \.self) { index in
-                BookMatchText(value: paragraphs[index], verbatim: true)
+                BookMatchText(value: paragraphs[index], verbatim: true, paragraph: index)
                     .bookField(.textParagraph(index))
                     .font(.system(.title2, design: .serif))
                     .multilineTextAlignment(.leading)
