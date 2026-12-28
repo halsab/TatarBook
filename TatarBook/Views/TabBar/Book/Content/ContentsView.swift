@@ -9,6 +9,7 @@ private struct BlockFrames: PreferenceKey {
 
 struct ContentsView: View {
     @Environment(BookViewModel.self) private var reader: BookViewModel
+    @Environment(AppManager.self) private var app: AppManager
     @Environment(\.scenePhase) private var phase
     let place: ReadingPlace
     let query: String?
@@ -18,7 +19,7 @@ struct ContentsView: View {
     @State private var restored = false
     @State private var moved = false
     @State private var visited = false
-    @State private var revealDestination: RevealDestination?
+    @State private var detailDestination: ReaderDetailDestination?
     @Namespace private var space
 
     private var searchTarget: BookFieldAnchor? {
@@ -60,6 +61,10 @@ struct ContentsView: View {
                 .coordinateSpace(name: space)
                 .environment(\.bookFieldTarget, searchTarget)
                 .environment(\.bookFieldCoordinate, space)
+                .environment(\.inlineWordPresentation,
+                    InlineWordPresentation(index: reader.index.inlineWords,
+                                           color: app.tint == .monochrome ? .blue : app.tintColor))
+                .environment(\.openURL, OpenURLAction { openWordURL($0) })
             }
             .modifier(LessonToolbar(chapter: page))
             .scrollPosition($scroll)
@@ -96,7 +101,7 @@ struct ContentsView: View {
                     visited = true
                     if let id = place.reveal, let anchor = reader.index.revealAnchors[id],
                        let item = reader.index.reveal(at: anchor), item.id == id {
-                        revealDestination = RevealDestination(item: item, block: place.revealBlock, query: query)
+                        detailDestination = .reveal(RevealDestination(item: item, block: place.revealBlock, query: query))
                     }
                 }
                 // Returning from another page records the current viewport, not
@@ -106,14 +111,33 @@ struct ContentsView: View {
             .onDisappear {
                 if moved { save(); moved = false }
             }
-            .sheet(item: $revealDestination) { destination in
-                BookRevealSheet(item: destination.item, block: destination.block, query: destination.query)
+            .sheet(item: $detailDestination) { destination in
+                switch destination {
+                case let .reveal(reveal):
+                    BookRevealSheet(item: reveal.item, block: reveal.block, query: reveal.query)
+                case let .word(lookup):
+                    WordLookupSheet(words: lookup.words)
+                }
             }
         }
     }
 
     private func openReveal(_ item: BookIndex.RevealItem) {
-        revealDestination = RevealDestination(item: item, block: nil, query: nil)
+        detailDestination = .reveal(RevealDestination(item: item, block: nil, query: nil))
+    }
+
+    private func openWordURL(_ url: URL) -> OpenURLAction.Result {
+        // Other links retain the OS behavior; malformed internal routes never
+        // open a browser. Resolve locally only from the installed snapshot.
+        guard url.scheme == InlineWordReference.scheme else { return .systemAction }
+        guard detailDestination == nil,
+              let reference = reader.index.inlineWords.reference(for: url),
+              let course = app.course, course.book.version == reader.bookVersion
+        else { return .discarded }
+        let words = reference.wordIDs.compactMap { course.wordsByID[$0] }
+        guard !words.isEmpty, words.count == reference.wordIDs.count else { return .discarded }
+        detailDestination = .word(WordLookupDestination(reference: reference, words: words))
+        return .handled
     }
 
     private func save(useViewport: Bool = false) {
@@ -274,6 +298,18 @@ private struct LessonToolbar: ViewModifier {
         .disabled(next == nil)
         .accessibilityLabel("Киләсе дәрес")
         .accessibilityIdentifier("lesson.next")
+    }
+}
+
+private enum ReaderDetailDestination: Identifiable {
+    case reveal(RevealDestination)
+    case word(WordLookupDestination)
+
+    var id: String {
+        switch self {
+        case let .reveal(value): return "reveal:" + value.id
+        case let .word(value): return value.id.absoluteString
+        }
     }
 }
 
