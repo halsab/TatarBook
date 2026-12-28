@@ -91,6 +91,7 @@ struct LibraryReaderView: View {
     @State private var pendingSection: String?
     @Namespace private var contentSpace
     private let words: InlineWordIndex
+    private let pageMargin: CGFloat = 24
 
     private enum ReaderSheet: Identifiable {
         case outline, settings, word(WordLookupDestination)
@@ -169,7 +170,7 @@ struct LibraryReaderView: View {
             .scrollTargetLayout()
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.horizontal, 24)
+            .padding(.horizontal, pageMargin)
             .padding(.vertical, 16)
             .frame(minHeight: CGFloat(tracking.visibleHeight), alignment: .top)
             // A background hit region rather than a simultaneous ancestor tap.
@@ -177,6 +178,11 @@ struct LibraryReaderView: View {
             .background {
                 Color.clear.contentShape(Rectangle()).onTapGesture { toggleControls() }
             }
+            // These dedicated hit regions occupy only the actual page margins,
+            // so even one very long linked paragraph always leaves a way to
+            // restore controls without intercepting a native dictionary link.
+            .overlay(alignment: .leading) { marginHitArea }
+            .overlay(alignment: .trailing) { marginHitArea }
             .coordinateSpace(name: contentSpace)
             .environment(\.openURL, OpenURLAction { openWordURL($0) })
         }
@@ -240,6 +246,12 @@ struct LibraryReaderView: View {
                 scroll.scrollTo(id: pending.rowID, anchor: .top)
             }
         }
+    }
+
+    private var marginHitArea: some View {
+        Color.clear.frame(width: pageMargin)
+            .contentShape(Rectangle())
+            .onTapGesture { toggleControls() }
     }
 
     private var paragraphSpacing: CGFloat {
