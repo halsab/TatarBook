@@ -166,4 +166,13 @@ struct LibraryReadingState: Codable {
     func save(source: String, defaults: UserDefaults = .standard) {
         if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: "library.reading." + source) }
     }
+
+    /// Update one work without overwriting positions saved by another window.
+    static func persist(source: String, workID: String, position: LibraryReadingPosition,
+                        preferences: LibraryReadingPreferences, defaults: UserDefaults = .standard) {
+        var latest = load(source: source, defaults: defaults)
+        latest.preferences = preferences
+        latest.remember(workID: workID, position: position)
+        latest.save(source: source, defaults: defaults)
+    }
 }
