@@ -247,23 +247,29 @@ struct LibraryViewport: Equatable {
     var visibleHeight = 0.0
 
     var atEnd: Bool { visibleHeight > 0 && top >= maxTop - 1 }
-    var pageCount: LibraryPageCount {
-        LibraryPageCount(top: top, maximumOffset: maxTop, viewportHeight: visibleHeight)
+    var pageCount: LibraryPageCount { pageCount(lastContentBottom: nil) }
+
+    func pageCount(lastContentBottom: Double?) -> LibraryPageCount {
+        // Only meaningful text counts, not trailing presentation padding.
+        // A work whose final row is fully visible on the first screen is 1 of 1.
+        let meaningfulOffset = lastContentBottom.map { max(0, $0 - visibleHeight) } ?? maxTop
+        return LibraryPageCount(top: top, maximumOffset: min(maxTop, meaningfulOffset),
+                                viewportHeight: visibleHeight)
     }
 
     /// The lazy stack may report an estimated zero scroll range before all
     /// rows are laid out. A real end also requires the measured final row.
     func reachedEnd(in extents: [String: LibraryParagraphExtent], revision: Int, lastRowID: String) -> Bool {
-        guard atEnd, let final = extents[lastRowID], final.revision == revision,
+        guard visibleHeight > 0, let final = extents[lastRowID], final.revision == revision,
               final.height > 0 else { return false }
         return final.top + final.height <= top + visibleHeight + 1
     }
 
     func fitsInViewport(in extents: [String: LibraryParagraphExtent], revision: Int, rowIDs: [String]) -> Bool {
-        guard maxTop <= 1, let lastID = rowIDs.last,
+        guard visibleHeight > 0, let lastID = rowIDs.last, let final = extents[lastID],
               rowIDs.allSatisfy({ extents[$0]?.revision == revision && (extents[$0]?.height ?? 0) > 0 })
         else { return false }
-        return reachedEnd(in: extents, revision: revision, lastRowID: lastID)
+        return final.top + final.height <= visibleHeight + 1
     }
 
     func address(in extents: [String: LibraryParagraphExtent], revision: Int, lastRowID: String? = nil) -> LibraryReadingPosition? {

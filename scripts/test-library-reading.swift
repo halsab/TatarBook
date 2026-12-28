@@ -106,6 +106,13 @@ struct LibraryReadingRegression {
         page(0, 640, 0, 1, 1)
         page(0, 640, 0.4, 1, 1)
         page(0, 640, 0.6, 1, 2)
+        // Scrollable trailing margin is not another meaningful page.
+        let paddingOnly = LibraryViewport(top: 0, maxTop: 16, visibleHeight: 640)
+        precondition(paddingOnly.pageCount(lastContentBottom: 640).total == 1)
+        precondition(paddingOnly.fitsInViewport(in: ["p": .init(top: 16, height: 624, revision: 1)], revision: 1, rowIDs: ["p"]))
+        precondition(paddingOnly.reachedEnd(in: ["p": .init(top: 16, height: 624, revision: 1)], revision: 1, lastRowID: "p"))
+        let partial = LibraryViewport(top: 640, maxTop: 656, visibleHeight: 640)
+        precondition(partial.pageCount(lastContentBottom: 1280).current == 2 && partial.pageCount(lastContentBottom: 1280).total == 2)
         page(0, 640, 640, 1, 2)
         page(640, 640, 640, 2, 2)
         page(639, 640, 1700, 1, 4)

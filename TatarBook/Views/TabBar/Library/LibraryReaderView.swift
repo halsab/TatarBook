@@ -34,6 +34,7 @@ private final class LibraryReaderTracking {
     func beginRestore(_ address: LibraryReadingPosition?) {
         position = layout.restored(address)
         pending = position
+        pages = nil
         requestedY = nil
         extents = [:]
         userScrolling = false
@@ -43,7 +44,12 @@ private final class LibraryReaderTracking {
     func setViewport(_ value: LibraryViewport) {
         viewport = value
         if abs(visibleHeight - value.visibleHeight) > 0.5 { visibleHeight = value.visibleHeight }
-        if value.visibleHeight > 0 { pages = value.pageCount }
+    }
+
+    func refreshPages(revision: Int) {
+        guard viewport.visibleHeight > 0, let lastID = layout.rowIDs.last,
+              let last = extents[lastID], last.revision == revision else { return }
+        pages = viewport.pageCount(lastContentBottom: last.top + last.height)
     }
 
     func updateAddress(revision: Int) {
@@ -201,6 +207,7 @@ struct LibraryReaderView: View {
         .scrollPosition($scroll)
         .onPreferenceChange(LibraryParagraphFrames.self) { values in
             tracking.extents = values
+            tracking.refreshPages(revision: revision)
             if let pending = tracking.pending, let target = tracking.requestedY,
                let extent = values[pending.rowID], extent.revision == revision,
                abs(tracking.viewport.target(pending, extent: extent) - target) > 1 {
@@ -216,6 +223,7 @@ struct LibraryReaderView: View {
                 maxTop: Double(max(0, geometry.contentSize.height - viewHeight)), visibleHeight: Double(viewHeight))
         } action: { old, viewport in
             tracking.setViewport(viewport)
+            tracking.refreshPages(revision: revision)
             if let target = tracking.requestedY {
                 if abs(viewport.top - min(target, viewport.maxTop)) <= 2 {
                     tracking.finishRestore(revision: revision)

@@ -81,7 +81,7 @@ struct LibraryReaderHeader: View {
     }
 
     private var closeButton: some View {
-        ReaderIconButton(title: "Ябарга", accent: false, action: onClose) {
+        ReaderIconButton(title: "Ябарга", accent: true, action: onClose) {
             Image(systemName: "xmark")
         }
     }
