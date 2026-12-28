@@ -5,6 +5,7 @@ import SwiftUI
 /// the translucent scroll-edge transition. No artificial glass or tab offset.
 struct QuizBottomBar<Controls: View>: ViewModifier {
     var visible = true
+    var visibilityTransition: AnyTransition = .identity
     @ViewBuilder var controls: () -> Controls
 
     func body(content: Content) -> some View {
@@ -28,6 +29,7 @@ struct QuizBottomBar<Controls: View>: ViewModifier {
                 .controlSize(.regular)
                 .padding(.horizontal)
                 .padding(.vertical, 4)
+                .transition(visibilityTransition)
         }
     }
 

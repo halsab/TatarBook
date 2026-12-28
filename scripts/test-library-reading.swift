@@ -18,6 +18,25 @@ struct LibraryReadingRegression {
             ]), LibrarySection(id: "s3", title: "Өченче", paragraphs: [p3], sections: nil)])
         let flat = LibraryWork(id: "work-b", title: "Исем 2", author: "Автор", kind: .poem, level: .advanced,
             sections: [LibrarySection(id: "s4", title: nil, paragraphs: [paragraph("p4", "بىر", "Бер")], sections: nil)])
+        let titleOnly = LibraryWork(id: "title-only", title: "Исем", author: "Автор", kind: .prose, level: .beginner,
+            sections: [LibrarySection(id: "wrapper", title: "Исем", paragraphs: [p1], sections: nil)])
+        precondition(LibraryWorkLayout(titleOnly).outline.isEmpty && LibraryWorkLayout(titleOnly).rowIDs == ["p1"])
+        let actualChapter = LibraryWork(id: "nested-chapter", title: "Исем", author: "Автор", kind: .prose, level: .beginner,
+            sections: [LibrarySection(id: "wrapper", title: "Исем", paragraphs: [], sections: [
+                LibrarySection(id: "chapter", title: "Беренче", paragraphs: [p1], sections: nil)
+            ])])
+        let chapterLayout = LibraryWorkLayout(actualChapter)
+        precondition(chapterLayout.outline.map(\.id) == ["chapter"] && chapterLayout.rowIDs == ["chapter", "p1"])
+        precondition(chapterLayout.sectionID(for: p1.id) == "chapter")
+
+        let lineWrapped = paragraph("wrapped", "بسم\nالله\n\nقارا\nتاقتاغه", "Бисмилла\nсүз\n\nКара\nтактага")
+        precondition(lineWrapped.displayText(script: .arabic, kind: .poem) == lineWrapped.arabic)
+        precondition(lineWrapped.displayText(script: .cyrillic, kind: .poem) == lineWrapped.readingTt)
+        precondition(lineWrapped.displayText(script: .arabic, kind: .prose) == "بسم الله\n\nقارا تاقتاغه")
+        precondition(lineWrapped.displayText(script: .cyrillic, kind: .prose) == "Бисмилла сүз\n\nКара тактага")
+        let unwrapped = lineWrapped.displayText(script: .arabic, kind: .prose)
+        let wrappedTokens = InlineWordTokens.ranges(in: lineWrapped.arabic).map { String(lineWrapped.arabic[$0]) }
+        precondition(wrappedTokens == InlineWordTokens.ranges(in: unwrapped).map { String(unwrapped[$0]) })
         let layout = LibraryWorkLayout(titled)
         precondition(layout.paragraphs.map(\.id) == ["p1", "p2", "p3"])
         precondition(layout.outline.map(\.id) == ["s1", "s3"] && layout.outline.first?.children.map(\.id) == ["s2"])
@@ -56,22 +75,50 @@ struct LibraryReadingRegression {
         precondition(layout.restored(LibraryReadingPosition(paragraphID: "p1", fraction: 999))?.fraction == 1)
         precondition(layout.restored(LibraryReadingPosition(paragraphID: "p1", fraction: -.infinity))?.fraction == 0)
 
+        // A lazy estimate of zero scroll range is not evidence that the whole
+        // book fits. Only fully measured content may hide the progress bar.
+        let short = LibraryViewport(top: 0, maxTop: 0, visibleHeight: 500)
+        let shortExtents = ["p4": LibraryParagraphExtent(top: 16, height: 24, revision: 1)]
+        precondition(short.fitsInViewport(in: shortExtents, revision: 1, rowIDs: ["p4"]))
+        let fitAddress = short.address(in: shortExtents, revision: 1, lastRowID: "p4")!
+        precondition(fitAddress.atEnd && LibraryWorkLayout(flat).progress(fitAddress) == 1)
+        precondition(!short.fitsInViewport(in: shortExtents, revision: 1, rowIDs: ["p4", "missing"]))
+        precondition(!short.fitsInViewport(in: shortExtents, revision: 2, rowIDs: ["p4"]))
+        precondition(short.address(in: shortExtents, revision: 1, lastRowID: "missing")?.atEnd == false)
+        precondition(!LibraryViewport().fitsInViewport(in: shortExtents, revision: 1, rowIDs: ["p4"]))
+        // Enlarging the font or changing script may turn one visible page
+        // into a scrollable one. No sticky 100% reading state.
+        let reflowedShort = LibraryViewport(top: 0, maxTop: 200, visibleHeight: 400)
+        let enlargedExtents = ["p4": LibraryParagraphExtent(top: 16, height: 568, revision: 2)]
+        precondition(!reflowedShort.fitsInViewport(in: enlargedExtents, revision: 2, rowIDs: ["p4"]))
+        precondition(reflowedShort.address(in: enlargedExtents, revision: 2, lastRowID: "p4")?.atEnd == false)
+        let scrolledEnd = LibraryViewport(top: 200, maxTop: 200, visibleHeight: 400)
+        precondition(scrolledEnd.address(in: enlargedExtents, revision: 2, lastRowID: "p4")?.atEnd == true)
+        precondition(!scrolledEnd.fitsInViewport(in: enlargedExtents, revision: 2, rowIDs: ["p4"]))
+        precondition(!scrolledEnd.reachedEnd(in: ["p4": .init(top: 16, height: 620, revision: 2)], revision: 2, lastRowID: "p4"))
+
         let suite = "library.reading.test." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         var preferences = LibraryReadingPreferences()
+        precondition(preferences.size(for: .arabic) > preferences.size(for: .cyrillic))
+        preferences.setTextSize(20, for: .cyrillic)
         preferences.setTextSize(500)
         precondition(preferences.textSize == LibraryReadingPreferences.maximumSize)
         preferences.setTextSize(1)
         precondition(preferences.textSize == LibraryReadingPreferences.minimumSize)
         preferences.script = .cyrillic
+        precondition(preferences.textSize == 20 && preferences.size(for: .arabic) == LibraryReadingPreferences.minimumSize)
+        let oldPreference = try JSONDecoder().decode(LibraryReadingPreferences.self,
+            from: Data(#"{"script":"arabic","textSize":30}"#.utf8))
+        precondition(oldPreference.size(for: .arabic) == 30 && oldPreference.size(for: .cyrillic) == LibraryReadingPreferences.defaultCyrillicSize)
         LibraryReadingState.persist(source: "Dev", workID: titled.id, position: anchor, progress: layout.progress(anchor), preferences: preferences, defaults: defaults)
         LibraryReadingState.persist(source: "Dev", workID: flat.id, position: LibraryReadingPosition(paragraphID: "p4", atEnd: true), progress: 1, preferences: preferences, defaults: defaults)
         let restored = LibraryReadingState.load(source: "Dev", defaults: defaults)
         precondition(restored.lastWorkID == flat.id && restored.position(for: titled) == anchor && restored.progress(for: titled.id) == layout.progress(anchor) && restored.progress(for: flat.id) == 1)
         precondition(restored.preferences == preferences)
         precondition(LibraryReadingState.load(source: "Prod", defaults: defaults).lastWorkID == nil)
-        print("PASS: stable source anchor through reflow; script-independent progress, nested real TOC, clamped reader preferences, per-work/source persistence")
+        print("PASS: stable anchors through reflow, measured short/end progress, real TOC only, prose wrapping with exact tokens, independent persisted script sizes")
 
         if CommandLine.arguments.count > 1 {
             let root = URL(fileURLWithPath: CommandLine.arguments[1])
@@ -88,6 +135,14 @@ struct LibraryReadingRegression {
                     precondition(!sequence.paragraphs.isEmpty)
                     for block in sequence.paragraphs {
                         precondition(ids.insert(block.id).inserted && !block.arabic.isEmpty && !block.readingTt.isEmpty)
+                        let display = block.displayText(script: .arabic, kind: work.kind)
+                        let tokens = InlineWordTokens.ranges(in: display)
+                        precondition(InlineWordTokens.ranges(in: block.arabic).map { String(block.arabic[$0]) }
+                            == tokens.map { String(display[$0]) })
+                        for link in work.links where link.from == block.id {
+                            precondition(InlineWordTokens.exactRange(surface: link.surface!, token: link.anchor!.token,
+                                in: display, ranges: tokens) != nil)
+                        }
                     }
                     let first = sequence.restored(nil)!
                     precondition(first.paragraphID == sequence.paragraphs[0].id && sequence.progress(first) == 0)

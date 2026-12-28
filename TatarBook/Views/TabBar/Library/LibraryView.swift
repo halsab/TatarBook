@@ -11,6 +11,7 @@ struct LibraryView: View {
             NavigationStack {
                 ContentUnavailableView("Әлегә китаплар юк", systemImage: "books.vertical")
                     .navigationTitle("Уку")
+                    .navigationBarTitleDisplayMode(.inline)
                     .modifier(BookNavigationBackground())
             }
         }
@@ -34,8 +35,6 @@ private struct LibraryShelf: View {
     let source: ReadingDataSource
     @State private var state: LibraryReadingState
     @State private var reader: LibraryReaderDestination?
-    @State private var searchPresented = false
-    @State private var pendingWork: LibraryWorkDescriptor?
     @State private var requestedWork: LibraryWorkDescriptor?
     @State private var failedWorkID: String?
 
@@ -89,17 +88,8 @@ private struct LibraryShelf: View {
                 .padding()
             }
             .navigationTitle("Уку")
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(.inline)
             .modifier(BookNavigationBackground())
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Эзләү", systemImage: "magnifyingglass") {
-                        requestedWork = nil
-                        searchPresented = true
-                    }
-                        .labelStyle(.iconOnly)
-                }
-            }
             .overlay {
                 if library.works.isEmpty {
                     ContentUnavailableView("Әлегә китаплар юк", systemImage: "books.vertical")
@@ -115,14 +105,6 @@ private struct LibraryShelf: View {
         .onChange(of: course.manifest) { _, _ in
             requestedWork = nil
             failedWorkID = nil
-        }
-        .sheet(isPresented: $searchPresented, onDismiss: openPending) {
-            LibrarySearchSheet(works: library.works) { work in
-                pendingWork = work
-                searchPresented = false
-            }
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
         }
         .fullScreenCover(item: $reader, onDismiss: reloadState) { destination in
             LibraryReaderView(destination: destination)
@@ -162,12 +144,6 @@ private struct LibraryShelf: View {
 
     private func reloadState() { state = LibraryReadingState.load(source: source.rawValue) }
 
-    private func openPending() {
-        guard let work = pendingWork else { return }
-        pendingWork = nil
-        open(work)
-    }
-
     private func cover(_ work: LibraryWorkDescriptor, progress: Double?) -> some View {
         LibraryCover(work: work, progress: progress)
             .overlay {
@@ -202,7 +178,7 @@ private struct LibraryShelf: View {
     private func load(_ request: LibraryWorkDescriptor) async {
         do {
             let work = try await app.loadLibraryWork(descriptor: request, course: course, source: source)
-            guard !Task.isCancelled, requestedWork == request, !searchPresented,
+            guard !Task.isCancelled, requestedWork == request,
                   app.source == source, app.course?.manifest == course.manifest else { return }
             reloadState()
             requestedWork = nil
@@ -222,49 +198,6 @@ private extension LibraryWork.Level {
         case .beginner: "Җиңел"
         case .intermediate: "Уртача"
         case .advanced: "Катлаулы"
-        }
-    }
-}
-
-private struct LibrarySearchSheet: View {
-    let works: [LibraryWorkDescriptor]
-    let select: (LibraryWorkDescriptor) -> Void
-    @State private var query = ""
-
-    private var filtered: [LibraryWorkDescriptor] {
-        let terms = SearchNormalization.key(query).split(separator: " ")
-        guard !terms.isEmpty else { return works }
-        return works.filter { work in
-            let key = SearchNormalization.key(work.title + " " + work.author)
-            return terms.allSatisfy { key.contains($0) }
-        }
-    }
-
-    var body: some View {
-        NavigationStack {
-            List(filtered) { work in
-                Button { select(work) } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(verbatim: work.title)
-                            .font(.system(.headline, design: .serif))
-                            .foregroundStyle(.primary)
-                        Text(verbatim: work.author)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            .overlay {
-                if filtered.isEmpty { ContentUnavailableView.search }
-            }
-            .searchable(text: $query, prompt: "Исем яки автор")
-            .navigationTitle("Эзләү")
-            .navigationBarTitleDisplayMode(.inline)
-            .modifier(BookNavigationBackground())
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { BookSheetCloseButton() } }
         }
     }
 }

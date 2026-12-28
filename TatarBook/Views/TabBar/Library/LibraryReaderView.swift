@@ -14,6 +14,7 @@ private struct LibraryParagraphFrames: PreferenceKey {
 private final class LibraryReaderTracking {
     let layout: LibraryWorkLayout
     private(set) var progressPercent: Int
+    private(set) var singlePage = false
     private(set) var visibleHeight: Double = 0
     @ObservationIgnored private(set) var position: LibraryReadingPosition?
     @ObservationIgnored var extents: [String: LibraryParagraphExtent] = [:]
@@ -22,7 +23,6 @@ private final class LibraryReaderTracking {
     @ObservationIgnored var requestedY: Double?
     @ObservationIgnored var userScrolling = false
     @ObservationIgnored var restoreArmed = false
-    @ObservationIgnored private var initialUnvisited: Bool
 
     init(work: LibraryWork, saved: LibraryReadingPosition?) {
         let resolved = LibraryWorkLayout(work)
@@ -31,7 +31,6 @@ private final class LibraryReaderTracking {
         position = address
         progressPercent = Int((resolved.progress(address) * 100).rounded(.down))
         pending = address
-        initialUnvisited = saved == nil
     }
 
     func beginRestore(_ address: LibraryReadingPosition?) {
@@ -50,19 +49,28 @@ private final class LibraryReaderTracking {
     }
 
     func updateAddress(revision: Int) {
-        guard let address = viewport.address(in: extents, revision: revision) else { return }
+        guard let lastRowID = layout.rows.last?.id,
+              let address = viewport.address(in: extents, revision: revision, lastRowID: lastRowID) else { return }
         position = address
         progressPercent = Int((layout.progress(address) * 100).rounded(.down))
     }
 
-    func finishRestore() {
-        if initialUnvisited, viewport.maxTop <= 1, let position {
-            // Every source paragraph fits in the visible area.
-            self.position = LibraryReadingPosition(paragraphID: position.paragraphID, fraction: position.fraction,
-                                                   atEnd: true, headingID: position.headingID)
-            progressPercent = 100
+    func reconcileMeasuredPosition(revision: Int) {
+        if viewport.fitsInViewport(in: extents, revision: revision, rowIDs: layout.rowIDs) {
+            singlePage = true
+        } else if viewport.visibleHeight > 0, viewport.maxTop > 1 {
+            singlePage = false
         }
-        initialUnvisited = false
+        let measuredEnd = layout.rows.last.map {
+            viewport.reachedEnd(in: extents, revision: revision, lastRowID: $0.id)
+        } ?? false
+        // The last lazy row can arrive just after the scroll phase becomes idle.
+        if userScrolling || singlePage || measuredEnd { updateAddress(revision: revision) }
+    }
+
+    func finishRestore(revision: Int) {
+        updateAddress(revision: revision)
+        reconcileMeasuredPosition(revision: revision)
         pending = nil
         requestedY = nil
         restoreArmed = false
@@ -70,7 +78,6 @@ private final class LibraryReaderTracking {
 
     func beginUserScroll() {
         // A genuine new gesture always wins over a programmatic restoration.
-        initialUnvisited = false
         pending = nil
         requestedY = nil
         restoreArmed = false
@@ -88,6 +95,8 @@ struct LibraryReaderView: View {
     @State private var revision = 0
     @State private var controlsVisible = true
     @State private var activeSheet: ReaderSheet?
+    @State private var chromeTransition: UUID?
+    @State private var pendingPageTap: Task<Void, Never>?
     @State private var pendingSection: String?
     @Namespace private var contentSpace
     private let words: InlineWordIndex
@@ -115,20 +124,21 @@ struct LibraryReaderView: View {
     var body: some View {
         NavigationStack {
             readingScroll
-                .modifier(QuizBottomBar(visible: controlsVisible) {
+                .modifier(QuizBottomBar(visible: controlsVisible,
+                    visibilityTransition: .move(edge: .bottom).combined(with: .opacity)) {
                     LibraryReaderControls(script: preferences.script, percent: tracking.progressPercent,
+                                          showsProgress: !tracking.singlePage,
                                           hasOutline: !tracking.layout.outline.isEmpty,
                                           onScript: switchScript,
                                           onOutline: { activeSheet = .outline },
                                           onSettings: { activeSheet = .settings })
                 })
+                .navigationTitle(Text(verbatim: destination.work.title))
                 .navigationBarTitleDisplayMode(.inline)
                 .modifier(BookNavigationBackground())
-                .toolbar(controlsVisible ? .visible : .hidden, for: .navigationBar)
+                .toolbarVisibility(controlsVisible ? .visible : .hidden, for: .navigationBar)
                 .toolbar {
-                    if controlsVisible {
-                        ToolbarItem(placement: .topBarTrailing) { BookSheetCloseButton(onClose: persist) }
-                    }
+                    ToolbarItem(placement: .topBarTrailing) { BookSheetCloseButton(onClose: persist) }
                 }
                 .sheet(item: $activeSheet, onDismiss: jumpToSection) { sheet in
                     switch sheet {
@@ -141,14 +151,15 @@ struct LibraryReaderView: View {
                         .presentationDetents([.medium, .large])
                         .presentationDragIndicator(.visible)
                     case .settings:
-                        LibraryFontSizeSheet(size: Binding(get: { preferences.textSize }, set: changeTextSize))
+                        LibraryFontSizeSheet(arabicSize: fontSizeBinding(for: .arabic),
+                                             cyrillicSize: fontSizeBinding(for: .cyrillic))
                     case let .word(lookup):
                         WordLookupSheet(words: lookup.words)
                     }
                 }
         }
         .onChange(of: phase) { _, value in if value != .active { persist() } }
-        .onDisappear { persist() }
+        .onDisappear { pendingPageTap?.cancel(); persist() }
     }
 
     private var readingScroll: some View {
@@ -173,22 +184,18 @@ struct LibraryReaderView: View {
             .padding(.horizontal, pageMargin)
             .padding(.vertical, 16)
             .frame(minHeight: CGFloat(tracking.visibleHeight), alignment: .top)
-            // A background hit region rather than a simultaneous ancestor tap.
-            // Linked Text runs keep native openURL handling and cannot toggle chrome.
-            .background {
-                Color.clear.contentShape(Rectangle()).onTapGesture { toggleControls() }
-            }
-            // These dedicated hit regions occupy only the actual page margins,
-            // so even one very long linked paragraph always leaves a way to
-            // restore controls without intercepting a native dictionary link.
-            .overlay(alignment: .leading) { marginHitArea }
-            .overlay(alignment: .trailing) { marginHitArea }
+            // An ancestor simultaneous tap also sees plain areas of paragraphs
+            // containing native links. A dictionary URL cancels that tap before
+            // it can toggle the controls (regardless of callback order).
+            .contentShape(Rectangle())
+            .simultaneousGesture(TapGesture().onEnded { queuePageTap() })
             .coordinateSpace(name: contentSpace)
             .environment(\.openURL, OpenURLAction { openWordURL($0) })
         }
         .scrollPosition($scroll)
         .onPreferenceChange(LibraryParagraphFrames.self) { values in
             tracking.extents = values
+            guard chromeTransition == nil else { return }
             if let pending = tracking.pending, let target = tracking.requestedY,
                let extent = values[pending.rowID], extent.revision == revision,
                abs(tracking.viewport.target(pending, extent: extent) - target) > 1 {
@@ -196,7 +203,7 @@ struct LibraryReaderView: View {
                 tracking.requestedY = nil
             }
             applyRestore()
-            if tracking.userScrolling { tracking.updateAddress(revision: revision) }
+            if tracking.pending == nil { tracking.reconcileMeasuredPosition(revision: revision) }
         }
         .onScrollGeometryChange(for: LibraryViewport.self) { geometry in
             let viewHeight = max(0, geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom)
@@ -204,9 +211,10 @@ struct LibraryReaderView: View {
                 maxTop: Double(max(0, geometry.contentSize.height - viewHeight)), visibleHeight: Double(viewHeight))
         } action: { old, viewport in
             tracking.setViewport(viewport)
+            guard chromeTransition == nil else { return }
             if let target = tracking.requestedY {
                 if abs(viewport.top - min(target, viewport.maxTop)) <= 2 {
-                    tracking.finishRestore()
+                    tracking.finishRestore(revision: revision)
                 } else if abs(old.maxTop - viewport.maxTop) > 1 || abs(old.visibleHeight - viewport.visibleHeight) > 1 {
                     // A safe-area or content-size change may have clamped the
                     // first request; retry the same logical target after layout.
@@ -221,10 +229,11 @@ struct LibraryReaderView: View {
                 tracking.beginRestore(tracking.position)
                 revision += 1
             }
-            if tracking.userScrolling { tracking.updateAddress(revision: revision) }
+            if tracking.pending == nil { tracking.reconcileMeasuredPosition(revision: revision) }
         }
         .onScrollPhaseChange { _, next in
-            if next == .interacting || (next == .animating && tracking.pending == nil) {
+            if next == .interacting {
+                chromeTransition = nil
                 tracking.beginUserScroll()
             }
             if next == .idle, tracking.userScrolling {
@@ -234,11 +243,11 @@ struct LibraryReaderView: View {
             }
         }
         .task(id: revision) {
-            guard let pending = tracking.pending else { return }
+            guard chromeTransition == nil, let pending = tracking.pending else { return }
             // First locate the actual paragraph (including offscreen lazy rows),
             // then use its newly measured frame for within-paragraph restoration.
             await Task.yield()
-            guard !Task.isCancelled, tracking.pending != nil else { return }
+            guard !Task.isCancelled, chromeTransition == nil, tracking.pending != nil else { return }
             tracking.restoreArmed = true
             if tracking.extents[pending.rowID]?.revision == revision {
                 applyRestore()
@@ -248,14 +257,10 @@ struct LibraryReaderView: View {
         }
     }
 
-    private var marginHitArea: some View {
-        Color.clear.frame(width: pageMargin)
-            .contentShape(Rectangle())
-            .onTapGesture { toggleControls() }
-    }
-
     private var paragraphSpacing: CGFloat {
-        CGFloat(preferences.textSize) * (destination.work.kind == .poem ? 0.38 : 0.65)
+        // A full line of separation for stanzas; a quieter paragraph interval
+        // for continuous prose. Both scale with the active script.
+        CGFloat(preferences.textSize) * (destination.work.kind == .poem ? 0.9 : 0.65)
     }
 
     @ViewBuilder private func sourceRow(_ row: LibraryWorkLayout.Row) -> some View {
@@ -267,7 +272,6 @@ struct LibraryReaderView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
                 .accessibilityAddTraits(.isHeader)
-                .allowsHitTesting(false)
         case let .paragraph(paragraph):
             paragraphText(paragraph)
         }
@@ -276,21 +280,20 @@ struct LibraryReaderView: View {
     private func paragraphText(_ paragraph: LibraryParagraph) -> some View {
         let arabic = preferences.script == .arabic
         let linked = arabic && !words.references(blockID: paragraph.id, paragraph: 0).isEmpty
-        return BookMatchText(value: arabic ? paragraph.arabic : paragraph.readingTt,
+        return BookMatchText(value: paragraph.displayText(script: preferences.script, kind: destination.work.kind),
                              verbatim: true, paragraph: arabic ? 0 : nil)
             .font(.system(size: CGFloat(preferences.textSize), design: .serif))
-            .lineSpacing(CGFloat(preferences.textSize) * 0.20)
+            .lineSpacing(CGFloat(preferences.textSize) * (arabic ? 0.32 : 0.22))
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .environment(\.layoutDirection, arabic ? .rightToLeft : .leftToRight)
             .environment(\.bookFieldNode, arabic ? paragraph.id : nil)
             .environment(\.inlineWordPresentation, linked ? InlineWordPresentation(index: words,
                 color: app.tint == .monochrome ? .blue : app.tintColor) : nil)
-            .allowsHitTesting(linked)
     }
 
     private func applyRestore() {
-        guard tracking.restoreArmed, tracking.visibleHeight > 0,
+        guard chromeTransition == nil, tracking.restoreArmed, tracking.visibleHeight > 0,
               tracking.requestedY == nil, let pending = tracking.pending,
               let extent = tracking.extents[pending.rowID], extent.revision == revision,
               extent.height > 0 else { return }
@@ -298,7 +301,7 @@ struct LibraryReaderView: View {
         tracking.requestedY = target
         let clamped = min(target, tracking.viewport.maxTop)
         if abs(tracking.viewport.top - clamped) <= 2, tracking.visibleHeight > 0 {
-            tracking.finishRestore()
+            tracking.finishRestore(revision: revision)
         } else {
             scroll.scrollTo(y: CGFloat(target))
         }
@@ -312,10 +315,34 @@ struct LibraryReaderView: View {
         revision += 1
     }
 
+    private func queuePageTap() {
+        pendingPageTap?.cancel()
+        guard activeSheet == nil else { return }
+        // Native openURL and a simultaneous tap can arrive in either order.
+        // Leave one short event window for the link to claim this tap.
+        pendingPageTap = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(65))
+            guard !Task.isCancelled, activeSheet == nil else { return }
+            toggleControls()
+        }
+    }
+
     private func toggleControls() {
-        // Let system bars perform their native transition; do not animate the
-        // content geometry ourselves while restoring a reading anchor.
-        preservePosition { controlsVisible.toggle() }
+        if tracking.userScrolling { tracking.updateAddress(revision: revision) }
+        let address = tracking.position
+        let transition = UUID()
+        chromeTransition = transition
+        tracking.beginRestore(address)
+        // The native navigation bar slides vertically and the local bottom
+        // bar has a bottom-edge transition. Restore only after their animation
+        // rather than chasing each intermediate viewport size.
+        withAnimation(AppMotion.change) {
+            controlsVisible.toggle()
+        } completion: {
+            guard chromeTransition == transition else { return }
+            chromeTransition = nil
+            revision += 1
+        }
     }
 
     private func switchScript() {
@@ -323,9 +350,17 @@ struct LibraryReaderView: View {
         persist()
     }
 
-    private func changeTextSize(_ size: Int) {
-        guard size != preferences.textSize else { return }
-        preservePosition { preferences.setTextSize(size) }
+    private func fontSizeBinding(for script: LibraryScript) -> Binding<Int> {
+        Binding(get: { preferences.size(for: script) }, set: { changeTextSize($0, for: script) })
+    }
+
+    private func changeTextSize(_ size: Int, for script: LibraryScript) {
+        guard size != preferences.size(for: script) else { return }
+        if script == preferences.script {
+            preservePosition { preferences.setTextSize(size, for: script) }
+        } else {
+            preferences.setTextSize(size, for: script)
+        }
         persist()
     }
 
@@ -340,6 +375,7 @@ struct LibraryReaderView: View {
 
     private func openWordURL(_ url: URL) -> OpenURLAction.Result {
         guard url.scheme == InlineWordReference.scheme else { return .systemAction }
+        pendingPageTap?.cancel()
         guard preferences.script == .arabic, activeSheet == nil,
               let reference = words.reference(for: url),
               tracking.layout.paragraphs.contains(where: { $0.id == reference.blockID }),
