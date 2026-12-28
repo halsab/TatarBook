@@ -1,21 +1,93 @@
 import SwiftUI
 
+/// A single system button style and control size for all reader icons.
+/// An overlay is necessary because showing or hiding a native toolbar changes
+/// the scroll view's safe area and thus its rendered pages.
+private struct ReaderIconButton<Icon: View>: View {
+    @Environment(AppManager.self) private var app
+    let title: String
+    let accent: Bool
+    let action: () -> Void
+    @ViewBuilder var icon: () -> Icon
+
+    var body: some View {
+        let button = Button(action: action) {
+            Label {
+                Text(title)
+            } icon: {
+                icon()
+                    .font(.title3.weight(.medium))
+                    .foregroundStyle(accent ? app.tintColor : .primary)
+            }
+        }
+        .labelStyle(.iconOnly)
+        .controlSize(.large)
+        .buttonBorderShape(.circle)
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            button.buttonStyle(.glass).buttonSizing(.fixed).tint(.primary)
+        } else {
+            button.buttonStyle(.bordered).tint(.primary)
+        }
+        #else
+        button.buttonStyle(.bordered).tint(.primary)
+        #endif
+    }
+}
+
+private struct ReaderGlassPill: ViewModifier {
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: .capsule)
+        } else {
+            content.background(.ultraThinMaterial, in: Capsule())
+        }
+        #else
+        content.background(.ultraThinMaterial, in: Capsule())
+        #endif
+    }
+}
+
+struct LibraryReaderHeader: View {
+    let title: String
+    let onClose: () -> Void
+
+    var body: some View {
+        HStack {
+            // Reserve equal intrinsic native icon space for a centered title.
+            closeButton.hidden().accessibilityHidden(true)
+            Spacer(minLength: 8)
+            Text(verbatim: title)
+                .font(.headline)
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .modifier(ReaderGlassPill())
+            Spacer(minLength: 8)
+            closeButton
+        }
+    }
+
+    private var closeButton: some View {
+        ReaderIconButton(title: "Ябарга", accent: false, action: onClose) {
+            Image(systemName: "xmark")
+        }
+    }
+}
+
 struct LibraryReaderControls: View {
     let script: LibraryScript
-    let percent: Int
-    let showsProgress: Bool
+    let pages: LibraryPageCount?
     let hasOutline: Bool
     let onScript: () -> Void
     let onOutline: () -> Void
     let onSettings: () -> Void
-    @Environment(AppManager.self) private var app
     @Namespace private var toolGroup
 
     var body: some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            // One system container: the close right-hand pair can blend, while
-            // the wider spacing keeps the script toggle and progress separate.
             GlassEffectContainer(spacing: 6) { controls }
         } else {
             controls
@@ -26,25 +98,38 @@ struct LibraryReaderControls: View {
     }
 
     private var controls: some View {
-        VStack(spacing: 8) {
-            HStack {
-                scriptButton
-                Spacer(minLength: 12)
-                groupedTools
+        HStack(spacing: 6) {
+            scriptButton.frame(maxWidth: .infinity, alignment: .leading)
+            if let pages {
+                Text("\(pages.current) / \(pages.total)")
+                    .font(.callout.weight(.medium).monospacedDigit())
+                    .lineLimit(1)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .modifier(ReaderGlassPill())
+                    .accessibilityLabel("\(pages.total) биттән \(pages.current)")
             }
-            .buttonBorderShape(.capsule)
-            if showsProgress { progressPill }
+            groupedTools.frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+
+    private var scriptButton: some View {
+        ReaderIconButton(title: script == .arabic ? "Кирилл язуы" : "Иске имля",
+                         accent: true, action: onScript) {
+            Text(verbatim: script == .arabic ? "A" : "ع")
         }
     }
 
     private var outlineButton: some View {
-        toolbarButton(action: onOutline) { Image(systemName: "list.bullet") }
-            .accessibilityLabel("Эчтәлек")
+        ReaderIconButton(title: "Эчтәлек", accent: true, action: onOutline) {
+            Image(systemName: "list.bullet")
+        }
     }
 
     private var settingsButton: some View {
-        toolbarButton(action: onSettings) { Image(systemName: "gearshape") }
-            .accessibilityLabel("Көйләү")
+        ReaderIconButton(title: "Көйләү", accent: true, action: onSettings) {
+            Image(systemName: "gearshape")
+        }
     }
 
     @ViewBuilder private var groupedTools: some View {
@@ -56,71 +141,14 @@ struct LibraryReaderControls: View {
                     settingsButton.glassEffectUnion(id: "reader-tools", namespace: toolGroup)
                 }
             } else {
-                HStack(spacing: 8) { outlineButton; settingsButton }
+                HStack(spacing: 6) { outlineButton; settingsButton }
             }
             #else
-            HStack(spacing: 8) { outlineButton; settingsButton }
+            HStack(spacing: 6) { outlineButton; settingsButton }
             #endif
         } else {
-            settingsButton.buttonBorderShape(.circle)
+            settingsButton
         }
-    }
-
-    private var scriptButton: some View {
-        toolbarButton(action: onScript) {
-            Text(verbatim: script == .arabic ? "A" : "ع")
-        }
-        .buttonBorderShape(.circle)
-        .accessibilityLabel(script == .arabic ? "Кирилл язуы" : "Иске имля")
-    }
-
-    /// Toolbar controls are icon buttons, not full-width course actions.
-    /// The system supplies its normal button padding and interaction area.
-    @ViewBuilder private func toolbarButton<Label: View>(action: @escaping () -> Void,
-                                                         @ViewBuilder label: () -> Label) -> some View {
-        let button = Button(action: action) {
-            label()
-                .font(.title3.weight(.medium))
-                .foregroundStyle(app.tintColor)
-        }
-        .controlSize(.regular)
-
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            button.buttonStyle(.glass).tint(.primary)
-        } else {
-            button.buttonStyle(.bordered).tint(.primary)
-        }
-        #else
-        button.buttonStyle(.bordered).tint(.primary)
-        #endif
-    }
-
-    @ViewBuilder private var progressPill: some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            progressContent.glassEffect(.regular, in: .capsule)
-        } else {
-            progressContent.background(.ultraThinMaterial, in: Capsule())
-        }
-        #else
-        progressContent.background(.ultraThinMaterial, in: Capsule())
-        #endif
-    }
-
-    private var progressContent: some View {
-        HStack(spacing: 10) {
-            ProgressView(value: Double(percent), total: 100)
-                .progressViewStyle(.linear)
-            Text("\(percent)%")
-                .font(.callout.weight(.semibold).monospacedDigit())
-                .foregroundStyle(.primary)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Уку барышы")
-        .accessibilityValue(Text("\(percent)%"))
     }
 }
 

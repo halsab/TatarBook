@@ -8,13 +8,12 @@ private struct LibraryParagraphFrames: PreferenceKey {
     }
 }
 
-/// Geometry changes stay local to the reader; only an integer progress value
+/// Geometry changes stay local to the reader; only rendered page counts
 /// and layout-height changes are observed by its controls. Never persist pixels.
 @MainActor @Observable
 private final class LibraryReaderTracking {
     let layout: LibraryWorkLayout
-    private(set) var progressPercent: Int
-    private(set) var singlePage = false
+    private(set) var pages: LibraryPageCount?
     private(set) var visibleHeight: Double = 0
     @ObservationIgnored private(set) var position: LibraryReadingPosition?
     @ObservationIgnored var extents: [String: LibraryParagraphExtent] = [:]
@@ -29,13 +28,11 @@ private final class LibraryReaderTracking {
         let address = resolved.restored(saved)
         layout = resolved
         position = address
-        progressPercent = Int((resolved.progress(address) * 100).rounded(.down))
         pending = address
     }
 
     func beginRestore(_ address: LibraryReadingPosition?) {
         position = layout.restored(address)
-        progressPercent = Int((layout.progress(position) * 100).rounded(.down))
         pending = position
         requestedY = nil
         extents = [:]
@@ -46,25 +43,21 @@ private final class LibraryReaderTracking {
     func setViewport(_ value: LibraryViewport) {
         viewport = value
         if abs(visibleHeight - value.visibleHeight) > 0.5 { visibleHeight = value.visibleHeight }
+        if value.visibleHeight > 0 { pages = value.pageCount }
     }
 
     func updateAddress(revision: Int) {
         guard let lastRowID = layout.rows.last?.id,
               let address = viewport.address(in: extents, revision: revision, lastRowID: lastRowID) else { return }
         position = address
-        progressPercent = Int((layout.progress(address) * 100).rounded(.down))
     }
 
     func reconcileMeasuredPosition(revision: Int) {
-        if viewport.fitsInViewport(in: extents, revision: revision, rowIDs: layout.rowIDs) {
-            singlePage = true
-        } else if viewport.visibleHeight > 0, viewport.maxTop > 1 {
-            singlePage = false
-        }
+        let singlePage = viewport.fitsInViewport(in: extents, revision: revision, rowIDs: layout.rowIDs)
         let measuredEnd = layout.rows.last.map {
             viewport.reachedEnd(in: extents, revision: revision, lastRowID: $0.id)
         } ?? false
-        // The last lazy row can arrive just after the scroll phase becomes idle.
+        // Geometry preferences can arrive just after the scroll phase becomes idle.
         if userScrolling || singlePage || measuredEnd { updateAddress(revision: revision) }
     }
 
@@ -88,6 +81,7 @@ private final class LibraryReaderTracking {
 struct LibraryReaderView: View {
     @Environment(AppManager.self) private var app
     @Environment(\.scenePhase) private var phase
+    @Environment(\.dismiss) private var dismiss
     let destination: LibraryReaderDestination
     @State private var preferences: LibraryReadingPreferences
     @State private var tracking: LibraryReaderTracking
@@ -95,7 +89,6 @@ struct LibraryReaderView: View {
     @State private var revision = 0
     @State private var controlsVisible = true
     @State private var activeSheet: ReaderSheet?
-    @State private var chromeTransition: UUID?
     @State private var pendingPageTap: Task<Void, Never>?
     @State private var pendingSection: String?
     @Namespace private var contentSpace
@@ -122,23 +115,33 @@ struct LibraryReaderView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            readingScroll
-                .modifier(QuizBottomBar(visible: controlsVisible,
-                    visibilityTransition: .move(edge: .bottom).combined(with: .opacity)) {
-                    LibraryReaderControls(script: preferences.script, percent: tracking.progressPercent,
-                                          showsProgress: !tracking.singlePage,
-                                          hasOutline: !tracking.layout.outline.isEmpty,
-                                          onScript: switchScript,
-                                          onOutline: { activeSheet = .outline },
-                                          onSettings: { activeSheet = .settings })
-                })
-                .navigationTitle(Text(verbatim: destination.work.title))
-                .navigationBarTitleDisplayMode(.inline)
-                .modifier(BookNavigationBackground())
-                .toolbarVisibility(controlsVisible ? .visible : .hidden, for: .navigationBar)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) { BookSheetCloseButton(onClose: persist) }
+        GeometryReader { geometry in
+            readingScroll(viewportHeight: geometry.size.height)
+                // Chrome is an overlay, not a navigation bar or safe-area inset.
+                // Its insertion, removal and animation never propose a new
+                // size to the reader or change its content coordinates.
+                .overlay(alignment: .top) {
+                    if controlsVisible {
+                        LibraryReaderHeader(title: destination.work.title, onClose: {
+                            persist()
+                            dismiss()
+                        })
+                        .padding(.horizontal)
+                        .padding(.vertical, 4)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    if controlsVisible {
+                        LibraryReaderControls(script: preferences.script, pages: tracking.pages,
+                                              hasOutline: !tracking.layout.outline.isEmpty,
+                                              onScript: switchScript,
+                                              onOutline: { activeSheet = .outline },
+                                              onSettings: { activeSheet = .settings })
+                        .padding(.horizontal)
+                        .padding(.vertical, 4)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
                 }
                 .sheet(item: $activeSheet, onDismiss: jumpToSection) { sheet in
                     switch sheet {
@@ -162,9 +165,12 @@ struct LibraryReaderView: View {
         .onDisappear { pendingPageTap?.cancel(); persist() }
     }
 
-    private var readingScroll: some View {
+    private func readingScroll(viewportHeight: CGFloat) -> some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: paragraphSpacing) {
+            // Exact page totals require the actual rendered height; LazyVStack
+            // estimates offscreen row heights. A fully laid out, downloaded work
+            // keeps the count accurate even for short and mixed-length rows.
+            VStack(alignment: .leading, spacing: paragraphSpacing) {
                 ForEach(tracking.layout.rows) { row in
                     sourceRow(row)
                         .id(row.id)
@@ -183,7 +189,7 @@ struct LibraryReaderView: View {
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.horizontal, pageMargin)
             .padding(.vertical, 16)
-            .frame(minHeight: CGFloat(tracking.visibleHeight), alignment: .top)
+            .frame(minHeight: viewportHeight, alignment: .top)
             // An ancestor simultaneous tap also sees plain areas of paragraphs
             // containing native links. A dictionary URL cancels that tap before
             // it can toggle the controls (regardless of callback order).
@@ -195,11 +201,10 @@ struct LibraryReaderView: View {
         .scrollPosition($scroll)
         .onPreferenceChange(LibraryParagraphFrames.self) { values in
             tracking.extents = values
-            guard chromeTransition == nil else { return }
             if let pending = tracking.pending, let target = tracking.requestedY,
                let extent = values[pending.rowID], extent.revision == revision,
                abs(tracking.viewport.target(pending, extent: extent) - target) > 1 {
-                // A lazy stack can revise estimates when the target appears.
+                // Reflow can revise the target frame while a restore is pending.
                 tracking.requestedY = nil
             }
             applyRestore()
@@ -211,7 +216,6 @@ struct LibraryReaderView: View {
                 maxTop: Double(max(0, geometry.contentSize.height - viewHeight)), visibleHeight: Double(viewHeight))
         } action: { old, viewport in
             tracking.setViewport(viewport)
-            guard chromeTransition == nil else { return }
             if let target = tracking.requestedY {
                 if abs(viewport.top - min(target, viewport.maxTop)) <= 2 {
                     tracking.finishRestore(revision: revision)
@@ -223,8 +227,8 @@ struct LibraryReaderView: View {
             } else if tracking.pending != nil {
                 applyRestore()
             } else if !tracking.userScrolling, old.visibleHeight > 0, abs(old.visibleHeight - viewport.visibleHeight) > 1 {
-                // Rotation, window resizing or completion of a native safe-area
-                // transition can change the viewport independently of content.
+                // Rotation, window resizing or a real window safe-area
+                // change can change the viewport independently of content.
                 // Re-anchor to the saved source position, not old screen pixels.
                 tracking.beginRestore(tracking.position)
                 revision += 1
@@ -233,7 +237,6 @@ struct LibraryReaderView: View {
         }
         .onScrollPhaseChange { _, next in
             if next == .interacting {
-                chromeTransition = nil
                 tracking.beginUserScroll()
             }
             if next == .idle, tracking.userScrolling {
@@ -243,11 +246,11 @@ struct LibraryReaderView: View {
             }
         }
         .task(id: revision) {
-            guard chromeTransition == nil, let pending = tracking.pending else { return }
-            // First locate the actual paragraph (including offscreen lazy rows),
+            guard let pending = tracking.pending else { return }
+            // First locate the actual paragraph (including offscreen rows),
             // then use its newly measured frame for within-paragraph restoration.
             await Task.yield()
-            guard !Task.isCancelled, chromeTransition == nil, tracking.pending != nil else { return }
+            guard !Task.isCancelled, tracking.pending != nil else { return }
             tracking.restoreArmed = true
             if tracking.extents[pending.rowID]?.revision == revision {
                 applyRestore()
@@ -293,7 +296,7 @@ struct LibraryReaderView: View {
     }
 
     private func applyRestore() {
-        guard chromeTransition == nil, tracking.restoreArmed, tracking.visibleHeight > 0,
+        guard tracking.restoreArmed, tracking.visibleHeight > 0,
               tracking.requestedY == nil, let pending = tracking.pending,
               let extent = tracking.extents[pending.rowID], extent.revision == revision,
               extent.height > 0 else { return }
@@ -328,21 +331,9 @@ struct LibraryReaderView: View {
     }
 
     private func toggleControls() {
-        if tracking.userScrolling { tracking.updateAddress(revision: revision) }
-        let address = tracking.position
-        let transition = UUID()
-        chromeTransition = transition
-        tracking.beginRestore(address)
-        // The native navigation bar slides vertically and the local bottom
-        // bar has a bottom-edge transition. Restore only after their animation
-        // rather than chasing each intermediate viewport size.
-        withAnimation(AppMotion.change) {
-            controlsVisible.toggle()
-        } completion: {
-            guard chromeTransition == transition else { return }
-            chromeTransition = nil
-            revision += 1
-        }
+        // Only overlay visibility changes. In particular, do not invalidate
+        // text geometry, revision, or the scroll position for this action.
+        withAnimation(AppMotion.change) { controlsVisible.toggle() }
     }
 
     private func switchScript() {
