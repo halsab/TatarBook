@@ -93,7 +93,10 @@ private struct LibraryShelf: View {
             .modifier(BookNavigationBackground())
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Эзләү", systemImage: "magnifyingglass") { searchPresented = true }
+                    Button("Эзләү", systemImage: "magnifyingglass") {
+                        requestedWork = nil
+                        searchPresented = true
+                    }
                         .labelStyle(.iconOnly)
                 }
             }
@@ -199,7 +202,7 @@ private struct LibraryShelf: View {
     private func load(_ request: LibraryWorkDescriptor) async {
         do {
             let work = try await app.loadLibraryWork(descriptor: request, course: course, source: source)
-            guard !Task.isCancelled, requestedWork == request,
+            guard !Task.isCancelled, requestedWork == request, !searchPresented,
                   app.source == source, app.course?.manifest == course.manifest else { return }
             reloadState()
             requestedWork = nil
