@@ -1,5 +1,3 @@
-import Foundation
-
 struct Question: Serializable, Identifiable {
     struct Option: Serializable, Identifiable {
         let id: String
@@ -7,8 +5,7 @@ struct Question: Serializable, Identifiable {
         let isCorrect: Bool
 
         var content: TextContent {
-            let arabic = text.range(of: #"\p{Arabic}"#, options: .regularExpression) != nil
-                && text.range(of: #"[\p{Latin}\p{Cyrillic}]"#, options: .regularExpression) == nil
+            let arabic = TextContent.isStandaloneArabic(text)
             return TextContent(title: nil, texts: [text], footer: nil, style: arabic ? "arabic" : nil)
         }
     }

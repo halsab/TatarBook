@@ -108,6 +108,12 @@ struct GradingRegression {
         precondition(Set(mixed.rounds.map(\.question.id).prefix(2)) == ["a1", "a2"])
         precondition(Question.Option(id: "a", text: "آول", isCorrect: true).content.usesArabicLayout)
         precondition(!Question.Option(id: "a", text: "آول — авыл", isCorrect: true).content.usesArabicLayout)
+        let mixedLines = "Укы:\n\u{2067}آول\u{2069}\n\u{2067}منه كيچ\u{2069}\nҖавапны тап."
+        let runs = TextContent.scriptRuns(mixedLines)
+        precondition(runs.map(\.isArabic) == [false, true, false])
+        precondition(runs.map(\.text).joined(separator: "\n") == mixedLines)
+        precondition(TextContent.scriptRuns("آول — авыл").map(\.isArabic) == [false])
+
 
         if CommandLine.arguments.count > 1 {
             let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
