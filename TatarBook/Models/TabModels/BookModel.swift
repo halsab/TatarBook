@@ -103,3 +103,62 @@ enum InlineWordTokens {
         return range
     }
 }
+
+// An address can own several authored entries; the source order determines
+// display order. Never infer additional entries from a spelling at runtime.
+struct InlineWordReference: Identifiable {
+    let blockID: String
+    let anchor: CourseLink.WordAnchor
+    let surface: String
+    let wordIDs: [String]
+    static let scheme = "tatarbook-word"
+
+    var url: URL {
+        // IDs are ASCII and validated; indices are nonnegative.
+        URL(string: "\(Self.scheme)://\(blockID)/\(anchor.paragraph)/\(anchor.token)")!
+    }
+
+    var id: URL { url }
+}
+
+struct InlineWordIndex {
+    private struct Field: Hashable {
+        let blockID: String
+        let paragraph: Int
+    }
+
+    private let byField: [Field: [InlineWordReference]]
+    private let byURL: [URL: InlineWordReference]
+
+    init(_ links: [CourseLink]) {
+        struct Key: Hashable {
+            let from: String
+            let anchor: CourseLink.WordAnchor
+        }
+        var groups: [Key: (surface: String, entries: [String])] = [:]
+        for link in links {
+            guard link.kind == .word, let anchor = link.anchor, let surface = link.surface else { continue }
+            let key = Key(from: link.from, anchor: anchor)
+            // Duplicate or contradictory entries have already been rejected
+            // by Course.validate. This index uses no search or stem matching.
+            if let group = groups[key] {
+                groups[key] = (group.surface, group.entries + [link.to])
+            } else {
+                groups[key] = (surface, [link.to])
+            }
+        }
+        let references = groups.map { key, group in
+            InlineWordReference(blockID: key.from, anchor: key.anchor, surface: group.surface, wordIDs: group.entries)
+        }
+        byField = Dictionary(grouping: references) {
+            Field(blockID: $0.blockID, paragraph: $0.anchor.paragraph)
+        }.mapValues { $0.sorted { $0.anchor.token < $1.anchor.token } }
+        byURL = Dictionary(uniqueKeysWithValues: references.map { ($0.url, $0) })
+    }
+
+    func references(blockID: String, paragraph: Int) -> [InlineWordReference] {
+        byField[Field(blockID: blockID, paragraph: paragraph)] ?? []
+    }
+
+    func reference(for url: URL) -> InlineWordReference? { byURL[url] }
+}
