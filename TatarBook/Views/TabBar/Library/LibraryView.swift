@@ -109,7 +109,7 @@ private struct LibraryShelf: View {
         .onAppear { reloadState() }
         .onDisappear { requestedWork = nil }
         .task(id: requestedWork) {
-            guard let request = requestedWork else { return }
+            guard !Task.isCancelled, let request = requestedWork else { return }
             await load(request)
         }
         .onChange(of: course.manifest) { _, _ in
