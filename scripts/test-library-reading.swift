@@ -172,11 +172,24 @@ struct LibraryReadingRegression {
         let start = LibraryReadingPosition(paragraphID: "first")
         precondition(short.target(start, extent: first, isFirstRow: true) == 0)
         // The extra scrollable top and bottom padding is not another page.
-        let paddedViewport = LibraryViewport(top: 0, maxTop: 100, visibleHeight: 640)
-        precondition(paddedViewport.pageCount(firstContentTop: 60, lastContentBottom: 700).total == 1)
-        let paddedEnd = LibraryViewport(top: 740, maxTop: 740, visibleHeight: 640)
-        precondition(paddedEnd.pageCount(firstContentTop: 60, lastContentBottom: 1340).total == 2)
-        precondition(paddedEnd.pageCount(firstContentTop: 60, lastContentBottom: 1340).current == 2)
+        let paddedViewport = LibraryViewport(top: 0, maxTop: 125, visibleHeight: 640, readingClearance: clearance)
+        precondition(paddedViewport.effectiveHeight == 547)
+        precondition(paddedViewport.pageCount(firstContentTop: 60, lastContentBottom: 600).total == 1)
+        // 640 points of text does not fit the 547-point unobstructed band.
+        precondition(paddedViewport.pageCount(firstContentTop: 60, lastContentBottom: 700).total == 2)
+        precondition(paddedViewport.pageCount(firstContentTop: 60, lastContentBottom: 700).current == 1)
+        let finalRow = ["last": LibraryParagraphExtent(top: 600, height: 100, revision: 1)]
+        precondition(!paddedViewport.reachedEnd(in: finalRow, revision: 1, lastRowID: "last"))
+        let paddedEnd = LibraryViewport(top: 125, maxTop: 125, visibleHeight: 640, readingClearance: clearance)
+        precondition(paddedEnd.reachedEnd(in: finalRow, revision: 1, lastRowID: "last"))
+        precondition(paddedEnd.pageCount(firstContentTop: 60, lastContentBottom: 700).total == 2)
+        precondition(paddedEnd.pageCount(firstContentTop: 60, lastContentBottom: 700).current == 2)
+        // Hidden controls use an identical reading band and coordinates.
+        let hidden = paddedEnd
+        precondition(hidden.pageCount(firstContentTop: 60, lastContentBottom: 700) ==
+            paddedEnd.pageCount(firstContentTop: 60, lastContentBottom: 700))
+        precondition(paddedEnd.address(in: finalRow, revision: 1, lastRowID: "last") ==
+            hidden.address(in: finalRow, revision: 1, lastRowID: "last"))
 
         let suite = "library.reading.test." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!

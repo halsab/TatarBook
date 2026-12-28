@@ -95,7 +95,8 @@ struct LibraryReaderView: View {
     @State private var scroll = ScrollPosition(idType: String.self)
     @State private var revision = 0
     @State private var controlsVisible = true
-    @State private var readingClearance: LibraryReadingClearance?
+    @State private var readingClearance = LibraryReadingClearance.zero
+    @State private var measuredViewportSize: CGSize?
     @State private var activeSheet: ReaderSheet?
     @State private var pendingPageTap: Task<Void, Never>?
     @State private var pendingSection: String?
@@ -132,10 +133,9 @@ struct LibraryReaderView: View {
                     let measured = LibraryReadingClearance(
                         viewport: deviceFrame, safeHost: safeHost.frame(in: .global),
                         innerTop: safeHost.safeAreaInsets.top, innerBottom: safeHost.safeAreaInsets.bottom)
-                    let clearance = readingClearance ?? (controlsVisible ? measured : .zero)
                     GeometryReader { host in
                         let placement = LibraryReaderPlacement(viewport: deviceFrame, host: host.frame(in: .global))
-                        readingScroll(viewportSize: placement.size, clearance: clearance)
+                        readingScroll(viewportSize: placement.size, clearance: readingClearance)
                             .ignoresSafeArea(.container, edges: .vertical)
                             .frame(width: placement.size.width, height: placement.size.height)
                             .position(placement.center)
@@ -143,13 +143,11 @@ struct LibraryReaderView: View {
                     // The reading host still ignores native bar insets. Only
                     // its content gets the fixed, measured reading clearance.
                     .ignoresSafeArea(.container, edges: .vertical)
-                    .onChange(of: measured, initial: true) { old, value in
-                        guard controlsVisible, readingClearance == nil, value.hasBothBars else { return }
-                        if old != value {
-                            preservePosition { readingClearance = value }
-                        } else {
-                            readingClearance = value
-                        }
+                    .onChange(of: measured, initial: true) { _, value in
+                        captureClearance(value, for: deviceFrame.size)
+                    }
+                    .onChange(of: deviceFrame.size) { _, size in
+                        captureClearance(measured, for: size)
                     }
                 }
                 .navigationTitle(Text(verbatim: destination.work.title))
@@ -186,6 +184,17 @@ struct LibraryReaderView: View {
         }
         .onChange(of: phase) { _, value in if value != .active { persist() } }
         .onDisappear { pendingPageTap?.cancel(); persist() }
+    }
+
+    private func captureClearance(_ value: LibraryReadingClearance, for size: CGSize) {
+        // The visibility transition is never a measurement trigger. Keep the
+        // previous reading band through hidden rotations until native bars
+        // have laid out for the new physical viewport.
+        guard controlsVisible, measuredViewportSize != size, value.hasBothBars,
+              value.top + value.bottom < Double(size.height) else { return }
+        measuredViewportSize = size
+        guard readingClearance != value else { return }
+        preservePosition { readingClearance = value }
     }
 
     private func readingScroll(viewportSize: CGSize, clearance: LibraryReadingClearance) -> some View {
@@ -244,7 +253,7 @@ struct LibraryReaderView: View {
             let viewHeight = Double(viewportSize.height)
             return LibraryViewport(top: Double(max(0, geometry.contentOffset.y + geometry.contentInsets.top)),
                 maxTop: max(0, Double(geometry.contentSize.height) - viewHeight), visibleHeight: viewHeight,
-                visibleWidth: Double(viewportSize.width))
+                visibleWidth: Double(viewportSize.width), readingClearance: clearance)
         } action: { old, viewport in
             tracking.setViewport(viewport)
             tracking.refreshPages(revision: revision)
