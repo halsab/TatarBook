@@ -185,6 +185,7 @@ actor CourseLoader {
     }
 
     private var snapshot: Snapshot?
+    private var hasCheckedFormerCache = false
 
     init(source: ReadingDataSource, directory: URL = .applicationSupportDirectory,
          fetch: (@Sendable (String) async throws -> Data)? = nil,
@@ -197,7 +198,8 @@ actor CourseLoader {
         else { fetchOverride = nil }
         let transport = CourseTransport(source: source, duration: maxUpdateDuration, fetchOverride: fetchOverride)
         self.transport = transport
-        libraryResolver = LibraryWorkResolver(transport: transport, store: LibraryWorkStore(source: source, directory: directory))
+        libraryResolver = LibraryWorkResolver(transport: transport, store: LibraryWorkStore(source: source, directory: directory),
+                                              formerCache: directory.appendingPathComponent("library-Dev", isDirectory: true))
     }
 
     func cachedCourse() -> Course? {
@@ -220,6 +222,35 @@ actor CourseLoader {
         } catch {
             AppLog.cache.log((error as? CocoaError)?.code == .fileReadNoSuchFile ? .debug : .warning,
                              "source=\(source.rawValue) no usable disk package elapsed=\(AppLog.elapsed(since: start))", error: error)
+            adoptFormerLocalCache()
+        }
+    }
+
+    /// The app previously used a local Dev plist in Debug builds. With a
+    /// single main publication, preserve a verified offline copy only when the
+    /// production cache is absent or unusable. Never request the former source;
+    /// the normal cold-start main manifest check still runs immediately after
+    /// the cached course is exposed.
+    private func adoptFormerLocalCache() {
+        guard !hasCheckedFormerCache else { return }
+        hasCheckedFormerCache = true
+        let former = store.legacyFile.deletingLastPathComponent().appendingPathComponent("course-Dev.plist")
+        do {
+            let data = try Data(contentsOf: former)
+            let archive = try PropertyListDecoder().decode(CourseArchive.self, from: data).verified()
+            let course = try archive.validated()
+            snapshot = Snapshot(archive: archive, course: course)
+            do {
+                _ = try store.install(archive, reusing: course)
+                AppLog.cache.notice("former local package adopted version=\(archive.manifest.version)")
+            } catch {
+                // Keep both the verified in-memory course and the original
+                // local file. The next launch can retry the atomic adoption.
+                AppLog.cache.warning("former local package adoption postponed", error: error)
+            }
+        } catch {
+            AppLog.cache.log((error as? CocoaError)?.code == .fileReadNoSuchFile ? .debug : .warning,
+                             "no usable former local package", error: error)
         }
     }
 
@@ -413,6 +444,7 @@ actor CourseLoader {
 private actor LibraryWorkResolver {
     private let transport: CourseTransport
     private let store: LibraryWorkStore
+    private let formerCache: URL
 
     private struct ResolvedKey: Hashable {
         let descriptor: LibraryWorkDescriptor
@@ -437,9 +469,10 @@ private actor LibraryWorkResolver {
     private var resolved: [(key: ResolvedKey, work: LibraryWork)] = []
     private static let maxResolved = 2
 
-    init(transport: CourseTransport, store: LibraryWorkStore) {
+    init(transport: CourseTransport, store: LibraryWorkStore, formerCache: URL) {
         self.transport = transport
         self.store = store
+        self.formerCache = formerCache
     }
 
     private func remember(_ work: LibraryWork, for key: ResolvedKey) {
@@ -473,13 +506,18 @@ private actor LibraryWorkResolver {
             }
             // A flight is registered before any suspension and retained through
             // installation. A later caller cannot slip into a cache-miss gap.
-            if flights[descriptor.sha256] == nil, let file = try? store.readVerified(descriptor) {
-                let payload = try JSONDecoder().decode(LibraryWorkPayload.self, from: file.data)
-                let work = try resolve(payload, descriptor: descriptor, course: course)
-                try Task.checkCancellation()
-                remember(work, for: key)
-                AppLog.library.info("work cache hit bytes=\(file.data.count)")
-                return work
+            if flights[descriptor.sha256] == nil {
+                if let file = try? store.readVerified(descriptor) {
+                    return try openCached(file, descriptor: descriptor, course: course, key: key, adopting: false)
+                }
+                // The old Debug app kept exact immutable bodies in a separate
+                // local folder. Main's visible catalogue is authoritative;
+                // adopt only its exact digest and validated relationship graph.
+                let previous = formerCache.appendingPathComponent(descriptor.sha256 + ".json")
+                if let bytes = try? Data(contentsOf: previous),
+                   let file = try? VerifiedFile(bytes, expectedSHA256: descriptor.sha256) {
+                    return try openCached(file, descriptor: descriptor, course: course, key: key, adopting: true)
+                }
             }
             let work = try await sharedWork(descriptor, course: course)
             try Task.checkCancellation()
@@ -489,6 +527,27 @@ private actor LibraryWorkResolver {
                                "work open \(Task.isCancelled || error is CancellationError ? "cancelled" : "rejected")", error: error)
             throw error
         }
+    }
+
+    private func openCached(_ file: VerifiedFile, descriptor: LibraryWorkDescriptor, course: Course,
+                            key: ResolvedKey, adopting: Bool) throws -> LibraryWork {
+        let payload = try JSONDecoder().decode(LibraryWorkPayload.self, from: file.data)
+        let work = try resolve(payload, descriptor: descriptor, course: course)
+        try Task.checkCancellation()
+        if adopting {
+            do {
+                try store.install(file, descriptor: descriptor)
+                AppLog.library.notice("former local work cache adopted bytes=\(file.data.count)")
+            } catch {
+                // Leave the verified original in its former folder. Disk
+                // storage failure must not block an otherwise usable offline work.
+                AppLog.library.warning("local work adoption postponed", error: error)
+            }
+        }
+        try Task.checkCancellation()
+        remember(work, for: key)
+        AppLog.library.info("work cache hit bytes=\(file.data.count)")
+        return work
     }
 
     private func sharedWork(_ descriptor: LibraryWorkDescriptor, course: Course) async throws -> LibraryWork {

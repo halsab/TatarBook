@@ -161,6 +161,46 @@ struct LoaderRegression {
         // it does get one fresh request to escape a stale CDN response.
         let newer = Manifest(schemaVersion: manifest.schemaVersion, version: next(manifest.version), files: manifest.files)
         let newerArchive = CourseArchive(manifest: newer, files: archive.files)
+
+        // The retired Debug app stored one binary plist per local source. The
+        // current main loader imports only an independently verified fallback
+        // when there is no usable production cache, leaving the old copy intact.
+        func writeFormer(_ source: CourseArchive, folder: String) throws -> URL {
+            let directory = tmp.appendingPathComponent(folder)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let path = directory.appendingPathComponent("course-Dev.plist")
+            let encoder = PropertyListEncoder(); encoder.outputFormat = .binary
+            try encoder.encode(source).write(to: path)
+            return path
+        }
+        let formerFile = try writeFormer(archive, folder: "former-course")
+        let priorTransport = Transport(newerArchive)
+        let formerLoader = loader("former-course", priorTransport)
+        check(await formerLoader.cachedCourse()?.manifest == manifest, "valid former Debug offline course not restored")
+        check(try formerLoader.store.read().manifest == manifest && FileManager.default.fileExists(atPath: formerFile.path),
+              "valid former cache not atomically adopted or original removed")
+        check(await priorTransport.calls.isEmpty, "cache adoption tried network")
+        check(try await formerLoader.update(usingHydratedCache: true).manifest == newer, "adopted course did not refresh main")
+        check(await priorTransport.calls == ["manifest.json"], "main refresh did not reuse exact adopted bytes")
+
+        _ = try writeFormer(newerArchive, folder: "prefer-prod")
+        let preferProd = loader("prefer-prod", Transport(archive))
+        _ = try preferProd.store.install(archive)
+        check(await preferProd.cachedCourse()?.manifest == manifest, "former cache displaced valid production data")
+
+        var damagedBytes = archive.files
+        damagedBytes[bookPath] = Data("not the verified body".utf8)
+        let damagedFormer = CourseArchive(manifest: manifest, files: damagedBytes)
+        let damagedFormerFile = try writeFormer(damagedFormer, folder: "reject-former")
+        let damagedFormerTransport = Transport(archive)
+        let rejectFormer = loader("reject-former", damagedFormerTransport)
+        check(await rejectFormer.cachedCourse() == nil, "corrupt former Debug cache was accepted")
+        _ = try writeFormer(archive, folder: "reject-former") // fix after first miss
+        check(await rejectFormer.cachedCourse() == nil, "former Debug import was repeatedly probed")
+        check(try await rejectFormer.update(usingHydratedCache: true).manifest == manifest, "rejected fallback blocked normal main load")
+        check(await damagedFormerTransport.calls.count == corePaths.count + 1, "normal load after invalid fallback lost payloads")
+        check(FileManager.default.fileExists(atPath: damagedFormerFile.path), "former local file was removed")
+
         let trace = RequestTrace()
         let stale = CourseLoader(source: .prod, directory: tmp.appendingPathComponent("stale-manifest"),
                                  fetchRequest: { path, fresh, _ in
@@ -301,6 +341,26 @@ struct LoaderRegression {
             let offline = loader("library-addition", offlineTransport)
             check(try await offline.loadLibraryWork(descriptor, course: added) == opened, "exact work not reusable offline after restart")
             check(await offlineTransport.calls.isEmpty, "offline cache tried network")
+            let formerWorkFolder = tmp.appendingPathComponent("former-work").appendingPathComponent("library-Dev")
+            try FileManager.default.createDirectory(at: formerWorkFolder, withIntermediateDirectories: true)
+            let formerWorkFile = formerWorkFolder.appendingPathComponent(descriptor.sha256 + ".json")
+            try workFiles[descriptor.path]!.write(to: formerWorkFile)
+            let formerWorkTransport = Transport(archive)
+            let formerWork = loader("former-work", formerWorkTransport)
+            check(try await formerWork.loadLibraryWork(descriptor, course: added) == opened, "former exact work not restored offline")
+            check(await formerWorkTransport.calls.isEmpty, "former work adoption tried network")
+            check(FileManager.default.fileExists(atPath: formerWorkFile.path), "old work copy removed")
+            let prodWork = LibraryWorkStore(source: .prod, directory: formerWorkFolder.deletingLastPathComponent())
+            check(try prodWork.read(descriptor) == workFiles[descriptor.path]!, "former exact work not adopted into main cache")
+
+            let badWorkFolder = tmp.appendingPathComponent("reject-former-work").appendingPathComponent("library-Dev")
+            try FileManager.default.createDirectory(at: badWorkFolder, withIntermediateDirectories: true)
+            try Data("corrupt former work".utf8).write(to: badWorkFolder.appendingPathComponent(descriptor.sha256 + ".json"))
+            let badFormerWorkTransport = Transport(archive, workFiles: workFiles)
+            let badFormerWork = loader("reject-former-work", badFormerWorkTransport)
+            check(try await badFormerWork.loadLibraryWork(descriptor, course: added) == opened, "invalid former work blocked exact main body")
+            check(await badFormerWorkTransport.calls == [descriptor.path], "corrupt former work accepted or network duplicated")
+
             let isolatedTransport = Transport(archive)
             let isolated = loader("isolated-work-cache", isolatedTransport)
             do { _ = try await isolated.loadLibraryWork(descriptor, course: added); preconditionFailure("cross-cache work reuse") }
