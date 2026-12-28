@@ -47,9 +47,11 @@ private final class LibraryReaderTracking {
     }
 
     func refreshPages(revision: Int) {
-        guard viewport.visibleHeight > 0, let lastID = layout.rowIDs.last,
-              let last = extents[lastID], last.revision == revision else { return }
-        pages = viewport.pageCount(lastContentBottom: last.top + last.height)
+        guard viewport.visibleHeight > 0, let firstID = layout.rowIDs.first,
+              let lastID = layout.rowIDs.last, let first = extents[firstID],
+              let last = extents[lastID], first.revision == revision,
+              last.revision == revision else { return }
+        pages = viewport.pageCount(firstContentTop: first.top, lastContentBottom: last.top + last.height)
     }
 
     func updateAddress(revision: Int) {
@@ -93,6 +95,8 @@ struct LibraryReaderView: View {
     @State private var scroll = ScrollPosition(idType: String.self)
     @State private var revision = 0
     @State private var controlsVisible = true
+    @State private var readingClearance = LibraryReadingClearance.zero
+    @State private var measuredViewportSize: CGSize?
     @State private var activeSheet: ReaderSheet?
     @State private var pendingPageTap: Task<Void, Never>?
     @State private var pendingSection: String?
@@ -123,18 +127,27 @@ struct LibraryReaderView: View {
         GeometryReader { viewport in
             let deviceFrame = viewport.frame(in: .global)
             NavigationStack {
-                GeometryReader { host in
-                    let placement = LibraryReaderPlacement(viewport: deviceFrame, host: host.frame(in: .global))
-                    readingScroll(viewportSize: placement.size)
-                        .ignoresSafeArea(.container, edges: .vertical)
-                        .frame(width: placement.size.width, height: placement.size.height)
-                        .position(placement.center)
+                // Measure the native navigation content's *safe* frame
+                // before creating our full-viewport reading host.
+                GeometryReader { safeHost in
+                    let measured = LibraryReadingClearance(
+                        viewport: deviceFrame, safeHost: safeHost.frame(in: .global),
+                        innerTop: safeHost.safeAreaInsets.top, innerBottom: safeHost.safeAreaInsets.bottom)
+                    let measurement = LibraryReadingMeasurement(viewportSize: deviceFrame.size, clearance: measured)
+                    GeometryReader { host in
+                        let placement = LibraryReaderPlacement(viewport: deviceFrame, host: host.frame(in: .global))
+                        readingScroll(viewportSize: placement.size, clearance: readingClearance)
+                            .ignoresSafeArea(.container, edges: .vertical)
+                            .frame(width: placement.size.width, height: placement.size.height)
+                            .position(placement.center)
+                    }
+                    // The reading host still ignores native bar insets. Only
+                    // its content gets the fixed, measured reading clearance.
+                    .ignoresSafeArea(.container, edges: .vertical)
+                    .onChange(of: measurement, initial: true) { _, value in
+                        captureClearance(value.clearance, for: value.viewportSize)
+                    }
                 }
-                // Bars may contribute to the navigation host's safe area.
-                // Ignore that area and pin the reader itself to the original
-                // device viewport outside NavigationStack: both its dimensions
-                // and window position stay fixed during native bar animation.
-                .ignoresSafeArea(.container, edges: .vertical)
                 .navigationTitle(Text(verbatim: destination.work.title))
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationBarBackButtonHidden(true)
@@ -171,7 +184,18 @@ struct LibraryReaderView: View {
         .onDisappear { pendingPageTap?.cancel(); persist() }
     }
 
-    private func readingScroll(viewportSize: CGSize) -> some View {
+    private func captureClearance(_ value: LibraryReadingClearance, for size: CGSize) {
+        // The visibility transition is never a measurement trigger. Keep the
+        // previous reading band through hidden rotations until native bars
+        // have laid out for the new physical viewport.
+        guard controlsVisible, measuredViewportSize != size, value.hasBothBars,
+              value.top + value.bottom < Double(size.height) else { return }
+        measuredViewportSize = size
+        guard readingClearance != value else { return }
+        preservePosition { readingClearance = value }
+    }
+
+    private func readingScroll(viewportSize: CGSize, clearance: LibraryReadingClearance) -> some View {
         ScrollView {
             // Exact page totals require the actual rendered height; LazyVStack
             // estimates offscreen row heights. A fully laid out, downloaded work
@@ -194,7 +218,8 @@ struct LibraryReaderView: View {
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.horizontal, pageMargin)
-            .padding(.vertical, 16)
+            .padding(.top, 16 + CGFloat(clearance.top))
+            .padding(.bottom, 16 + CGFloat(clearance.bottom))
             .frame(minHeight: viewportSize.height, alignment: .top)
             // An ancestor simultaneous tap also sees plain areas of paragraphs
             // containing native links. A dictionary URL cancels that tap before
@@ -211,7 +236,8 @@ struct LibraryReaderView: View {
             tracking.refreshPages(revision: revision)
             if let pending = tracking.pending, let target = tracking.requestedY,
                let extent = values[pending.rowID], extent.revision == revision,
-               abs(tracking.viewport.target(pending, extent: extent) - target) > 1 {
+               abs(tracking.viewport.target(pending, extent: extent,
+                   isFirstRow: pending.rowID == tracking.layout.rowIDs.first) - target) > 1 {
                 // Reflow can revise the target frame while a restore is pending.
                 tracking.requestedY = nil
             }
@@ -225,7 +251,7 @@ struct LibraryReaderView: View {
             let viewHeight = Double(viewportSize.height)
             return LibraryViewport(top: Double(max(0, geometry.contentOffset.y + geometry.contentInsets.top)),
                 maxTop: max(0, Double(geometry.contentSize.height) - viewHeight), visibleHeight: viewHeight,
-                visibleWidth: Double(viewportSize.width))
+                visibleWidth: Double(viewportSize.width), readingClearance: clearance)
         } action: { old, viewport in
             tracking.setViewport(viewport)
             tracking.refreshPages(revision: revision)
@@ -313,7 +339,8 @@ struct LibraryReaderView: View {
               tracking.requestedY == nil, let pending = tracking.pending,
               let extent = tracking.extents[pending.rowID], extent.revision == revision,
               extent.height > 0 else { return }
-        let target = tracking.viewport.target(pending, extent: extent)
+        let target = tracking.viewport.target(pending, extent: extent,
+                                              isFirstRow: pending.rowID == tracking.layout.rowIDs.first)
         tracking.requestedY = target
         let clamped = min(target, tracking.viewport.maxTop)
         if abs(tracking.viewport.top - clamped) <= 2, tracking.visibleHeight > 0 {

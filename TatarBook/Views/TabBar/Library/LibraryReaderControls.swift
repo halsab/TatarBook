@@ -52,6 +52,7 @@ struct LibraryReaderToolbar: ToolbarContent {
         // accessibility label rather than a second visible title.
         Button(action: onScript) {
             Text(verbatim: script == .arabic ? "A" : "ع")
+                .font(.title3)
         }
         .accessibilityLabel(script == .arabic ? "Кирилл язуы" : "Иске имля")
     }
@@ -60,6 +61,7 @@ struct LibraryReaderToolbar: ToolbarContent {
         if let pages {
             let label = Text(verbatim: "\(pages.current)/\(pages.total)")
                 .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)

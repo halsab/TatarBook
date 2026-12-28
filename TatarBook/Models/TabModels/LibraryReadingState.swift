@@ -231,6 +231,37 @@ struct LibraryReaderPlacement: Equatable {
     }
 }
 
+/// Content-only clearance derived from the native navigation host's safe
+/// reading frame. It is captured while the native bars are visible and stays
+/// constant when those bars hide, so no scroll origin or text layout changes.
+struct LibraryReadingClearance: Equatable {
+    let top: Double
+    let bottom: Double
+
+    static let zero = Self(top: 0, bottom: 0)
+
+    init(top: Double, bottom: Double) {
+        self.top = max(0, top)
+        self.bottom = max(0, bottom)
+    }
+
+    init(viewport: CGRect, safeHost: CGRect, innerTop: CGFloat = 0, innerBottom: CGFloat = 0) {
+        // The safe frame can already exclude the bar insets. Use whichever
+        // native measurement reports the obstruction; don't add it twice.
+        self.init(top: Double(max(safeHost.minY - viewport.minY, innerTop)),
+                  bottom: Double(max(viewport.maxY - safeHost.maxY, innerBottom)))
+    }
+
+    var hasBothBars: Bool { top > 0 && bottom > 0 }
+}
+
+/// Coupled measurement prevents a resize notification from carrying the
+/// previous native host's bar geometry.
+struct LibraryReadingMeasurement: Equatable {
+    let viewportSize: CGSize
+    let clearance: LibraryReadingClearance
+}
+
 /// Page numbers describe screens of rendered content, not character counts.
 struct LibraryPageCount: Equatable {
     static let layoutTolerance = 0.5
@@ -266,6 +297,12 @@ struct LibraryViewport: Equatable {
     var maxTop = 0.0
     var visibleHeight = 0.0
     var visibleWidth = 0.0
+    var readingClearance = LibraryReadingClearance.zero
+
+    /// A fixed unobstructed reading band, even when the bars are hidden.
+    var effectiveHeight: Double { max(0, visibleHeight - readingClearance.top - readingClearance.bottom) }
+    var readingTop: Double { top + readingClearance.top }
+    var readingBottom: Double { top + visibleHeight - readingClearance.bottom }
 
     var atEnd: Bool { visibleHeight > 0 && top >= maxTop - LibraryPageCount.layoutTolerance }
 
@@ -276,47 +313,51 @@ struct LibraryViewport: Equatable {
     }
     var pageCount: LibraryPageCount { pageCount(lastContentBottom: nil) }
 
-    func pageCount(lastContentBottom: Double?) -> LibraryPageCount {
-        // Only meaningful text counts, not trailing presentation padding.
-        // A work whose final row is fully visible on the first screen is 1 of 1.
-        let meaningfulOffset = lastContentBottom.map { max(0, $0 - visibleHeight) } ?? maxTop
-        return LibraryPageCount(top: top, maximumOffset: min(maxTop, meaningfulOffset),
-                                viewportHeight: visibleHeight)
+    func pageCount(firstContentTop: Double = 0, lastContentBottom: Double?) -> LibraryPageCount {
+        // Only meaningful text counts: neither leading clearance nor trailing
+        // scroll padding creates a phantom page.
+        let origin = max(0, firstContentTop)
+        let meaningfulOffset = lastContentBottom.map { max(0, $0 - origin - effectiveHeight) } ?? maxTop
+        return LibraryPageCount(top: max(0, readingTop - origin), maximumOffset: min(maxTop, meaningfulOffset),
+                                viewportHeight: effectiveHeight)
     }
 
     /// The lazy stack may report an estimated zero scroll range before all
     /// rows are laid out. A real end also requires the measured final row.
     func reachedEnd(in extents: [String: LibraryParagraphExtent], revision: Int, lastRowID: String) -> Bool {
-        guard visibleHeight > 0, let final = extents[lastRowID], final.revision == revision,
+        guard effectiveHeight > 0, let final = extents[lastRowID], final.revision == revision,
               final.height > 0 else { return false }
-        return final.top + final.height <= top + visibleHeight + LibraryPageCount.layoutTolerance
+        return final.top + final.height <= readingBottom + LibraryPageCount.layoutTolerance
     }
 
     func fitsInViewport(in extents: [String: LibraryParagraphExtent], revision: Int, rowIDs: [String]) -> Bool {
-        guard visibleHeight > 0, let lastID = rowIDs.last, let final = extents[lastID],
+        guard effectiveHeight > 0, let lastID = rowIDs.last, let final = extents[lastID],
               rowIDs.allSatisfy({ extents[$0]?.revision == revision && (extents[$0]?.height ?? 0) > 0 })
         else { return false }
-        return final.top + final.height <= visibleHeight + LibraryPageCount.layoutTolerance
+        return final.top + final.height <= visibleHeight - readingClearance.bottom + LibraryPageCount.layoutTolerance
     }
 
     func address(in extents: [String: LibraryParagraphExtent], revision: Int, lastRowID: String? = nil) -> LibraryReadingPosition? {
-        guard visibleHeight > 0 else { return nil }
+        guard effectiveHeight > 0 else { return nil }
         let atEnd = lastRowID.map { reachedEnd(in: extents, revision: revision, lastRowID: $0) } ?? self.atEnd
         let visible = extents.filter { $0.value.revision == revision && $0.value.height > 0 }
             .sorted { $0.value.top < $1.value.top }
-        let line = top + 8
+        let line = readingTop + 8
         // Lazy layout may report prefetched rows while the visible rows have
         // not appeared yet. Never save a row outside the measured viewport.
         guard let entry = visible.first(where: {
-            $0.value.top + $0.value.height > line && $0.value.top <= top + max(1, visibleHeight)
+            $0.value.top + $0.value.height > line && $0.value.top <= readingBottom
         }) ?? (atEnd ? visible.last(where: { $0.value.top + $0.value.height <= line }) : nil) else { return nil }
         return LibraryReadingPosition(paragraphID: entry.value.leadingParagraphID ?? entry.key,
                                       fraction: (line - entry.value.top) / entry.value.height, atEnd: atEnd,
                                       headingID: entry.value.leadingParagraphID == nil ? nil : entry.key)
     }
 
-    func target(_ position: LibraryReadingPosition, extent: LibraryParagraphExtent) -> Double {
-        max(0, extent.top + extent.height * position.fraction - 8)
+    func target(_ position: LibraryReadingPosition, extent: LibraryParagraphExtent, isFirstRow: Bool = false) -> Double {
+        // A first-row address at the beginning is the actual scroll limit,
+        // not an offset that would skip the clearance above that row.
+        if isFirstRow, position.fraction == 0 { return 0 }
+        return max(0, extent.top + extent.height * position.fraction - readingClearance.top - 8)
     }
 }
 
