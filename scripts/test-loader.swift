@@ -188,6 +188,16 @@ struct LoaderRegression {
         _ = try preferProd.store.install(archive)
         check(await preferProd.cachedCourse()?.manifest == manifest, "former cache displaced valid production data")
 
+        _ = try writeFormer(archive, folder: "repair-prod")
+        let repairTransport = Transport(archive)
+        let repairProd = loader("repair-prod", repairTransport)
+        _ = try repairProd.store.install(newerArchive)
+        try Data("corrupt manifest pointer".utf8).write(to: repairProd.store.manifestFile)
+        check(await repairProd.cachedCourse()?.manifest == manifest, "valid former package did not recover corrupt production cache")
+        let repairCalls = await repairTransport.calls
+        check(try repairProd.store.read().manifest == manifest && repairCalls.isEmpty,
+              "corrupt main pointer not repaired locally from verified fallback")
+
         var damagedBytes = archive.files
         damagedBytes[bookPath] = Data("not the verified body".utf8)
         let damagedFormer = CourseArchive(manifest: manifest, files: damagedBytes)
