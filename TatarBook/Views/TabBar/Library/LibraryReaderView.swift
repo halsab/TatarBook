@@ -352,6 +352,6 @@ struct LibraryReaderView: View {
         if tracking.userScrolling { tracking.updateAddress(revision: revision) }
         guard let position = tracking.position else { return }
         LibraryReadingState.persist(source: destination.source, workID: destination.work.id,
-                                     position: position, preferences: preferences)
+                                     position: position, progress: tracking.layout.progress(position), preferences: preferences)
     }
 }

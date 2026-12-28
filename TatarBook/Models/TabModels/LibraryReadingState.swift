@@ -200,20 +200,20 @@ struct LibraryViewport: Equatable {
 struct LibraryReadingState: Codable {
     private(set) var lastWorkID: String?
     private(set) var positions: [String: LibraryReadingPosition] = [:]
+    private var progressByWork: [String: Double] = [:]
     var preferences = LibraryReadingPreferences()
 
     func position(for work: LibraryWork) -> LibraryReadingPosition? {
         LibraryWorkLayout(work).restored(positions[work.id])
     }
 
-    func progress(for work: LibraryWork) -> Double {
-        guard let position = positions[work.id] else { return 0 }
-        return LibraryWorkLayout(work).progress(position)
-    }
+    /// The shelf never opens or decodes a work to calculate its progress.
+    func progress(for workID: String) -> Double { progressByWork[workID] ?? 0 }
 
-    mutating func remember(workID: String, position: LibraryReadingPosition) {
+    mutating func remember(workID: String, position: LibraryReadingPosition, progress: Double) {
         lastWorkID = workID
         positions[workID] = position
+        progressByWork[workID] = progress.isFinite ? min(1, max(0, progress)) : 0
     }
 
     static func load(source: String, defaults: UserDefaults = .standard) -> Self {
@@ -228,11 +228,11 @@ struct LibraryReadingState: Codable {
     }
 
     /// Update one work without overwriting positions saved by another window.
-    static func persist(source: String, workID: String, position: LibraryReadingPosition,
+    static func persist(source: String, workID: String, position: LibraryReadingPosition, progress: Double,
                         preferences: LibraryReadingPreferences, defaults: UserDefaults = .standard) {
         var latest = load(source: source, defaults: defaults)
         latest.preferences = preferences
-        latest.remember(workID: workID, position: position)
+        latest.remember(workID: workID, position: position, progress: progress)
         latest.save(source: source, defaults: defaults)
     }
 }

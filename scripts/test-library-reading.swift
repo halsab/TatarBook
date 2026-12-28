@@ -65,10 +65,10 @@ struct LibraryReadingRegression {
         preferences.setTextSize(1)
         precondition(preferences.textSize == LibraryReadingPreferences.minimumSize)
         preferences.script = .cyrillic
-        LibraryReadingState.persist(source: "Dev", workID: titled.id, position: anchor, preferences: preferences, defaults: defaults)
-        LibraryReadingState.persist(source: "Dev", workID: flat.id, position: LibraryReadingPosition(paragraphID: "p4", atEnd: true), preferences: preferences, defaults: defaults)
+        LibraryReadingState.persist(source: "Dev", workID: titled.id, position: anchor, progress: layout.progress(anchor), preferences: preferences, defaults: defaults)
+        LibraryReadingState.persist(source: "Dev", workID: flat.id, position: LibraryReadingPosition(paragraphID: "p4", atEnd: true), progress: 1, preferences: preferences, defaults: defaults)
         let restored = LibraryReadingState.load(source: "Dev", defaults: defaults)
-        precondition(restored.lastWorkID == flat.id && restored.position(for: titled) == anchor && restored.progress(for: flat) == 1)
+        precondition(restored.lastWorkID == flat.id && restored.position(for: titled) == anchor && restored.progress(for: titled.id) == layout.progress(anchor) && restored.progress(for: flat.id) == 1)
         precondition(restored.preferences == preferences)
         precondition(LibraryReadingState.load(source: "Prod", defaults: defaults).lastWorkID == nil)
         print("PASS: stable source anchor through reflow; script-independent progress, nested real TOC, clamped reader preferences, per-work/source persistence")
