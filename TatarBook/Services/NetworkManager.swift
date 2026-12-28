@@ -87,8 +87,9 @@ actor CourseLoader {
     private var snapshot: Snapshot?
 
     private struct WorkFlight {
-        let task: Task<Data, Error>
-        var waiters: Set<UUID>
+        let id: UUID
+        let task: Task<Void, Never>
+        var waiters: [UUID: CheckedContinuation<Data, Error>]
     }
     private var workFlights: [String: WorkFlight] = [:]
 
@@ -214,23 +215,7 @@ actor CourseLoader {
             return try resolve(bytes)
         }
 
-        let key = descriptor.sha256
-        let waiter = UUID()
-        let task: Task<Data, Error>
-        if var flight = workFlights[key] {
-            flight.waiters.insert(waiter)
-            workFlights[key] = flight
-            task = flight.task
-        } else {
-            task = Task { [self] in try await downloadLibraryBytes(descriptor) }
-            workFlights[key] = WorkFlight(task: task, waiters: [waiter])
-        }
-        defer { leaveWorkFlight(key, waiter: waiter, cancelIfEmpty: false) }
-        let bytes = try await withTaskCancellationHandler {
-            try await task.value
-        } onCancel: {
-            Task { await self.leaveWorkFlight(key, waiter: waiter, cancelIfEmpty: true) }
-        }
+        let bytes = try await sharedLibraryBytes(descriptor)
         try Task.checkCancellation()
         let work = try resolve(bytes)
         try Task.checkCancellation()
@@ -238,20 +223,51 @@ actor CourseLoader {
         return work
     }
 
-    private func leaveWorkFlight(_ key: String, waiter: UUID, cancelIfEmpty: Bool) {
-        guard var flight = workFlights[key], flight.waiters.remove(waiter) != nil else { return }
+    private func sharedLibraryBytes(_ descriptor: LibraryWorkDescriptor) async throws -> Data {
+        let key = descriptor.sha256
+        let waiter = UUID()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
+                guard !Task.isCancelled else { continuation.resume(throwing: CancellationError()); return }
+                if var flight = workFlights[key] {
+                    flight.waiters[waiter] = continuation
+                    workFlights[key] = flight
+                } else {
+                    let flightID = UUID()
+                    let task = Task { [self] in
+                        do {
+                            let data = try await downloadLibraryBytes(descriptor)
+                            finishWorkFlight(key, id: flightID, result: .success(data))
+                        } catch { finishWorkFlight(key, id: flightID, result: .failure(error)) }
+                    }
+                    workFlights[key] = WorkFlight(id: flightID, task: task, waiters: [waiter: continuation])
+                }
+            }
+        } onCancel: {
+            Task { await self.cancelWorkWaiter(key, waiter: waiter) }
+        }
+    }
+
+    private func finishWorkFlight(_ key: String, id: UUID, result: Result<Data, Error>) {
+        guard let flight = workFlights[key], flight.id == id else { return }
+        workFlights.removeValue(forKey: key)
+        for continuation in flight.waiters.values { continuation.resume(with: result) }
+    }
+
+    private func cancelWorkWaiter(_ key: String, waiter: UUID) {
+        guard var flight = workFlights[key], let continuation = flight.waiters.removeValue(forKey: waiter) else { return }
         if flight.waiters.isEmpty {
-            if cancelIfEmpty { flight.task.cancel() }
+            flight.task.cancel()
             workFlights.removeValue(forKey: key)
         } else { workFlights[key] = flight }
+        continuation.resume(throwing: CancellationError())
     }
 
     private func downloadLibraryBytes(_ descriptor: LibraryWorkDescriptor) async throws -> Data {
         let deadline = ContinuousClock.now + Self.maxUpdateDuration
-        let fetch: Fetch = { path, fresh, deadline in
-            if let fetchOverride = self.fetchOverride { return try await fetchOverride(path) }
-            return try await self.download(path, fresh: fresh, deadline: deadline)
-        }
+        let fetch: Fetch
+        if let fetchOverride { fetch = { path, _, _ in try await fetchOverride(path) } }
+        else { fetch = download }
         let bytes = try await fetchFile(descriptor.path, fresh: false, deadline: deadline, fetch: fetch)
         if CourseArchive.checksum(bytes) == descriptor.sha256 { return bytes }
         let retry = try await fetchFile(descriptor.path, fresh: true, deadline: deadline, fetch: fetch)
