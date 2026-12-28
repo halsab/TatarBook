@@ -11,10 +11,10 @@ enum QuizMode: String, Hashable, CaseIterable {
         }
     }
 
-    var description: String {
+    var explanation: String {
         switch self {
-        case .learning: "Һәр җавапны аерым тикшер."
-        case .exam: "Нәтиҗәне тест тәмамлангач күр."
+        case .learning: "Җавапны тикшергәч, дөрес җавап күрсәтелә."
+        case .exam: "Нәтиҗә тест тәмамлангач кына күрсәтелә."
         }
     }
 }

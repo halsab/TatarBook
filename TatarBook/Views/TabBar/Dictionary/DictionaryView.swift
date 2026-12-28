@@ -23,6 +23,7 @@ struct DictionaryView: View {
             )
             .navigationTitle(Text("Сүзлек"))
             .navigationBarTitleDisplayMode(.inline)
+            .modifier(BookNavigationBackground())
             .toolbar {
                 #if compiler(>=6.2)
                 if #available(iOS 26.0, *) {
@@ -43,7 +44,9 @@ struct DictionaryView: View {
             }
         }
         .onChange(of: appManager.course?.manifest.file(.dictionary)?.sha256, initial: true) { _, _ in
-            vm.setWords(appManager.course?.dictionary.content ?? [])
+            let words = appManager.course?.dictionary.content ?? []
+            AppLog.dictionary.debug("index preparation requested words=\(words.count)")
+            vm.setWords(words)
         }
     }
     

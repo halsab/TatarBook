@@ -1,59 +1,61 @@
 import SwiftUI
 
 struct TestContentView: View {
+    @Environment(AppManager.self) private var app
+    @ScaledMetric(relativeTo: .title2) private var iconColumnWidth = 44.0
     let tests: [Test]
-    @Binding var mode: QuizMode
+    let onOpen: (Test.Category) -> Void
 
     var body: some View {
         if tests.isEmpty {
             ContentUnavailableView("Әлегә тестлар юк", systemImage: "list.number")
         } else {
-            List {
-                TestModeSection(mode: $mode)
-                Section("Юнәлешләр") {
+            ScrollView {
+                VStack(spacing: 16) {
                     ForEach(Test.Category.allCases, id: \.self) { category in
-                        let selection = tests.filter { $0.category == category }
-                        if !selection.isEmpty {
-                            NavigationLink(value: TestRoute.category(category)) {
-                                Label {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(category.title).font(.headline)
-                                        Text("\(selection.count) тест")
-                                            .font(.subheadline)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                } icon: {
-                                    Image(systemName: category.symbol).foregroundStyle(.tint)
+                        let count = tests.filter { $0.category == category }.count
+                        AppActionButton { onOpen(category) } label: {
+                            HStack(alignment: .top, spacing: 16) {
+                                Image(systemName: icon(for: category))
+                                    .font(.title2.weight(.semibold))
+                                    .foregroundStyle(app.tintColor)
+                                    .frame(width: iconColumnWidth, height: iconColumnWidth)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(category.title)
+                                        .font(.title3.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                    Text(explanation(for: category))
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                    Text("\(count) тест")
+                                        .font(.footnote.weight(.medium))
+                                        .foregroundStyle(app.tintColor)
                                 }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .multilineTextAlignment(.leading)
                             }
+                            .padding(.vertical, 8)
                         }
+                        .buttonBorderShape(.roundedRectangle)
+                        .disabled(count == 0)
                     }
                 }
-                Section {
-                    NavigationLink(value: TestRoute.mixed) {
-                        Label("Катнаш тест", systemImage: "checklist")
-                    }
-                } footer: {
-                    Text("Берничә теманы үзең сайла.")
-                }
+                .padding()
             }
         }
     }
-}
 
-struct TestModeSection: View {
-    @Binding var mode: QuizMode
+    private func icon(for category: Test.Category) -> String {
+        switch category {
+        case .rules: "textformat.abc"
+        case .reading: "book"
+        }
+    }
 
-    var body: some View {
-        Section {
-            Picker("Режим", selection: $mode) {
-                ForEach(QuizMode.allCases, id: \.self) { value in
-                    Text(value.title).tag(value)
-                }
-            }
-            .pickerStyle(.segmented)
-        } footer: {
-            Text(mode.description)
+    private func explanation(for category: Test.Category) -> String {
+        switch category {
+        case .rules: "Хәрефләр, авазлар һәм язылыш кагыйдәләре."
+        case .reading: "Иске имлядә сүзләр һәм текстлар уку."
         }
     }
 }

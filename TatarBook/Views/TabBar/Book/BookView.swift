@@ -2,11 +2,13 @@ import SwiftUI
 
 struct BookView: View {
     @Environment(AppManager.self) private var app
+    @State private var readers = BookReaderStorage()
 
     var body: some View {
-        if let course = app.course {
-            BookContentView(book: course.book, source: app.source.rawValue)
-                .id(app.source.rawValue + ":" + course.book.version)
+        if let course = app.course, let file = course.manifest.file(.book) {
+            let key = BookSearchKey(source: app.source.rawValue, sha256: file.sha256)
+            BookContentView(reader: readers.reader(for: key, book: course.book, inlineWords: course.inlineWords))
+                .id(key)
         } else {
             ScaledProgressView()
         }
@@ -49,7 +51,7 @@ struct BookToolbar: ViewModifier {
 
     private enum SheetDestination {
         case outline(String)
-        case result(String, query: String?)
+        case result(String, query: String?, anchor: BookFieldAnchor?)
     }
 
     func body(content: Content) -> some View {
@@ -92,8 +94,8 @@ struct BookToolbar: ViewModifier {
                     .presentationDragIndicator(.visible)
                 case .search:
                     NavigationStack {
-                        BookSearchPage(scope: current) { id, query in
-                            close(with: .result(id, query: query))
+                        BookSearchPage(scope: current) { id, query, anchor in
+                            close(with: .result(id, query: query, anchor: anchor))
                         }
                         .toolbar { ToolbarItem(placement: .topBarTrailing) { BookSheetCloseButton() } }
                     }
@@ -102,7 +104,7 @@ struct BookToolbar: ViewModifier {
                 case .bookmarks:
                     NavigationStack {
                         BookmarksPage { id in
-                            close(with: .result(id, query: nil))
+                            close(with: .result(id, query: nil, anchor: nil))
                         }
                         .toolbar { ToolbarItem(placement: .topBarTrailing) { BookSheetCloseButton() } }
                     }
@@ -123,8 +125,8 @@ struct BookToolbar: ViewModifier {
         switch selection {
         case let .outline(id):
             if id != current { reader.selectOutline(id) }
-        case let .result(id, query):
-            reader.open(id, query: query)
+        case let .result(id, query, anchor):
+            reader.open(id, query: query, anchor: anchor)
         }
     }
 
@@ -152,24 +154,85 @@ struct BookToolbar: ViewModifier {
 struct BookOutline: View {
     @Environment(\.layoutDirection) private var layoutDirection
     let current: String?
-    let index: BookIndex
     let select: (String) -> Void
     @State private var expanded: Set<String> = []
 
-    private var rows: [ContentModel] {
-        func flatten(_ nodes: [ContentModel]) -> [ContentModel] {
-            var result: [ContentModel] = []
-            for item in nodes {
-                if item.kind == .chapter {
-                    result.append(item)
-                    if expanded.contains(item.id) { result += flatten(index.children(of: item.id)) }
-                } else if index.parents[item.id]?.last == current, item.heading != nil {
-                    result.append(item)
+    private enum Source {
+        case course(BookIndex)
+        case library([LibraryWorkLayout.OutlineEntry])
+    }
+    private let source: Source
+
+    private struct Row: Identifiable {
+        let id: String
+        let title: String
+        let chapter: Bool
+        let depth: Int
+        let expandable: Bool
+    }
+
+    init(current: String?, index: BookIndex, select: @escaping (String) -> Void) {
+        self.current = current
+        self.source = .course(index)
+        self.select = select
+    }
+
+    init(current: String?, libraryOutline: [LibraryWorkLayout.OutlineEntry], select: @escaping (String) -> Void) {
+        self.current = current
+        self.source = .library(libraryOutline)
+        self.select = select
+    }
+
+    private var rows: [Row] {
+        switch source {
+        case let .course(index):
+            // Exactly the textbook's existing chapter and current-heading scope.
+            func flatten(_ nodes: [ContentModel]) -> [Row] {
+                var result: [Row] = []
+                for item in nodes {
+                    let children = index.children(of: item.id)
+                    let row = Row(id: item.id, title: item.title ?? item.blockLabel,
+                                  chapter: item.kind == .chapter,
+                                  depth: index.parents[item.id]?.count ?? 0,
+                                  expandable: children.contains { $0.kind == .chapter || (current == item.id && $0.heading != nil) })
+                    if item.kind == .chapter {
+                        result.append(row)
+                        if expanded.contains(item.id) { result += flatten(children) }
+                    } else if index.parents[item.id]?.last == current, item.heading != nil {
+                        result.append(row)
+                    }
                 }
+                return result
             }
-            return result
+            return flatten(index.roots)
+        case let .library(entries):
+            // Actual source sections only, already in authored order.
+            func flatten(_ entries: [LibraryWorkLayout.OutlineEntry], depth: Int) -> [Row] {
+                var result: [Row] = []
+                for entry in entries {
+                    result.append(Row(id: entry.id, title: entry.title, chapter: true,
+                                      depth: depth, expandable: !entry.children.isEmpty))
+                    if expanded.contains(entry.id) { result += flatten(entry.children, depth: depth + 1) }
+                }
+                return result
+            }
+            return flatten(entries, depth: 0)
         }
-        return flatten(index.roots)
+    }
+
+    private func ancestors(of id: String) -> [String] {
+        switch source {
+        case let .course(index): return index.parents[id] ?? []
+        case let .library(entries):
+            func find(_ entries: [LibraryWorkLayout.OutlineEntry], path: [String]) -> [String]? {
+                for entry in entries {
+                    if entry.id == id { return path }
+                    if let result = find(entry.children, path: path + [entry.id]) { return result }
+                }
+                return nil
+            }
+            return find(entries, path: []) ?? []
+        }
     }
 
     var body: some View {
@@ -177,24 +240,22 @@ struct BookOutline: View {
             ScrollViewReader { proxy in
                 List(rows) { item in
                     let open = expanded.contains(item.id)
-                    let children = index.children(of: item.id)
-                    let expandable = children.contains { $0.kind == .chapter || (current == item.id && $0.heading != nil) }
                     HStack {
                         Button {
                             select(item.id)
                         } label: {
-                            Text(.init(item.title ?? item.blockLabel))
-                                .font(.system(item.kind == .chapter ? .body : .callout, design: .serif))
+                            Text(.init(item.title))
+                                .font(.system(item.chapter ? .body : .callout, design: .serif))
                                 .fontWeight(current == item.id ? .semibold : .regular)
                                 .foregroundStyle(current == item.id ? AnyShapeStyle(.tint) :
-                                    AnyShapeStyle(item.kind == .chapter ? Color.primary : Color.secondary))
+                                    AnyShapeStyle(item.chapter ? Color.primary : Color.secondary))
                                 .multilineTextAlignment(.leading)
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
 
-                        if expandable {
+                        if item.expandable {
                             Button {
                                 withAnimation(AppMotion.disclosure) {
                                     if open { expanded.remove(item.id) } else { expanded.insert(item.id) }
@@ -208,15 +269,15 @@ struct BookOutline: View {
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.borderless)
-                            .accessibilityLabel((open ? "Ябарга: " : "Ачарга: ") + (item.title ?? ""))
+                            .accessibilityLabel((open ? "Ябарга: " : "Ачарга: ") + item.title)
                         }
                     }
-                    .padding(.leading, CGFloat(index.parents[item.id]?.count ?? 0) * 12)
+                    .padding(.leading, CGFloat(item.depth) * 12)
                 }
                 .listStyle(.plain)
                 .task {
                     guard let current else { return }
-                    expanded = Set((index.parents[current] ?? []) + [current])
+                    expanded = Set(ancestors(of: current) + [current])
                     await Task.yield()
                     proxy.scrollTo(current, anchor: .center)
                 }
@@ -233,11 +294,17 @@ struct BookOutline: View {
 
 struct BookSheetCloseButton: View {
     @Environment(\.dismiss) private var dismiss
+    var onClose: () -> Void = {}
+
+    private func close() {
+        onClose()
+        dismiss()
+    }
 
     var body: some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            Button(role: .close) { dismiss() }
+            Button(role: .close) { close() }
                 .accessibilityLabel("Ябарга")
         } else {
             legacyCloseButton
@@ -248,7 +315,7 @@ struct BookSheetCloseButton: View {
     }
 
     private var legacyCloseButton: some View {
-        Button("Ябарга", systemImage: "xmark") { dismiss() }
+        Button("Ябарга", systemImage: "xmark", action: close)
             .labelStyle(.iconOnly)
     }
 }

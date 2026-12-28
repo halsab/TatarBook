@@ -4,6 +4,8 @@ import SwiftUI
 /// scroll's last item gets its real safe-area clearance and the OS supplies
 /// the translucent scroll-edge transition. No artificial glass or tab offset.
 struct QuizBottomBar<Controls: View>: ViewModifier {
+    var visible = true
+    var visibilityTransition: AnyTransition = .identity
     @ViewBuilder var controls: () -> Controls
 
     func body(content: Content) -> some View {
@@ -20,44 +22,20 @@ struct QuizBottomBar<Controls: View>: ViewModifier {
         #endif
     }
 
-    private var bar: some View {
-        controls()
-            .controlSize(.large)
-            .padding(.horizontal)
-            .padding(.vertical, 8)
+    @ViewBuilder private var bar: some View {
+        if visible {
+            controls()
+                .font(.callout.weight(.semibold))
+                .controlSize(.regular)
+                .padding(.horizontal)
+                .padding(.vertical, 4)
+                .transition(visibilityTransition)
+        }
     }
 
     private func legacyBar(_ content: Content) -> some View {
         content.safeAreaInset(edge: .bottom, spacing: 0) {
             bar.background(.ultraThinMaterial)
         }
-    }
-}
-
-struct QuizPrimaryButtonStyle: ViewModifier {
-    func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            content.buttonStyle(.glassProminent)
-        } else {
-            content.buttonStyle(.borderedProminent)
-        }
-        #else
-        content.buttonStyle(.borderedProminent)
-        #endif
-    }
-}
-
-struct QuizSecondaryButtonStyle: ViewModifier {
-    func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            content.buttonStyle(.glass)
-        } else {
-            content.buttonStyle(.bordered)
-        }
-        #else
-        content.buttonStyle(.bordered)
-        #endif
     }
 }

@@ -1,12 +1,14 @@
+import Foundation
 import Observation
-import OSLog
+#if canImport(SwiftUI)
 import SwiftUI
+#endif
 
 @MainActor
 @Observable
 final class AppManager {
     private(set) var course: Course?
-    private(set) var source: ReadingDataSource
+    let source: ReadingDataSource = .prod
     private(set) var isLoading = false
     private(set) var updateFailure: UpdateFailure?
     var tint: TintColor {
@@ -16,8 +18,10 @@ final class AppManager {
         didSet { defaults.set(scheme.rawValue, forKey: "storedColorScheme") }
     }
 
+    #if canImport(SwiftUI)
     var tintColor: Color { tint.color }
     var colorScheme: ColorScheme? { scheme.mode }
+    #endif
     var updateFailed: Bool { updateFailure != nil }
 
     private let defaults: UserDefaults
@@ -26,25 +30,37 @@ final class AppManager {
     @ObservationIgnored private var settingsWindows: Set<UUID> = []
     @ObservationIgnored private var request: Task<Void, Never>?
     @ObservationIgnored private var continuesOutsideSettings = false
-    @ObservationIgnored private var loaders: [ReadingDataSource: CourseLoader] = [:]
+    @ObservationIgnored private var loader: CourseLoader?
     @ObservationIgnored private var generation = UUID()
-    private static let log = Logger(subsystem: "com.tatar.imlyakitap", category: "course")
 
     init(defaults: UserDefaults = .standard,
          makeLoader: @escaping (ReadingDataSource) -> CourseLoader = { CourseLoader(source: $0) }) {
         self.defaults = defaults
         self.makeLoader = makeLoader
-        #if DEBUG
-        source = defaults.string(forKey: "course.source").flatMap(ReadingDataSource.init(rawValue:)) ?? .dev
-        #else
-        source = .prod
-        #endif
         tint = defaults.string(forKey: "storedTintColor").flatMap(TintColor.init(rawValue:)) ?? .blue
         scheme = defaults.string(forKey: "storedColorScheme").flatMap(AppColorScheme.init(rawValue:)) ?? .system
+        AppLog.app.debug("initialized source=\(source.rawValue)")
+    }
+
+    private func activeLoader() -> CourseLoader {
+        if let loader { return loader }
+        let created = makeLoader(source)
+        loader = created
+        return created
     }
 
     func readingVersion(for type: FileType) -> String {
         course?.manifest.file(type)?.version ?? ""
+    }
+
+    func loadLibraryWork(descriptor: LibraryWorkDescriptor, course: Course, source: ReadingDataSource) async throws -> LibraryWork {
+        try Task.checkCancellation()
+        guard self.source == source else { throw CourseError.staleVersion }
+        let loader = activeLoader()
+        let work = try await loader.loadLibraryWork(descriptor, course: course)
+        try Task.checkCancellation()
+        guard self.source == source else { throw CourseError.staleVersion }
+        return work
     }
 
     // App lifetime, not scene lifetime: returning from the background cannot
@@ -52,15 +68,18 @@ final class AppManager {
     func startOnce() {
         guard !started else { return }
         started = true
+        AppLog.app.notice("cold launch source=\(source.rawValue)")
         beginUpdate(continuesOutsideSettings: true)
     }
 
     func setSettingsVisible(_ id: UUID, _ visible: Bool) {
         if visible {
             guard settingsWindows.insert(id).inserted else { return }
+            AppLog.app.info("Settings opened; update requested")
             beginUpdate(continuesOutsideSettings: false)
         } else {
             guard settingsWindows.remove(id) != nil else { return }
+            AppLog.app.debug("Settings closed")
             if settingsWindows.isEmpty && !continuesOutsideSettings { cancelUpdate() }
         }
     }
@@ -68,11 +87,13 @@ final class AppManager {
     func updateConfig() {
         // Explicit retry is available on the initial loading screen or in Settings.
         guard course == nil || !settingsWindows.isEmpty else { return }
+        AppLog.app.info("manual update requested; hasCourse=\(course != nil)")
         beginUpdate(continuesOutsideSettings: course == nil)
     }
 
     private func cancelUpdate() {
         request?.cancel()
+        AppLog.app.info("update cancelled")
         generation = UUID()
         request = nil
         continuesOutsideSettings = false
@@ -81,20 +102,21 @@ final class AppManager {
 
     private func beginUpdate(continuesOutsideSettings: Bool) {
         guard !isLoading else { return }
+        AppLog.app.info("begin update source=\(source.rawValue) hasCourse=\(course != nil) cold=\(continuesOutsideSettings)")
         self.continuesOutsideSettings = continuesOutsideSettings
         isLoading = true
         updateFailure = nil
         let token = generation
-        let loader = loaders[source] ?? makeLoader(source)
-        loaders[source] = loader
+        let loader = activeLoader()
         request = Task { [weak self] in
             let cached = await loader.cachedCourse()
             guard let self, self.generation == token, !Task.isCancelled else { return }
             if let cached, self.course?.manifest != cached.manifest {
                 self.course = cached
+                AppLog.app.notice("present cached package=\(cached.manifest.version)")
             }
             do {
-                let next = try await loader.update()
+                let next = try await loader.update(usingHydratedCache: true)
                 guard self.generation == token, !Task.isCancelled else { return }
                 // A cold-start update may finish after reading has begun.
                 // Keep the installed package on disk without replacing the visible
@@ -102,35 +124,23 @@ final class AppManager {
                 if (self.course == nil || !self.settingsWindows.isEmpty),
                    self.course?.manifest != next.manifest {
                     self.course = next
+                    AppLog.app.notice("present installed package=\(next.manifest.version)")
+                } else {
+                    AppLog.app.notice("installed package=\(next.manifest.version); visible snapshot unchanged")
                 }
             } catch {
                 guard self.generation == token, !Task.isCancelled else { return }
-                if self.course == nil {
-                    let recovered = await loader.cachedCourse()
-                    guard self.generation == token, !Task.isCancelled else { return }
-                    if let recovered { self.course = recovered }
-                }
                 let failure = UpdateFailure(error)
                 self.updateFailure = failure
-                Self.log.error("Course update failed: \(failure.rawValue, privacy: .public)")
+                AppLog.app.error("update failed source=\(self.source.rawValue) category=\(failure.rawValue) hasCourse=\(self.course != nil)", error: error)
             }
             self.continuesOutsideSettings = false
             self.isLoading = false
             self.request = nil
+            AppLog.app.debug("update finished hasCourse=\(self.course != nil) failed=\(self.updateFailed)")
         }
     }
 
-    #if DEBUG
-    func selectReadingSource(_ next: ReadingDataSource) {
-        guard next != source else { return }
-        started = true
-        cancelUpdate()
-        course = nil
-        source = next
-        defaults.set(next.rawValue, forKey: "course.source")
-        beginUpdate(continuesOutsideSettings: true)
-    }
-    #endif
 
     enum UpdateFailure: String {
         case network, notPublished, server, publication, storage
@@ -163,6 +173,7 @@ final class AppManager {
             }
         }
 
+        #if canImport(SwiftUI)
         var color: Color {
             switch self {
             case .cyan: return .cyan
@@ -172,6 +183,7 @@ final class AppManager {
             case .monochrome: return .primary
             }
         }
+        #endif
     }
 
     enum AppColorScheme: String, CaseIterable, Identifiable {
@@ -186,6 +198,7 @@ final class AppManager {
             }
         }
 
+        #if canImport(SwiftUI)
         var mode: ColorScheme? {
             switch self {
             case .dark: return .dark
@@ -193,5 +206,6 @@ final class AppManager {
             case .system: return nil
             }
         }
+        #endif
     }
 }

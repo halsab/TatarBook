@@ -2,18 +2,24 @@ import SwiftUI
 
 struct TestGameView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppManager.self) private var app
     @State private var vm = TestGameViewModel()
     @State private var confirmExit = false
+    @State private var wordScope: QuizWordScope?
+    @State private var wordScopeInitialized = false
     let tests: [Test]
     let mode: QuizMode
 
-    private enum ScrollAnchor: Hashable { case top, feedback }
+    private enum ScrollAnchor: Hashable { case top }
 
     var body: some View {
         Group {
             if vm.hasFinished {
                 QuizResultView(score: vm.score, total: vm.questionsCount, mistakes: vm.mistakes,
-                               onRetry: vm.retryMistakes, onDone: { dismiss() })
+                               wordScope: wordScope, onRetry: {
+                                   vm.retryMistakes()
+                                   AppLog.quiz.info("retry started")
+                               }, onDone: closeSession)
             } else if let round = vm.round {
                 questionScreen(round)
             } else {
@@ -26,24 +32,62 @@ struct TestGameView: View {
         .navigationTitle(vm.hasFinished ? "Нәтиҗә" : (vm.round?.testName ?? "Тест"))
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
+        .modifier(BookNavigationBackground())
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    if vm.needsExitConfirmation { confirmExit = true }
-                    else { dismiss() }
-                } label: {
-                    Label("Ябарга", systemImage: "xmark")
+            ToolbarItem(placement: .topBarTrailing) { closeButton }
+        }
+        .onAppear {
+            AppLog.quiz.info("session opened mode=\(mode.rawValue) tests=\(tests.count) questions=\(tests.reduce(0) { $0 + $1.questions.count })")
+            if !wordScopeInitialized {
+                wordScopeInitialized = true
+                // A route may already hold an older value snapshot when a new
+                // course is installed. Never use newer curated links with it.
+                if let course = app.course, tests.allSatisfy({ selected in
+                    course.tests.content.first { $0.id == selected.id } == selected
+                }) {
+                    wordScope = QuizWordScope(course: course, color: app.tint == .monochrome ? .blue : app.tintColor)
                 }
-                .labelStyle(.iconOnly)
             }
+            vm.start(tests: tests, mode: mode)
         }
-        .confirmationDialog("Тестны тәмамламыйча чыгаргамы?", isPresented: $confirmExit, titleVisibility: .visible) {
-            Button("Чыгарга", role: .destructive) { dismiss() }
-            Button("Дәвам итәргә", role: .cancel) {}
-        } message: {
-            Text("Бу омтылыштагы җаваплар сакланмаячак.")
+    }
+
+    @ViewBuilder private var closeButton: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            confirmClose(Button(role: .close) { requestExit() })
+        } else {
+            confirmClose(oldCloseButton)
         }
-        .onAppear { vm.start(tests: tests, mode: mode) }
+        #else
+        confirmClose(oldCloseButton)
+        #endif
+    }
+
+    private var oldCloseButton: some View {
+        Button("Ябарга", systemImage: "xmark", action: requestExit)
+            .labelStyle(.iconOnly)
+    }
+
+    private func requestExit() {
+        if vm.needsExitConfirmation { confirmExit = true }
+        else { closeSession() }
+    }
+
+    private func closeSession() {
+        AppLog.quiz.debug("session closed")
+        dismiss()
+    }
+
+    private func confirmClose<V: View>(_ button: V) -> some View {
+        button
+            .accessibilityLabel("Ябарга")
+            .confirmationDialog("Тестны тәмамламыйча чыгаргамы?", isPresented: $confirmExit, titleVisibility: .visible) {
+                Button("Чыгарга", role: .destructive, action: closeSession)
+                Button("Дәвам итәргә", role: .cancel) {}
+            } message: {
+                Text("Бу омтылыштагы җаваплар сакланмаячак.")
+            }
     }
 
     private func questionScreen(_ round: TestGameViewModel.Round) -> some View {
@@ -62,7 +106,8 @@ struct TestGameView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        QuizQuestionContent(question: round.question)
+                        QuizQuestionContent(question: round.question, wordScope: wordScope)
+                            .id(round.question.id)
                         ForEach(round.options) { option in
                             AnswerRowView(option: option,
                                           isSelected: round.selectedOptionID == option.id,
@@ -71,47 +116,49 @@ struct TestGameView: View {
                                     vm.select(optionID: option.id, visit: visit)
                                 }
                             }
-                        }
-                        if vm.hasRevealedAnswer, let selected = round.selectedOption {
-                            QuizFeedbackView(correct: selected.isCorrect, correctOption: round.correctOption, explanation: round.question.explanation)
-                                .id(ScrollAnchor.feedback)
+                            .id(option.id)
                         }
                     }
                     .padding()
                     .id(ScrollAnchor.top)
                 }
                 .modifier(QuizBottomBar {
-                    HStack(spacing: 12) {
-                        if vm.mode == .exam {
-                            Button {
-                                withAnimation(AppMotion.change) { vm.previous(visit: visit) }
+                    VStack(spacing: 4) {
+                        if vm.hasRevealedAnswer, round.selectedOption?.isCorrect == false {
+                            Label("Ялгыш җавап", systemImage: "xmark.circle.fill")
+                                .font(.callout.weight(.semibold))
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity)
+                        }
+                        HStack(spacing: 12) {
+                            if vm.mode == .exam {
+                                AppActionButton {
+                                    withAnimation(AppMotion.change) { vm.previous(visit: visit) }
+                                } label: {
+                                    Label("Алдагы сорау", systemImage: "chevron.backward")
+                                        .labelStyle(.iconOnly)
+                                }
+                                .buttonBorderShape(.capsule)
+                                .disabled(!vm.canGoBack)
+                            }
+                            AppActionButton {
+                                withAnimation(AppMotion.change) { vm.advance(visit: visit) }
+                                AppLog.quiz.notice("session completed", when: vm.hasFinished)
                             } label: {
-                                Label("Алдагы сорау", systemImage: "chevron.backward")
-                                    .labelStyle(.iconOnly)
+                                Text(vm.advanceTitle).frame(maxWidth: .infinity)
                             }
                             .buttonBorderShape(.capsule)
-                            .modifier(QuizSecondaryButtonStyle())
-                            .disabled(!vm.canGoBack)
+                            .disabled(!vm.canAdvance)
                         }
-                        Button {
-                            withAnimation(AppMotion.change) { vm.advance(visit: visit) }
-                        } label: {
-                            Text(vm.advanceTitle).frame(maxWidth: .infinity)
-                        }
-                        .buttonBorderShape(.capsule)
-                        .modifier(QuizPrimaryButtonStyle())
-                        .disabled(!vm.canAdvance)
                     }
                 })
                 .onChange(of: vm.position) { _, _ in
                     proxy.scrollTo(ScrollAnchor.top, anchor: .top)
                 }
                 .onChange(of: vm.hasRevealedAnswer) { _, revealed in
-                    if revealed {
-                        // Only the result and verified explanation are exposed
-                        // after the explicit check; keep them reachable on
-                        // long questions without displacing the pinned action.
-                        withAnimation(AppMotion.change) { proxy.scrollTo(ScrollAnchor.feedback, anchor: .bottom) }
+                    if revealed, round.selectedOption?.isCorrect == false, let correct = round.correctOption {
+                        // The correct option itself is the feedback; never duplicate the answer.
+                        withAnimation(AppMotion.change) { proxy.scrollTo(correct.id, anchor: .center) }
                     }
                 }
             }
@@ -150,7 +197,7 @@ private struct TestProgressStyle: ProgressViewStyle {
     }
 }
 
-#Preview { TestGameView(tests: [], mode: .learning) }
+#Preview { TestGameView(tests: [], mode: .learning).environment(AppManager()) }
 
 #Preview("Progress") {
     VStack(spacing: 16) {

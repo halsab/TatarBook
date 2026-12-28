@@ -1,7 +1,7 @@
 import Foundation
 
 struct Test: Serializable, Identifiable {
-    enum Category: String, Codable, Hashable, CaseIterable {
+    enum Category: String, Codable, Hashable, CaseIterable, Sendable {
         case rules, reading
 
         var title: String {
@@ -10,15 +10,9 @@ struct Test: Serializable, Identifiable {
             case .reading: "Уку"
             }
         }
-        var symbol: String {
-            switch self {
-            case .rules: "textformat"
-            case .reading: "book"
-            }
-        }
     }
 
-    enum Topic: String, Codable, Hashable, CaseIterable {
+    enum Topic: String, Codable, Hashable, CaseIterable, Sendable {
         case alphabet, vowels, consonants, orthography, affixes, loanwords
         case decoding, comprehension, historical
 
@@ -44,7 +38,7 @@ struct Test: Serializable, Identifiable {
         }
     }
 
-    enum Level: Int, Codable, Hashable, CaseIterable {
+    enum Level: Int, Codable, Hashable, CaseIterable, Sendable {
         case first = 1, second, third
 
         var title: String {

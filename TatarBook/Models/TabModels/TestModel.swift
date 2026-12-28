@@ -12,7 +12,7 @@ struct TestModel: Serializable {
     let content: [Test]
 }
 
-/// A single grouping definition shared by normal navigation and mixed selection.
+/// A single grouping definition shared by direct launch and in-category selection.
 /// Topic/level order is intentional; the authored test order stays intact.
 struct TestCatalogGroup: Identifiable {
     let id: String

@@ -37,7 +37,7 @@ jobs:
           xcrun swiftc -swift-version 5 TatarBook/Protocols/Serializable.swift \
             TatarBook/Helpers/SearchNormalization.swift \
             $(find TatarBook/Models -name '*.swift') \
-            TatarBook/Services/{DataManager,NetworkManager}.swift TatarBook/Views/TabBar/Book/BookViewModel.swift scripts/test-course.swift \
+            TatarBook/Services/{AppLog,DataManager,NetworkManager}.swift TatarBook/Views/TabBar/Book/BookViewModel.swift scripts/test-course.swift \
             -o "$RUNNER_TEMP/check-course"
           "$RUNNER_TEMP/check-course" "$RUNNER_TEMP/course" --book-snapshot "$RUNNER_TEMP/reader-snapshot.json"
       - name: Check app lifecycle and explicit refresh
@@ -45,7 +45,7 @@ jobs:
           xcrun swiftc -swift-version 5 -D DEBUG TatarBook/Protocols/Serializable.swift \
             TatarBook/Helpers/SearchNormalization.swift \
             $(find TatarBook/Models -name '*.swift') \
-            TatarBook/Services/{DataManager,NetworkManager,AppManager}.swift scripts/test-app-lifecycle.swift \
+            TatarBook/Services/{AppLog,DataManager,NetworkManager,AppManager}.swift scripts/test-app-lifecycle.swift \
             -o "$RUNNER_TEMP/check-app-lifecycle"
           "$RUNNER_TEMP/check-app-lifecycle" "$RUNNER_TEMP/course"
       - name: Run grading regression against the app model

@@ -1,26 +1,21 @@
 import SwiftUI
 
-/// The row is presentation only. The native List, Button, or selection
-/// container supplies interaction and the corresponding system affordance.
+/// The same content-only row in a lesson, direct launch and list multi-selection.
 struct TestSelectionRowView: View {
     let test: Test
+    var titleColor: Color = .primary
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(verbatim: test.name)
                 .font(.system(.body, design: .serif))
-                .foregroundStyle(.primary)
+                .foregroundStyle(titleColor)
                 .multilineTextAlignment(.leading)
-            if test.category == .reading {
-                Text(test.topic.title + " · " + "\(test.questions.count) сорау")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("\(test.questions.count) сорау")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
+            Text("\(test.questions.count) сорау")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
     }
 }

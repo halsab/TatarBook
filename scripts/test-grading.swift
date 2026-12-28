@@ -37,23 +37,26 @@ struct GradingRegression {
             let initialVisit = vm.visitID
             let correct = first.options.first(where: \.isCorrect)!
             let wrong = first.options.first { !$0.isCorrect }!
-            precondition(vm.number == 1 && vm.questionsCount == 2 && !vm.canAdvance)
+            precondition(vm.number == 1 && vm.questionsCount == 2 && !vm.canAdvance && vm.advanceTitle == "Тикшерергә")
             precondition(first.options.filter { $0.text == rtl }.count == (first.question.id == "rtl" ? 2 : 0))
             vm.advance(visit: initialVisit)
             precondition(vm.visitID == initialVisit)
             vm.select(optionID: wrong.id, visit: initialVisit)
-            precondition(!vm.hasRevealedAnswer && vm.needsExitConfirmation)
+            precondition(vm.canAdvance && vm.advanceTitle == "Тикшерергә" && !vm.hasRevealedAnswer && vm.needsExitConfirmation)
             vm.select(optionID: correct.id, visit: initialVisit)
             vm.start(tests: tests, mode: .exam) // reappear: do not shuffle or change mode
             precondition(vm.visitID == initialVisit && vm.mode == .learning && vm.round?.selectedOption?.isCorrect == true)
             vm.advance(visit: initialVisit) // check only
-            precondition(vm.hasRevealedAnswer && vm.number == 1 && vm.visitID != initialVisit)
+            precondition(vm.hasRevealedAnswer && vm.canAdvance && vm.advanceTitle == "Киләсе сорау" && vm.number == 1 && vm.visitID != initialVisit)
             vm.advance(visit: initialVisit) // duplicate check tap is stale
             precondition(vm.number == 1)
             vm.select(optionID: wrong.id, visit: vm.visitID)
             precondition(vm.round?.selectedOption?.isCorrect == true)
             vm.advance(visit: vm.visitID)
-            precondition(vm.number == 2 && !vm.hasRevealedAnswer && !vm.canGoBack)
+            precondition(vm.number == 2 && !vm.hasRevealedAnswer && !vm.canGoBack && !vm.canAdvance && vm.advanceTitle == "Тикшерергә")
+            let unansweredVisit = vm.visitID
+            vm.advance(visit: unansweredVisit)
+            precondition(vm.visitID == unansweredVisit && vm.number == 2 && !vm.hasFinished)
 
             let last = vm.round!
             vm.select(optionID: last.options[0].id, visit: initialVisit)
@@ -61,15 +64,15 @@ struct GradingRegression {
             precondition(vm.round?.selectedOptionID == nil)
             vm.select(optionID: last.options.first { !$0.isCorrect }!.id, visit: vm.visitID)
             vm.advance(visit: vm.visitID)
-            precondition(vm.hasRevealedAnswer && !vm.hasFinished)
+            precondition(vm.hasRevealedAnswer && vm.canAdvance && vm.advanceTitle == "Тәмамларга" && !vm.hasFinished)
             vm.advance(visit: vm.visitID)
-            precondition(vm.hasFinished && vm.score == 1 && vm.mistakes.count == 1 && !vm.needsExitConfirmation)
+            precondition(vm.hasFinished && !vm.canAdvance && vm.score == 1 && vm.mistakes.count == 1 && !vm.needsExitConfirmation)
             vm.advance(visit: vm.visitID)
             precondition(vm.score == 1)
             let mistake = vm.mistakes[0].question.id
             vm.retryMistakes()
             precondition(vm.mode == .learning && vm.questionsCount == 1 && !vm.hasFinished && vm.round?.question.id == mistake)
-            precondition(vm.round?.selectedOptionID == nil && !vm.hasRevealedAnswer)
+            precondition(vm.round?.selectedOptionID == nil && !vm.hasRevealedAnswer && !vm.canAdvance && vm.advanceTitle == "Тикшерергә")
             vm.select(optionID: vm.round!.correctOption!.id, visit: vm.visitID)
             vm.advance(visit: vm.visitID)
             vm.advance(visit: vm.visitID)
@@ -83,22 +86,30 @@ struct GradingRegression {
         exam.start(tests: [test("read", category: .reading, questions: reading)], mode: .exam)
         let first = exam.round!
         let wrong = first.options.first { !$0.isCorrect }!
-        precondition(first.question.id == "r1")
+        precondition(first.question.id == "r1" && !exam.canAdvance && exam.advanceTitle == "Киләсе сорау")
+        let emptyExamVisit = exam.visitID
+        exam.advance(visit: emptyExamVisit)
+        precondition(exam.visitID == emptyExamVisit && exam.number == 1)
         exam.select(optionID: wrong.id, visit: exam.visitID)
+        precondition(exam.canAdvance)
         exam.advance(visit: exam.visitID)
-        precondition(exam.number == 2 && exam.round?.question.id == "r2")
+        precondition(exam.number == 2 && exam.round?.question.id == "r2" && !exam.canAdvance)
         precondition(exam.canGoBack && !exam.hasRevealedAnswer && exam.score == 0 && exam.mistakes.isEmpty)
         let secondVisit = exam.visitID
         exam.previous(visit: secondVisit)
-        precondition(exam.round?.selectedOptionID == wrong.id && exam.round?.options == first.options)
+        precondition(exam.round?.selectedOptionID == wrong.id && exam.round?.options == first.options && exam.canAdvance)
         exam.select(optionID: first.correctOption!.id, visit: exam.visitID)
         exam.advance(visit: exam.visitID)
         exam.select(optionID: exam.round!.correctOption!.id, visit: exam.visitID)
         exam.advance(visit: exam.visitID)
+        precondition(!exam.canAdvance && exam.advanceTitle == "Тәмамларга")
+        let emptyFinalVisit = exam.visitID
+        exam.advance(visit: emptyFinalVisit)
+        precondition(exam.visitID == emptyFinalVisit && !exam.hasFinished)
         exam.select(optionID: exam.round!.correctOption!.id, visit: exam.visitID)
-        precondition(!exam.hasRevealedAnswer && !exam.hasFinished)
+        precondition(!exam.hasRevealedAnswer && !exam.hasFinished && exam.canAdvance)
         exam.advance(visit: exam.visitID)
-        precondition(exam.hasFinished && exam.score == 3 && exam.mistakes.isEmpty)
+        precondition(exam.hasFinished && !exam.canAdvance && exam.score == 3 && exam.mistakes.isEmpty)
 
         let mixed = TestGameViewModel()
         mixed.start(tests: [test("r1", category: .reading, questions: reading),
@@ -125,10 +136,12 @@ struct GradingRegression {
             let manifestURL = root.appendingPathComponent("manifest.json")
             if FileManager.default.fileExists(atPath: manifestURL.path) {
                 let decoder = JSONDecoder()
-                let course = Course(manifest: try decoder.decode(Manifest.self, from: Data(contentsOf: manifestURL)),
+                let manifest = try decoder.decode(Manifest.self, from: Data(contentsOf: manifestURL))
+                let library = manifest.file(.library) == nil ? nil : try decoder.decode(LibraryModel.self, from: Data(contentsOf: root.appendingPathComponent("library.json")))
+                let course = Course(manifest: manifest,
                     book: try decoder.decode(BookModel.self, from: Data(contentsOf: root.appendingPathComponent("book.json"))),
                     tests: model,
-                    dictionary: try decoder.decode(DictionaryModel.self, from: Data(contentsOf: root.appendingPathComponent("dictionary.json"))))
+                    dictionary: try decoder.decode(DictionaryModel.self, from: Data(contentsOf: root.appendingPathComponent("dictionary.json"))), library: library)
                 try course.validate()
                 precondition(course.tests(linkedTo: "l006").map(\.id).contains("t001"))
                 let multiple = course.tests(linkedTo: "l008")
@@ -165,6 +178,20 @@ struct GradingRegression {
                 let expected = model.content.filter { $0.category == category }.map(\.id)
                 let actual = groups.flatMap(\.tests).map(\.id)
                 precondition(Set(expected) == Set(actual) && expected.count == actual.count)
+                // Category-local multi-selection launches the same engine, not a
+                // separate mixed-test screen. Only the chosen sets participate.
+                let selected = Array(model.content.filter { $0.category == category }.prefix(2))
+                precondition(selected.count == 2)
+                let selectedIDs = selected.flatMap(\.questions).map(\.id)
+                for mode in QuizMode.allCases {
+                    let categoryGame = TestGameViewModel()
+                    categoryGame.start(tests: selected, mode: mode)
+                    precondition(categoryGame.mode == mode && categoryGame.questionsCount == selectedIDs.count)
+                    precondition(Set(categoryGame.rounds.map(\.question.id)) == Set(selectedIDs))
+                    if category == .reading {
+                        precondition(categoryGame.rounds.map(\.question.id) == selectedIDs)
+                    }
+                }
             }
             for mode in QuizMode.allCases {
                 let game = TestGameViewModel()

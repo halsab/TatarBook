@@ -28,6 +28,7 @@ struct CourseRegression {
         defer { defaults.removePersistentDomain(forName: suite) }
         let reader = BookViewModel(book, source: "Dev", defaults: defaults)
         let index = reader.index
+        let search = try! BookSearchIndex(index)
         precondition(index.chapters.count == 77 && index.nodes.count == 346)
         let route = index.chapters.filter { index.nodes[$0]!.inSequence }
         precondition(route.count == 57 && route.first == "l006" && route.last == "l100")
@@ -101,15 +102,15 @@ struct CourseRegression {
                 precondition(index.place(id)?.withoutReveal == index.place(anchor))
             }
         }
-        precondition(index.results("ХӘРЕФНЕ ТАНУ", scope: "l008").first?.id == "l008")
-        precondition(index.results("ХӘРЕФНЕ ТАНУ", scope: "l013").isEmpty)
-        precondition(index.results("камыш", scope: "l102").contains { $0.id == "l082" })
-        precondition(!index.results("камыш", scope: "l008").contains { $0.id == "l082" })
+        precondition((try! search.results("ХӘРЕФНЕ ТАНУ", scope: "l008")).first?.id == "l008")
+        precondition((try! search.results("ХӘРЕФНЕ ТАНУ", scope: "l013")).isEmpty)
+        precondition((try! search.results("камыш", scope: "l102")).contains { $0.id == "l082" })
+        precondition(!(try! search.results("камыш", scope: "l008")).contains { $0.id == "l082" })
         // A sibling answer belongs to its corresponding practice page, not another section.
         let answer = index.nodes["b0048"]!
         let answerQuery = answer.passages.first { index.matchAnchor(answer.id, query: $0) != nil }!
-        precondition(index.results(answerQuery, scope: "l011").contains { $0.id == "b0048" })
-        precondition(!index.results(answerQuery, scope: "l008").contains { $0.id == "b0048" })
+        precondition((try! search.results(answerQuery, scope: "l011")).contains { $0.id == "b0048" })
+        precondition(!(try! search.results(answerQuery, scope: "l008")).contains { $0.id == "b0048" })
         reader.toggle("b0048")
         reader.open("b0048")
         precondition(reader.path.last == .page(index.place("b0048")!))
@@ -118,7 +119,7 @@ struct CourseRegression {
         precondition(reader.path.last == .page(index.place("b0048")!, query: answerQuery))
         reader.path.removeAll()
         reader.toggle("b0048")
-        precondition(index.results("ХӘРЕФНЕ ТАНУ").first?.id == "l008")
+        precondition((try! search.results("ХӘРЕФНЕ ТАНУ")).first?.id == "l008")
         reader.open("l008")
         reader.selectOutline("b0030")
         reader.selectOutline("b0032")
@@ -128,7 +129,7 @@ struct CourseRegression {
                                         ("l009", "b0036", "Җавапны чагыштыр"),
                                         ("l014", "b0050", "Җавапны чагыштыр"),
                                         ("l039", "b0119", "Нәтиҗәне чагыштыр")] {
-            let hits = index.results(title)
+            let hits = try! search.results(title)
             precondition(hits.contains { $0.id == chapter })
             precondition(!hits.contains { $0.id == child })
         }
@@ -136,14 +137,14 @@ struct CourseRegression {
         precondition(index.matchAnchor("b0087", query: "Таблицада башка вак тамгалар")?.field == .table(.vertical, row: 2, column: 2))
         for (query, block) in [("Муса", "b0076"), ("قامش", "b0206"), ("Бә: аста бер", "b0031"),
                                 ("ت", "b0031"), ("тоташу һәм ара", "b0032")] {
-            let hits = index.results(query)
+            let hits = try! search.results(query)
             precondition(hits.contains { $0.id == block }, query)
             precondition(hits.allSatisfy { BookSearch.match(query, in: $0.text) != nil })
         }
         let marked = "⁧عِلْم⁩"
         let range = BookSearch.match("علم", in: marked)!
         precondition(String(marked[range]) == "عِلْم")
-        precondition(index.results("  ").isEmpty)
+        precondition((try! search.results("  ")).isEmpty)
         precondition(index.neighbor(route.first!, step: -1) == nil)
         precondition(reader.last == nil && reader.saved.isEmpty)
         reader.toggle("b0076")
@@ -175,9 +176,9 @@ struct CourseRegression {
         reader.remember(index.place("b0048")!)
         precondition(reader.last == index.place("l011"))
         // Regressions specifically observed in this immutable published snapshot.
-        precondition(index.results("муттәсыйлә» 26-ты").contains { $0.id == "b0025" })
-        precondition(!index.results("**").contains { $0.id == "b0025" })
-        precondition(index.results("اويرهتهسى").contains { $0.id == "b0228" })
+        precondition((try! search.results("муттәсыйлә» 26-ты")).contains { $0.id == "b0025" })
+        precondition(!(try! search.results("**")).contains { $0.id == "b0025" })
+        precondition((try! search.results("اويرهتهسى")).contains { $0.id == "b0228" })
         reader.path.removeAll()
         reader.open("l021")
         reader.open("l017")
@@ -260,6 +261,7 @@ struct CourseRegression {
         ]}
         """
         let index = BookIndex(try! JSONDecoder().decode(BookModel.self, from: Data(json.utf8)))
+        let search = try! BookSearchIndex(index)
         precondition(index.nodes["questions"]?.list?.usesOrderedList == true)
         precondition(index.nodes["answers"]?.list?.usesOrderedList == true)
         precondition(index.nodes["bullet"]?.list?.usesOrderedList == false)
@@ -269,7 +271,7 @@ struct CourseRegression {
         precondition(index.reveal(at: "questions")?.heading == "Җавапны чагыштыр")
         precondition(index.nodes["single"]?.revealBodyHeadingToSuppress == "Сан һәм исем")
         precondition(index.matchAnchor("answers", query: "Сан һәм исем") == nil)
-        precondition(index.results("Сан һәм исем").isEmpty)
+        precondition((try! search.results("Сан һәм исем")).isEmpty)
         precondition(index.matchAnchor("single", query: "Җавапны чагыштыр")?.field == .chapterTitle)
         precondition(index.matchAnchor("answers", query: "Икенче чишелеш")?.field == .listItem(1))
         precondition(index.matchAnchor("questions", query: "Беренче сорау")?.field == .listItem(0))
@@ -313,6 +315,7 @@ struct CourseRegression {
         defer { defaults.removePersistentDomain(forName: suite) }
         let reader = BookViewModel(book, source: "Dev", defaults: defaults)
         let index = reader.index
+        let search = try! BookSearchIndex(index)
         precondition(index.children(of: "l1").map(\.id) == ["b1", "b3", "b5", "b7"])
         precondition(index.revealAnchors == ["b2":"b1", "b4":"b3", "b6":"b5", "l3":"l2"])
         precondition(index.reveal(at: "b1")?.kind == .translation)
@@ -320,15 +323,15 @@ struct CourseRegression {
         precondition(index.reveal(at: "b5")?.kind == .hint)
         precondition(index.reveal(at: "b6") == nil)
         precondition(index.place("b2")?.reveal == "b2")
-        precondition(index.results("Белем", scope: "l1").contains { $0.id == "b2" })
-        precondition(index.results("Белем", scope: "l2").isEmpty)
-        precondition(index.results("Чишелеш", scope: "l2").contains { $0.id == "b9" })
+        precondition((try! search.results("Белем", scope: "l1")).contains { $0.id == "b2" })
+        precondition((try! search.results("Белем", scope: "l2")).isEmpty)
+        precondition((try! search.results("Чишелеш", scope: "l2")).contains { $0.id == "b9" })
         precondition(index.path("b9").contains("Күнегү"))
-        precondition(index.results("  ").isEmpty)
+        precondition((try! search.results("  ")).isEmpty)
         let marked = "⁧عِلْم⁩"
         let range = BookSearch.match("علم", in: marked)!
         precondition(String(marked[range]) == "عِلْم")
-        precondition(index.results("علم").contains { $0.id == "b1" })
+        precondition((try! search.results("علم")).contains { $0.id == "b1" })
         precondition(index.restored(ReadingPlace(chapter: "l3", block: "b9")) == index.place("b9"))
         var place = index.place("b3")!
         place.fraction = 0.41
@@ -365,9 +368,10 @@ struct CourseRegression {
             .replacingOccurrences(of: "Икенче күнегү", with: "Яңартылган күнегү")
         let changedBook = try! JSONDecoder().decode(BookModel.self, from: Data(changedJSON.utf8))
         let updated = BookViewModel(changedBook, source: "Dev", defaults: defaults)
+        let updatedSearch = try! BookSearchIndex(updated.index)
         precondition(updated.path.isEmpty)
         precondition(updated.last == place && updated.saved == ["b1"])
-        precondition(updated.index.results("Яңартылган").contains { $0.id == "b3" })
+        precondition((try! updatedSearch.results("Яңартылган")).contains { $0.id == "b3" })
         let unspecified = json.replacingOccurrences(of: ",\"revealFor\":\"b5\"", with: "")
         let unspecifiedBook = try! JSONDecoder().decode(BookModel.self, from: Data(unspecified.utf8))
         let unspecifiedIndex = BookIndex(unspecifiedBook)
@@ -392,7 +396,7 @@ struct CourseRegression {
         """
         func candidate(_ text: String) throws -> Course {
             let book = try JSONDecoder().decode(BookModel.self, from: Data(text.utf8))
-            return Course(manifest: course.manifest, book: book, tests: course.tests, dictionary: course.dictionary)
+            return Course(manifest: course.manifest, book: book, tests: course.tests, dictionary: course.dictionary, library: course.library)
         }
         try candidate(json).validate()
         for invalid in [
@@ -427,6 +431,7 @@ struct CourseRegression {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let first = BookViewModel(book, source: "Dev", defaults: defaults)
+        let firstSearch = try! BookSearchIndex(first.index)
         let second = BookViewModel(book, source: "Dev", defaults: defaults)
         let prod = BookViewModel(book, source: "Prod", defaults: defaults)
 
@@ -454,11 +459,11 @@ struct CourseRegression {
         let relaunched = BookViewModel(book, source: "Dev", defaults: defaults)
         precondition(relaunched.last == row && second.last == nil)
 
-        precondition(first.index.results("bold phrase").first?.id == "block1")
-        precondition(first.index.results("**").isEmpty)
-        precondition(first.index.results("اويرهتهسى").first?.id == "block1")
-        precondition(first.index.results("\u{0651}").first?.id == "block1")
-        precondition(first.index.results("\u{200F}").isEmpty)
+        precondition((try! firstSearch.results("bold phrase")).first?.id == "block1")
+        precondition((try! firstSearch.results("**")).isEmpty)
+        precondition((try! firstSearch.results("اويرهتهسى")).first?.id == "block1")
+        precondition((try! firstSearch.results("\u{0651}")).first?.id == "block1")
+        precondition((try! firstSearch.results("\u{200F}")).isEmpty)
         precondition(BookSearch.visible("**Bold** phrase") == "Bold phrase")
         precondition(BookSearch.visible("**Bold** phrase", verbatim: true) == "**Bold** phrase")
         precondition(SearchNormalization.key("  ا وير \u{200C} ") == "ا وير")
@@ -481,17 +486,18 @@ struct CourseRegression {
         first.path.removeLast()
         first.open("block2")
         precondition(first.path == visiblePath + [.page(first.index.place("block2")!)])
-        precondition(first.index.results("Old search value", scope: "parent").first?.id == "block2")
+        precondition((try! firstSearch.results("Old search value", scope: "parent")).first?.id == "block2")
         let grownJSON = json.replacingOccurrences(of: "1.0.0", with: "1.0.1")
             .replacingOccurrences(of: "Old search value", with: "New search value")
             .replacingOccurrences(of: #"["New search value"]"#, with: #"["New search value","Extra authored paragraph"]"#)
         let grown = try decoder.decode(BookModel.self, from: Data(grownJSON.utf8))
         let updated = BookViewModel(grown, source: "Dev", defaults: defaults)
+        let updatedSearch = try! BookSearchIndex(updated.index)
         precondition(second.last == nil && updated.last == row)
         precondition(updated.bookVersion == "1.0.1" && updated.path.isEmpty)
-        precondition(updated.index.results("Old search value", scope: "parent").isEmpty)
-        precondition(updated.index.results("New search value", scope: "parent").first?.id == "block2")
-        precondition(updated.index.results("Extra authored paragraph", scope: "parent").first?.id == "block2")
+        precondition((try! updatedSearch.results("Old search value", scope: "parent")).isEmpty)
+        precondition((try! updatedSearch.results("New search value", scope: "parent")).first?.id == "block2")
+        precondition((try! updatedSearch.results("Extra authored paragraph", scope: "parent")).first?.id == "block2")
         precondition(updated.index.matchAnchor("block2", query: "Extra authored paragraph")?.field == .textParagraph(1))
         precondition(updated.last == row && updated.saved == ["block2"])
         // Reopening another window at the same revision cannot erase shared progress.
@@ -514,7 +520,8 @@ struct CourseRegression {
             return try JSONDecoder().decode(BookModel.self, from: Data(json.utf8))
         }
         func validate(_ book: BookModel, tests: TestModel? = nil, dictionary: DictionaryModel? = nil) throws {
-            try Course(manifest: course.manifest, book: book, tests: tests ?? course.tests,
+            let manifest = Manifest(schemaVersion: course.manifest.schemaVersion, version: course.manifest.version, files: course.manifest.files.filter { $0.name != .library })
+            try Course(manifest: manifest, book: book, tests: tests ?? course.tests,
                        dictionary: dictionary ?? course.dictionary).validate()
         }
         func reject(_ message: String, _ operation: () throws -> Void) {
@@ -535,7 +542,7 @@ struct CourseRegression {
         let footnoteOnly = #"{"id":"contract-fixture-block","kind":"block","text":{"footer":"Footnote only"}}"#
         let footnoteBook = try decodeBook(footnoteOnly)
         try validate(footnoteBook)
-        precondition(BookIndex(footnoteBook).results("Footnote only").first?.id == blockID)
+        precondition((try! BookSearchIndex(BookIndex(footnoteBook)).results("Footnote only")).first?.id == blockID)
 
         let blankBodies = [
             #"{"text":{}}"#, #"{"rule":[]}"#, #"{"vTable":[]}"#, #"{"hTable":[]}"#,
@@ -599,6 +606,17 @@ struct CourseRegression {
         return "\(components[0]).\(components[1]).\(components[2] + 1)"
     }
 
+    private static func replacement(_ file: Manifest.File, version: String, data: Data) -> Manifest.File {
+        let hash = CourseArchive.checksum(data)
+        let path = file.path == "\(file.name.rawValue).json" ? file.path : "content/\(file.name.rawValue)/\(hash).json"
+        return Manifest.File(name: file.name, path: path, version: version, sha256: hash)
+    }
+
+    private actor FetchTrace {
+        var requests: [String] = []
+        func append(_ path: String) -> Int { requests.append(path); return requests.count }
+    }
+
     private actor FetchGate {
         private var entered = false
         private var release: CheckedContinuation<Void, Never>?
@@ -630,7 +648,6 @@ struct CourseRegression {
         func newLoader(_ name: String) -> CourseLoader {
             CourseLoader(source: .prod, directory: directory.appendingPathComponent(name))
         }
-        func metadata(_ manifest: Manifest) throws -> Data { try JSONEncoder().encode(manifest) }
         func nextTests(_ count: Int) throws -> (manifest: Manifest, bytes: Data) {
             var packageVersion = base.version
             var testVersion = course.tests.version
@@ -640,8 +657,7 @@ struct CourseRegression {
             }
             let bytes = try JSONEncoder().encode(TestModel(version: testVersion, content: course.tests.content))
             let files = base.files.map { file in
-                file.name == .test ? Manifest.File(name: .test, path: file.path, version: testVersion,
-                    sha256: CourseArchive.checksum(bytes)) : file
+                file.name == .test ? replacement(file, version: testVersion, data: bytes) : file
             }
             return (Manifest(schemaVersion: 1, version: packageVersion, files: files), bytes)
         }
@@ -663,7 +679,7 @@ struct CourseRegression {
         let broken = CourseLoader(source: .prod, directory: brokenPath)
         do {
             _ = try await broken.update { path in
-                if path == "manifest.json" { return try metadata(base) }
+                if path == "manifest.json" { return try JSONEncoder().encode(base) }
                 return archive.files[path]!
             }
             preconditionFailure("Accepted an unpersistable package")
@@ -676,41 +692,43 @@ struct CourseRegression {
         // Start with a cached base so unchanged book/dictionary are not fetched.
         let moving = newLoader("moving-branch")
         _ = try moving.store.install(archive)
-        var requests: [String] = []
+        let olderPath = older.manifest.file(.test)!.path
+        let newerPath = newer.manifest.file(.test)!.path
+        let requests = FetchTrace()
         let refreshed = try await moving.update { path in
-            requests.append(path)
-            switch path {
-            case "manifest.json":
-                return try metadata(requests.count == 1 ? older.manifest : newer.manifest)
-            case "test.json":
-                return newer.bytes
-            default:
-                preconditionFailure("Unchanged file fetched during branch retry: " + path)
+            let count = await requests.append(path)
+            if path == "manifest.json" {
+                return try JSONEncoder().encode(count == 1 ? older.manifest : newer.manifest)
             }
+            precondition(path == olderPath || path == newerPath)
+            return newer.bytes
         }
         precondition(refreshed.manifest == newer.manifest)
-        precondition(requests == ["manifest.json", "test.json", "manifest.json", "test.json"])
+        let recorded = await requests.requests
+        precondition(recorded == ["manifest.json", olderPath, "manifest.json", newerPath])
         let refreshedStore = try moving.store.read().validated()
         precondition(refreshedStore.manifest == newer.manifest)
 
-        // Same manifest and bad bytes: do not loop/re-download the corrupt body.
+        // Same manifest and bad bytes: allow exactly one cache-bypass retry,
+        // then reject persistent corruption without replacing the archive.
         let corrupt = newLoader("stable-corruption")
         _ = try corrupt.store.install(archive)
-        var corruptRequests: [String] = []
+        let corruptRequests = FetchTrace()
         do {
             _ = try await corrupt.update { path in
-                corruptRequests.append(path)
-                if path == "manifest.json" { return try metadata(older.manifest) }
+                _ = await corruptRequests.append(path)
+                if path == "manifest.json" { return try JSONEncoder().encode(older.manifest) }
                 return Data("invalid".utf8)
             }
             preconditionFailure("Accepted corrupt data")
         } catch CourseError.invalidDownload {}
-        precondition(corruptRequests == ["manifest.json", "test.json", "manifest.json"])
+        let corruptRecorded = await corruptRequests.requests
+        precondition(corruptRecorded == ["manifest.json", olderPath, "manifest.json", olderPath])
         let retained = await corrupt.cachedCourse()
         precondition(retained?.manifest == base)
         let retried = try await corrupt.update { path in
-            if path == "manifest.json" { return try metadata(older.manifest) }
-            precondition(path == "test.json")
+            if path == "manifest.json" { return try JSONEncoder().encode(older.manifest) }
+            precondition(path == olderPath)
             return older.bytes
         }
         precondition(retried.manifest == older.manifest)
@@ -722,14 +740,13 @@ struct CourseRegression {
         let cancelGate = FetchGate()
         let cancelled = Task {
             try await cancelLoader.update { path in
-                if path == "manifest.json" { return try metadata(older.manifest) }
-                precondition(path == "test.json")
+                if path == "manifest.json" { return try JSONEncoder().encode(older.manifest) }
+                precondition(path == olderPath)
                 await cancelGate.pause()
                 return older.bytes
             }
         }
         await cancelGate.waitUntilEntered()
-        cancelled.cancel()
         await cancelGate.resume()
         do {
             _ = try await cancelled.value
@@ -746,16 +763,16 @@ struct CourseRegression {
         let overlapGate = FetchGate()
         let slow = Task {
             try await overlap.update { path in
-                if path == "manifest.json" { return try metadata(older.manifest) }
-                precondition(path == "test.json")
+                if path == "manifest.json" { return try JSONEncoder().encode(older.manifest) }
+                precondition(path == olderPath)
                 await overlapGate.pause()
                 return older.bytes
             }
         }
         await overlapGate.waitUntilEntered()
         let winner = try await overlap.update { path in
-            if path == "manifest.json" { return try metadata(newer.manifest) }
-            precondition(path == "test.json")
+            if path == "manifest.json" { return try JSONEncoder().encode(newer.manifest) }
+            precondition(path == newerPath)
             return newer.bytes
         }
         await overlapGate.resume()
@@ -767,7 +784,92 @@ struct CourseRegression {
         let final = await overlap.cachedCourse()
         let finalStore = try overlap.store.read().validated()
         precondition(final?.manifest == newer.manifest && finalStore.manifest == newer.manifest)
+        // In the opposite completion order the newer coherent transaction
+        // must still win; blanket snapshot equality would incorrectly reject it.
+        let reversed = newLoader("overlap-newer-last")
+        _ = try reversed.store.install(archive)
+        let newerGate = FetchGate()
+        let delayedNewer = Task {
+            try await reversed.update { path in
+                if path == "manifest.json" { return try JSONEncoder().encode(newer.manifest) }
+                precondition(path == newerPath)
+                await newerGate.pause()
+                return newer.bytes
+            }
+        }
+        await newerGate.waitUntilEntered()
+        let olderFirst = try await reversed.update { path in
+            if path == "manifest.json" { return try JSONEncoder().encode(older.manifest) }
+            precondition(path == olderPath)
+            return older.bytes
+        }
+        precondition(olderFirst.manifest == older.manifest)
+        await newerGate.resume()
+        let newerLast = try await delayedNewer.value
+        precondition(newerLast.manifest == newer.manifest)
+        // Newer package number does not legitimize rolling back a component.
+        let rollback = Manifest(schemaVersion: 1, version: incrementPatch(newer.manifest.version), files: base.files)
+        do {
+            _ = try await reversed.update { path in
+                precondition(path == "manifest.json")
+                return try JSONEncoder().encode(rollback)
+            }
+            preconditionFailure("accepted disjoint component rollback")
+        } catch CourseError.staleVersion {}
         print("PASS: transient cache, atomic storage failure, bounded branch retry, corruption, cancellation and reentrant update")
+    }
+
+    static func checkDeferredSearch(_ course: Course) async throws {
+        let store = BookSearchStore()
+        let key = BookSearchKey(source: "Dev", sha256: course.manifest.file(.book)!.sha256)
+        let window = BookReaderStorage()
+        let reader = window.reader(for: key, book: course.book)
+        let navigation = reader.index
+        precondition(window.reader(for: key, book: course.book) === reader)
+        let revisedKey = BookSearchKey(source: "Dev", sha256: key.sha256 + "changed")
+        precondition(window.reader(for: revisedKey, book: course.book) !== reader)
+        precondition(!navigation.roots.isEmpty && !navigation.nodes.isEmpty)
+        let preparedBefore = await store.isPrepared(for: key)
+        precondition(!preparedBefore)
+        let countBefore = await store.buildCount
+        precondition(countBefore == 0)
+        let empty = try await store.search("  ", scope: nil, key: key, navigation: navigation)
+        let preparedAfterEmpty = await store.isPrepared(for: key)
+        precondition(empty.isEmpty && !preparedAfterEmpty)
+
+        let query = BookSearch.visible(navigation.roots[0].title!)
+        let expected = try BookSearchIndex(navigation).results(query)
+        let hits = try await store.search(query, scope: nil, key: key, navigation: navigation)
+        precondition(hits.map(\.id) == expected.map(\.id))
+        precondition(hits.first?.excerpt.match == BookSearchExcerpt(expected[0].text, query: query).match)
+        let countAfterFirst = await store.buildCount
+        precondition(countAfterFirst == 1)
+        let scoped = try await store.search(query, scope: navigation.roots[0].id, key: key, navigation: navigation)
+        let expectedScoped = try BookSearchIndex(navigation).results(query, scope: navigation.roots[0].id)
+        precondition(scoped.map(\.id) == expectedScoped.map(\.id))
+        let countAfterScoped = await store.buildCount
+        precondition(countAfterScoped == 1) // same book SHA regardless of other package versions
+
+        let otherSource = BookSearchKey(source: "Prod", sha256: key.sha256)
+        let cancelled = Task {
+            // Enter the actual actor method already cancelled, independent of scheduler speed.
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await store.search(query, scope: nil, key: otherSource, navigation: navigation)
+        }
+        do { _ = try await cancelled.value; preconditionFailure("Cancelled search completed") }
+        catch is CancellationError {}
+        let countAfterCancel = await store.buildCount
+        precondition(countAfterCancel == 1)
+        let otherPrepared = await store.isPrepared(for: otherSource)
+        precondition(!otherPrepared)
+        _ = try await store.search(query, scope: nil, key: otherSource, navigation: navigation)
+        let countAfterSource = await store.buildCount
+        precondition(countAfterSource == 2)
+        let newRevision = BookSearchKey(source: "Prod", sha256: key.sha256 + "changed")
+        _ = try await store.search(query, scope: nil, key: newRevision, navigation: navigation)
+        let countAfterRevision = await store.buildCount
+        precondition(countAfterRevision == 3)
+        print("PASS: lightweight navigation ready before search, lazy cancellable index, SHA/source reuse and scoped results")
     }
 
     static func main() async throws {
@@ -775,7 +877,7 @@ struct CourseRegression {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: tmp) }
         let loader = CourseLoader(source: .prod, directory: tmp)
-        func read(_ path: String) throws -> Data {
+        let read: @Sendable (String) async throws -> Data = { path in
             try Data(contentsOf: root.appendingPathComponent(path))
         }
         let initial = await loader.cachedCourse()
@@ -787,6 +889,7 @@ struct CourseRegression {
         let offline = await restarted.cachedCourse()
         precondition(offline?.manifest == course.manifest)
         checkReaderInvariants(course.book)
+        try await checkDeferredSearch(course)
         checkSyntheticReader()
         checkOrderedQuestionAnswerPresentation()
         try checkReaderUpdates()
@@ -804,7 +907,7 @@ struct CourseRegression {
         precondition(cached.manifest == course.manifest)
         _ = try await loader.update { path in
             precondition(path == "manifest.json")
-            return try read(path)
+            return try await read(path)
         }
 
         precondition(CourseVersion("0.0.10")! > CourseVersion("0.0.9")!)
@@ -815,14 +918,13 @@ struct CourseRegression {
 
         let old = saved.manifest
         let changed = old.files.map { file in
-            file.name == .test ? Manifest.File(name: .test, path: file.path, version: incrementPatch(file.version),
-                                               sha256: CourseArchive.checksum(Data("valid".utf8))) : file
+            file.name == .test ? replacement(file, version: incrementPatch(file.version), data: Data("valid".utf8)) : file
         }
         let next = Manifest(schemaVersion: 1, version: incrementPatch(old.version), files: changed)
         do {
             _ = try await loader.update { path in
                 if path == "manifest.json" { return try JSONEncoder().encode(next) }
-                precondition(path == "test.json")
+                precondition(path == next.file(.test)!.path)
                 return Data("corrupt".utf8)
             }
             fatalError("accepted corrupt update")
@@ -833,8 +935,7 @@ struct CourseRegression {
         precondition(after.manifest == old)
         // A changed file with unchanged version must be rejected before downloading.
         let staleFiles = old.files.map { file in
-            file.name == .test ? Manifest.File(name: .test, path: file.path, version: file.version,
-                                               sha256: CourseArchive.checksum(Data("different".utf8))) : file
+            file.name == .test ? replacement(file, version: file.version, data: Data("different".utf8)) : file
         }
         let stale = Manifest(schemaVersion: 1, version: incrementPatch(old.version), files: staleFiles)
         do {
@@ -850,7 +951,7 @@ struct CourseRegression {
         let bad = CourseLink(from: "missing", to: "other", kind: .word, surface: nil)
         let book = BookModel(version: course.book.version, links: [bad], content: course.book.content)
         do {
-            try Course(manifest: old, book: book, tests: course.tests, dictionary: course.dictionary).validate()
+            try Course(manifest: old, book: book, tests: course.tests, dictionary: course.dictionary, library: course.library).validate()
             fatalError("accepted broken link")
         } catch CourseError.invalidContent {}
         // Exercise an actual partial upgrade without relying on fixed course contents.
@@ -858,13 +959,12 @@ struct CourseRegression {
         let newTests = TestModel(version: incrementPatch(priorTest.version), content: course.tests.content)
         let testBytes = try JSONEncoder().encode(newTests)
         let newEntries = old.files.map { file in
-            file.name == .test ? Manifest.File(name: .test, path: file.path, version: newTests.version,
-                                               sha256: CourseArchive.checksum(testBytes)) : file
+            file.name == .test ? replacement(file, version: newTests.version, data: testBytes) : file
         }
         let upgraded = Manifest(schemaVersion: 1, version: incrementPatch(old.version), files: newEntries)
         let upgradedCourse = try await loader.update { path in
             if path == "manifest.json" { return try JSONEncoder().encode(upgraded) }
-            precondition(path == "test.json")
+            precondition(path == upgraded.file(.test)!.path)
             return testBytes
         }
         precondition(upgradedCourse.manifest == upgraded)
