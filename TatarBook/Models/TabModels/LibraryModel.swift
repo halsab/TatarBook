@@ -34,15 +34,18 @@ struct LibraryWorkPayload: Serializable {
     let sections: [LibrarySection]
     let links: [CourseLink]
 
-    func resolve(descriptor: LibraryWorkDescriptor, reservedIDs: Set<String>, words: [String: Word]) throws -> LibraryWork {
+    private static let arabicLetter = try? NSRegularExpression(pattern: #"(?=\p{L})\p{Arabic}"#)
+    private static let cyrillicLetter = try? NSRegularExpression(pattern: #"(?=\p{L})\p{Cyrillic}"#)
+
+    func resolve(descriptor: LibraryWorkDescriptor, isReserved: (String) -> Bool, words: [String: Word]) throws -> LibraryWork {
         guard id == descriptor.id, version == descriptor.version else { throw CourseError.invalidContent }
-        var ids = reservedIDs
+        var ids = Set<String>()
         var paragraphs: [String: String] = [:]
         func register(_ id: String) throws {
-            guard Course.validID(id), ids.insert(id).inserted else { throw CourseError.invalidContent }
+            guard Course.validID(id), !isReserved(id), ids.insert(id).inserted else { throw CourseError.invalidContent }
         }
-        func isScript(_ value: String, _ script: String) -> Bool {
-            value.range(of: "(?=\\p{L})\\p{\(script)}", options: .regularExpression) != nil
+        func isScript(_ value: String, _ pattern: NSRegularExpression?) -> Bool {
+            pattern?.firstMatch(in: value, range: NSRange(value.startIndex..<value.endIndex, in: value)) != nil
         }
         func visit(_ sections: [LibrarySection], root: Bool) throws {
             guard !sections.isEmpty else { throw CourseError.invalidContent }
@@ -57,9 +60,9 @@ struct LibraryWorkPayload: Serializable {
                           block.list == nil, block.hTable == nil, block.vTable == nil, block.rule == nil,
                           let text = block.text, text.usesArabicLayout, text.title == nil, text.footer == nil,
                           let texts = text.texts, texts.count == 1,
-                          Course.visible(texts[0]), isScript(texts[0], "Arabic"), !isScript(texts[0], "Cyrillic"),
-                          Course.visible(paragraph.readingTt), isScript(paragraph.readingTt, "Cyrillic"),
-                          !isScript(paragraph.readingTt, "Arabic") else { throw CourseError.invalidContent }
+                          Course.visible(texts[0]), isScript(texts[0], Self.arabicLetter), !isScript(texts[0], Self.cyrillicLetter),
+                          Course.visible(paragraph.readingTt), isScript(paragraph.readingTt, Self.cyrillicLetter),
+                          !isScript(paragraph.readingTt, Self.arabicLetter) else { throw CourseError.invalidContent }
                     try register(block.id)
                     paragraphs[block.id] = texts[0]
                 }
@@ -68,13 +71,16 @@ struct LibraryWorkPayload: Serializable {
         }
         try visit(sections, root: true)
         var seen = Set<CourseLink>()
+        var rangesByParagraph: [String: [Range<String.Index>]] = [:]
         for link in links {
             guard link.kind == .word, let anchor = link.anchor, anchor.paragraph == 0,
                   let surface = link.surface, let paragraph = paragraphs[link.from],
-                  words[link.to] != nil, seen.insert(link).inserted,
-                  InlineWordTokens.exactRange(surface: surface, token: anchor.token, in: paragraph,
-                                               ranges: InlineWordTokens.ranges(in: paragraph)) != nil
-            else { throw CourseError.invalidContent }
+                  words[link.to] != nil, seen.insert(link).inserted else { throw CourseError.invalidContent }
+            let ranges: [Range<String.Index>]
+            if let cached = rangesByParagraph[link.from] { ranges = cached }
+            else { ranges = InlineWordTokens.ranges(in: paragraph); rangesByParagraph[link.from] = ranges }
+            guard InlineWordTokens.exactRange(surface: surface, token: anchor.token, in: paragraph,
+                                               ranges: ranges) != nil else { throw CourseError.invalidContent }
         }
         return LibraryWork(id: descriptor.id, title: descriptor.title, author: descriptor.author,
                            kind: descriptor.kind, level: descriptor.level, sections: sections, links: links)
@@ -82,9 +88,9 @@ struct LibraryWorkPayload: Serializable {
 }
 
 /// Resolved reader snapshot. Never decoded as a second wire format.
-struct LibraryWork: Hashable, Identifiable {
-    enum Kind: String, Codable, Hashable, CaseIterable { case poem, prose }
-    enum Level: Int, Codable, Hashable, CaseIterable { case beginner = 1, intermediate, advanced }
+struct LibraryWork: Hashable, Identifiable, Sendable {
+    enum Kind: String, Codable, Hashable, CaseIterable, Sendable { case poem, prose }
+    enum Level: Int, Codable, Hashable, CaseIterable, Sendable { case beginner = 1, intermediate, advanced }
 
     let id: String
     let title: String
