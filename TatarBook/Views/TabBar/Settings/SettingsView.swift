@@ -69,7 +69,8 @@ struct SettingsView: View {
                 A(\(appVersion)) \
                 B(\(appManager.readingVersion(for: .book))) \
                 T(\(appManager.readingVersion(for: .test))) \
-                D(\(appManager.readingVersion(for: .dictionary)))
+                D(\(appManager.readingVersion(for: .dictionary))) \
+                R(\(appManager.readingVersion(for: .library)))
                 """
                 )
                 .font(.system(.footnote, design: .monospaced))
