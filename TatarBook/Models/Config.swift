@@ -18,8 +18,8 @@ struct Manifest: Serializable {
 
     func validate() throws {
         guard schemaVersion == 1, CourseVersion(version) != nil,
-              files.count == FileType.allCases.count,
-              Set(files.map(\.name)) == Set(FileType.allCases),
+              files.count == Set(files.map(\.name)).count,
+              FileType.required.isSubset(of: Set(files.map(\.name))),
               files.allSatisfy({
                   $0.path == $0.name.rawValue + ".json" &&
                   CourseVersion($0.version) != nil &&
@@ -60,13 +60,15 @@ struct Course {
     let book: BookModel
     let tests: TestModel
     let dictionary: DictionaryModel
+    let library: LibraryModel?
     let wordsByID: [String: Word]
 
-    init(manifest: Manifest, book: BookModel, tests: TestModel, dictionary: DictionaryModel) {
+    init(manifest: Manifest, book: BookModel, tests: TestModel, dictionary: DictionaryModel, library: LibraryModel? = nil) {
         self.manifest = manifest
         self.book = book
         self.tests = tests
         self.dictionary = dictionary
+        self.library = library
         // Validation still rejects duplicate IDs, but never trap while
         // decoding an invalid package. The installed snapshot owns the index.
         wordsByID = Dictionary(dictionary.content.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -122,12 +124,15 @@ struct Course {
         guard book.version == manifest.file(.book)?.version,
               tests.version == manifest.file(.test)?.version,
               dictionary.version == manifest.file(.dictionary)?.version,
+              library?.version == manifest.file(.library)?.version,
               !tests.content.isEmpty, !dictionary.content.isEmpty else { throw CourseError.invalidContent }
 
         var ids: [String: CourseLink.Kind] = [:]
         var paragraphs: [String: [String]] = [:]
         var arabicTextBlocks = Set<String>()
         var revealOwners = Set<String>()
+        var libraryIDs = Set<String>()
+        var libraryParagraphIDs = Set<String>()
         func register(_ id: String, _ kind: CourseLink.Kind) throws {
             guard Self.validID(id), ids[id] == nil else { throw CourseError.invalidContent }
             ids[id] = kind
@@ -199,9 +204,54 @@ struct Course {
                       options.filter(\.isCorrect).count == 1 else { throw CourseError.invalidContent }
             }
         }
+        if let library {
+            func registerLibraryID(_ id: String, kind: CourseLink.Kind) throws {
+                try register(id, kind)
+                libraryIDs.insert(id)
+            }
+            func isScript(_ value: String, _ script: String) -> Bool {
+                value.range(of: "(?=\\p{L})\\p{\(script)}", options: .regularExpression) != nil
+            }
+            func visitLibrary(_ sections: [LibrarySection], root: Bool) throws {
+                guard !sections.isEmpty else { throw CourseError.invalidContent }
+                for section in sections {
+                    guard section.title.map(Self.visible) ?? (root && sections.count == 1),
+                          !section.paragraphs.isEmpty || section.sections?.isEmpty == false else {
+                        throw CourseError.invalidContent
+                    }
+                    try registerLibraryID(section.id, kind: .chapter)
+                    for paragraph in section.paragraphs {
+                        let block = paragraph.original
+                        guard block.kind == .block, block.role == nil, block.title == nil,
+                              block.contents == nil, block.reveal == nil, block.revealFor == nil,
+                              block.list == nil, block.hTable == nil, block.vTable == nil, block.rule == nil,
+                              let text = block.text, text.usesArabicLayout,
+                              text.title == nil, text.footer == nil,
+                              let texts = text.texts, texts.count == 1,
+                              Self.visible(texts[0]), isScript(texts[0], "Arabic"),
+                              !isScript(texts[0], "Cyrillic"),
+                              Self.visible(paragraph.readingTt), isScript(paragraph.readingTt, "Cyrillic"),
+                              !isScript(paragraph.readingTt, "Arabic") else { throw CourseError.invalidContent }
+                        try registerLibraryID(block.id, kind: .block)
+                        libraryParagraphIDs.insert(block.id)
+                        paragraphs[block.id] = texts
+                        arabicTextBlocks.insert(block.id)
+                    }
+                    if let children = section.sections { try visitLibrary(children, root: false) }
+                }
+            }
+            guard !library.works.isEmpty else { throw CourseError.invalidContent }
+            for work in library.works {
+                guard Self.visible(work.title), Self.visible(work.author) else { throw CourseError.invalidContent }
+                try registerLibraryID(work.id, kind: .chapter)
+                try visitLibrary(work.sections, root: true)
+            }
+        }
         var seen = Set<CourseLink>()
-        for link in book.links {
-            guard ids[link.from] != nil, link.from != link.to, ids[link.to] == link.kind,
+        for (link, libraryLink) in book.links.map({ ($0, false) }) + (library?.links ?? []).map({ ($0, true) }) {
+            guard (libraryLink ? libraryParagraphIDs.contains(link.from) && link.kind == .word && link.anchor != nil :
+                   !libraryIDs.contains(link.from) && !libraryIDs.contains(link.to)),
+                  ids[link.from] != nil, link.from != link.to, ids[link.to] == link.kind,
                   seen.insert(link).inserted else { throw CourseError.invalidContent }
             if let anchor = link.anchor {
                 guard link.kind == .word, let surface = link.surface,
