@@ -5,11 +5,16 @@ struct LibraryReadingPosition: Codable, Equatable {
     let paragraphID: String
     let fraction: Double
     let atEnd: Bool
+    /// A real section heading immediately before this source paragraph.
+    let headingID: String?
 
-    init(paragraphID: String, fraction: Double = 0, atEnd: Bool = false) {
+    var rowID: String { headingID ?? paragraphID }
+
+    init(paragraphID: String, fraction: Double = 0, atEnd: Bool = false, headingID: String? = nil) {
         self.paragraphID = paragraphID
         self.fraction = fraction.isFinite ? min(1, max(0, fraction)) : 0
         self.atEnd = atEnd
+        self.headingID = headingID
     }
 }
 
@@ -38,22 +43,57 @@ struct LibraryWorkLayout {
         let children: [OutlineEntry]
     }
 
+    enum Row: Identifiable {
+        case heading(id: String, title: String, firstParagraphID: String)
+        case paragraph(LibraryParagraph)
+
+        var id: String {
+            switch self {
+            case let .heading(id, _, _): id
+            case let .paragraph(paragraph): paragraph.id
+            }
+        }
+        var leadingParagraphID: String? {
+            if case let .heading(_, _, paragraphID) = self { return paragraphID }
+            return nil
+        }
+    }
+
     let paragraphs: [LibraryParagraph]
+    let rows: [Row]
     let outline: [OutlineEntry]
     private let index: [String: Int]
     private let sectionForParagraph: [String: String]
+    private let headingParagraph: [String: String]
     private let weights: [Double]
     private let total: Double
 
     init(_ work: LibraryWork) {
         var ordered: [LibraryParagraph] = []
+        var displayed: [Row] = []
         var sections: [String: String] = [:]
+        var headings: [String: String] = [:]
+        func firstParagraph(_ section: LibrarySection) -> LibraryParagraph? {
+            if let first = section.paragraphs.first { return first }
+            for child in section.sections ?? [] {
+                if let first = firstParagraph(child) { return first }
+            }
+            return nil
+        }
         func walk(_ nodes: [LibrarySection], parent: String? = nil) -> [OutlineEntry] {
             var entries: [OutlineEntry] = []
             for node in nodes {
                 let start = ordered.count
                 let sectionID = node.title == nil ? parent : node.id
+                // Show only real authored source headings, never repeat the
+                // work title or a heading already present as a paired paragraph.
+                if let title = node.title, let first = firstParagraph(node),
+                   !(parent == nil && title == work.title), title != first.readingTt, title != first.arabic {
+                    displayed.append(.heading(id: node.id, title: title, firstParagraphID: first.id))
+                    headings[node.id] = first.id
+                }
                 ordered.append(contentsOf: node.paragraphs)
+                displayed.append(contentsOf: node.paragraphs.map(Row.paragraph))
                 if let sectionID {
                     for paragraph in node.paragraphs { sections[paragraph.id] = sectionID }
                 }
@@ -69,6 +109,8 @@ struct LibraryWorkLayout {
         }
         outline = walk(work.sections)
         paragraphs = ordered
+        rows = displayed
+        headingParagraph = headings
         index = Dictionary(uniqueKeysWithValues: ordered.enumerated().map { ($0.element.id, $0.offset) })
         sectionForParagraph = sections
         // Original source length is independent of literal Cyrillic, reflow
@@ -82,8 +124,10 @@ struct LibraryWorkLayout {
 
     func restored(_ position: LibraryReadingPosition?) -> LibraryReadingPosition? {
         if let position, index[position.paragraphID] != nil {
+            let heading = position.headingID.flatMap { headingParagraph[$0] == position.paragraphID ? $0 : nil }
             return LibraryReadingPosition(paragraphID: position.paragraphID,
-                fraction: position.fraction, atEnd: position.atEnd)
+                fraction: position.headingID != nil && heading == nil ? 0 : position.fraction,
+                atEnd: position.atEnd, headingID: heading)
         }
         return paragraphs.first.map { LibraryReadingPosition(paragraphID: $0.id) }
     }
@@ -91,10 +135,16 @@ struct LibraryWorkLayout {
     func progress(_ position: LibraryReadingPosition?) -> Double {
         guard let position = restored(position), let i = index[position.paragraphID], total > 0 else { return 0 }
         if position.atEnd { return 1 }
-        return min(1, max(0, (weights[i] + (weights[i + 1] - weights[i]) * position.fraction) / total))
+        let fraction = position.headingID == nil ? position.fraction : 0
+        return min(1, max(0, (weights[i] + (weights[i + 1] - weights[i]) * fraction) / total))
     }
 
     func sectionID(for paragraphID: String) -> String? { sectionForParagraph[paragraphID] }
+
+    func position(in sectionID: String) -> LibraryReadingPosition? {
+        firstParagraph(in: sectionID).map { LibraryReadingPosition(paragraphID: $0,
+            headingID: headingParagraph[sectionID] == $0 ? sectionID : nil) }
+    }
 
     func firstParagraph(in sectionID: String) -> String? {
         func find(_ entries: [OutlineEntry]) -> String? {
@@ -113,6 +163,7 @@ struct LibraryParagraphExtent: Equatable {
     let top: Double
     let height: Double
     let revision: Int
+    var leadingParagraphID: String? = nil
 }
 
 struct LibraryViewport: Equatable {
@@ -131,8 +182,9 @@ struct LibraryViewport: Equatable {
         guard let entry = visible.first(where: {
             $0.value.top + $0.value.height > line && $0.value.top <= top + max(1, visibleHeight)
         }) ?? (atEnd ? visible.last(where: { $0.value.top + $0.value.height <= line }) : nil) else { return nil }
-        return LibraryReadingPosition(paragraphID: entry.key, fraction: (line - entry.value.top) / entry.value.height,
-                                      atEnd: atEnd)
+        return LibraryReadingPosition(paragraphID: entry.value.leadingParagraphID ?? entry.key,
+                                      fraction: (line - entry.value.top) / entry.value.height, atEnd: atEnd,
+                                      headingID: entry.value.leadingParagraphID == nil ? nil : entry.key)
     }
 
     func target(_ position: LibraryReadingPosition, extent: LibraryParagraphExtent) -> Double {

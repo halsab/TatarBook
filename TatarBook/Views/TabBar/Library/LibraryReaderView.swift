@@ -58,7 +58,8 @@ private final class LibraryReaderTracking {
     func finishRestore() {
         if initialUnvisited, viewport.maxTop <= 1, let position {
             // Every source paragraph fits in the visible area.
-            self.position = LibraryReadingPosition(paragraphID: position.paragraphID, fraction: position.fraction, atEnd: true)
+            self.position = LibraryReadingPosition(paragraphID: position.paragraphID, fraction: position.fraction,
+                                                   atEnd: true, headingID: position.headingID)
             progressPercent = 100
         }
         initialUnvisited = false
@@ -152,14 +153,15 @@ struct LibraryReaderView: View {
     private var readingScroll: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: paragraphSpacing) {
-                ForEach(tracking.layout.paragraphs) { paragraph in
-                    paragraphText(paragraph)
-                        .id(paragraph.id)
+                ForEach(tracking.layout.rows) { row in
+                    sourceRow(row)
+                        .id(row.id)
                         .background {
                             GeometryReader { geometry in
                                 let frame = geometry.frame(in: .named(contentSpace))
                                 Color.clear.preference(key: LibraryParagraphFrames.self,
-                                    value: [paragraph.id: LibraryParagraphExtent(top: Double(frame.minY), height: Double(frame.height), revision: revision)])
+                                    value: [row.id: LibraryParagraphExtent(top: Double(frame.minY), height: Double(frame.height),
+                                                revision: revision, leadingParagraphID: row.leadingParagraphID)])
                             }
                         }
                 }
@@ -182,7 +184,7 @@ struct LibraryReaderView: View {
         .onPreferenceChange(LibraryParagraphFrames.self) { values in
             tracking.extents = values
             if let pending = tracking.pending, let target = tracking.requestedY,
-               let extent = values[pending.paragraphID], extent.revision == revision,
+               let extent = values[pending.rowID], extent.revision == revision,
                abs(tracking.viewport.target(pending, extent: extent) - target) > 1 {
                 // A lazy stack can revise estimates when the target appears.
                 tracking.requestedY = nil
@@ -232,16 +234,31 @@ struct LibraryReaderView: View {
             await Task.yield()
             guard !Task.isCancelled, tracking.pending != nil else { return }
             tracking.restoreArmed = true
-            if tracking.extents[pending.paragraphID]?.revision == revision {
+            if tracking.extents[pending.rowID]?.revision == revision {
                 applyRestore()
             } else {
-                scroll.scrollTo(id: pending.paragraphID, anchor: .top)
+                scroll.scrollTo(id: pending.rowID, anchor: .top)
             }
         }
     }
 
     private var paragraphSpacing: CGFloat {
         CGFloat(preferences.textSize) * (destination.work.kind == .poem ? 0.38 : 0.65)
+    }
+
+    @ViewBuilder private func sourceRow(_ row: LibraryWorkLayout.Row) -> some View {
+        switch row {
+        case let .heading(_, title, _):
+            Text(verbatim: title)
+                .font(.system(size: CGFloat(preferences.textSize), design: .serif).weight(.semibold))
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .accessibilityAddTraits(.isHeader)
+                .allowsHitTesting(false)
+        case let .paragraph(paragraph):
+            paragraphText(paragraph)
+        }
     }
 
     private func paragraphText(_ paragraph: LibraryParagraph) -> some View {
@@ -263,7 +280,7 @@ struct LibraryReaderView: View {
     private func applyRestore() {
         guard tracking.restoreArmed, tracking.visibleHeight > 0,
               tracking.requestedY == nil, let pending = tracking.pending,
-              let extent = tracking.extents[pending.paragraphID], extent.revision == revision,
+              let extent = tracking.extents[pending.rowID], extent.revision == revision,
               extent.height > 0 else { return }
         let target = tracking.viewport.target(pending, extent: extent)
         tracking.requestedY = target
@@ -303,8 +320,8 @@ struct LibraryReaderView: View {
     private func jumpToSection() {
         guard let id = pendingSection else { return }
         pendingSection = nil
-        guard let paragraph = tracking.layout.firstParagraph(in: id) else { return }
-        tracking.beginRestore(LibraryReadingPosition(paragraphID: paragraph))
+        guard let position = tracking.layout.position(in: id) else { return }
+        tracking.beginRestore(position)
         revision += 1
         persist()
     }

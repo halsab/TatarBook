@@ -23,6 +23,15 @@ struct LibraryReadingRegression {
         precondition(layout.outline.map(\.id) == ["s1", "s3"] && layout.outline.first?.children.map(\.id) == ["s2"])
         precondition(layout.firstParagraph(in: "s1") == "p1" && layout.firstParagraph(in: "s2") == "p2" && layout.firstParagraph(in: "s3") == "p3")
         precondition(layout.sectionID(for: "p2") == "s2" && LibraryWorkLayout(flat).outline.isEmpty)
+        precondition(layout.rows.map(\.id) == ["s1", "p1", "s2", "p2", "s3", "p3"])
+        precondition(LibraryWorkLayout(flat).rows.map(\.id) == ["p4"])
+        let heading = layout.position(in: "s2")!
+        precondition(heading.paragraphID == "p2" && heading.headingID == "s2" && heading.rowID == "s2")
+        let headingViewport = LibraryViewport(top: 100, maxTop: 500, visibleHeight: 300)
+        let headingAddress = headingViewport.address(in: ["s2": .init(top: 100, height: 20, revision: 1, leadingParagraphID: "p2"),
+                                                         "p2": .init(top: 130, height: 120, revision: 1)], revision: 1)!
+        precondition(headingAddress.paragraphID == "p2" && headingAddress.headingID == "s2")
+        precondition(layout.progress(headingAddress) == layout.progress(heading))
 
         let before = LibraryParagraphExtent(top: 120, height: 80, revision: 1)
         let originalViewport = LibraryViewport(top: 140, maxTop: 500, visibleHeight: 300)
