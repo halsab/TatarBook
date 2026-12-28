@@ -15,6 +15,7 @@ struct TestView: View {
     var body: some View {
         NavigationStack(path: $path) {
             TestContentView(tests: tests) { category in
+                guard path.isEmpty else { return }
                 path.append(.category(category))
             }
             .navigationTitle("Тест")
@@ -45,8 +46,10 @@ struct TestView: View {
     }
 
     private func start(_ selection: [Test]) {
-        guard !selection.isEmpty else { return }
-        // Value snapshot: refreshing the package can't mutate a running attempt.
+        guard !selection.isEmpty, case let .category(category)? = path.last,
+              selection.allSatisfy({ $0.category == category }) else { return }
+        // A second rapid tap cannot append a duplicate session; the category
+        // must still be the current route. Value snapshot: refreshing the package can't mutate a running attempt.
         path.append(.session(selection, mode))
     }
 }

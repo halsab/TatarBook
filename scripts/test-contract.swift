@@ -53,7 +53,7 @@ struct CourseContractRegression {
                   course.words(for: refs[0])?.map(\.id) == ["w2", "w1"],
                   let attributed = index.attributedParagraph(raw, blockID: context.id, paragraph: 0),
                   String(attributed.characters).utf8.elementsEqual(raw.utf8),
-                  attributed.runs.compactMap { $0.link } == refs.map(\.url),
+                  attributed.runs.compactMap({ $0.link }) == refs.map(\.url),
                   question.prompt.allSatisfy({ index.references(blockID: $0.id, paragraph: 0).isEmpty })
             else { throw FixtureError.mismatch("Quiz context native link-run or scope") }
         }
