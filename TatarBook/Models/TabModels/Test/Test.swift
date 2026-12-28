@@ -10,12 +10,6 @@ struct Test: Serializable, Identifiable {
             case .reading: "Уку"
             }
         }
-        var symbol: String {
-            switch self {
-            case .rules: "textformat"
-            case .reading: "book"
-            }
-        }
     }
 
     enum Topic: String, Codable, Hashable, CaseIterable {

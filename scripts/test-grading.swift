@@ -165,6 +165,20 @@ struct GradingRegression {
                 let expected = model.content.filter { $0.category == category }.map(\.id)
                 let actual = groups.flatMap(\.tests).map(\.id)
                 precondition(Set(expected) == Set(actual) && expected.count == actual.count)
+                // Category-local multi-selection launches the same engine, not a
+                // separate mixed-test screen. Only the chosen sets participate.
+                let selected = Array(model.content.filter { $0.category == category }.prefix(2))
+                precondition(selected.count == 2)
+                let selectedIDs = selected.flatMap(\.questions).map(\.id)
+                for mode in QuizMode.allCases {
+                    let categoryGame = TestGameViewModel()
+                    categoryGame.start(tests: selected, mode: mode)
+                    precondition(categoryGame.mode == mode && categoryGame.questionsCount == selectedIDs.count)
+                    precondition(Set(categoryGame.rounds.map(\.question.id)) == Set(selectedIDs))
+                    if category == .reading {
+                        precondition(categoryGame.rounds.map(\.question.id) == selectedIDs)
+                    }
+                }
             }
             for mode in QuizMode.allCases {
                 let game = TestGameViewModel()

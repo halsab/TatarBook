@@ -21,6 +21,7 @@ struct WordLookupSheet: View {
             .listStyle(.plain)
             .navigationTitle("Сүзлек")
             .navigationBarTitleDisplayMode(.inline)
+            .modifier(BookNavigationBackground())
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { BookSheetCloseButton() }
             }
