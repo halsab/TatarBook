@@ -53,6 +53,17 @@ final class AppManager {
         course?.manifest.file(type)?.version ?? ""
     }
 
+    func loadLibraryWork(descriptor: LibraryWorkDescriptor, course: Course, source: ReadingDataSource) async throws -> LibraryWork {
+        try Task.checkCancellation()
+        guard self.source == source else { throw CourseError.staleVersion }
+        let loader = loaders[source] ?? makeLoader(source)
+        loaders[source] = loader
+        let work = try await loader.loadLibraryWork(descriptor, course: course)
+        try Task.checkCancellation()
+        guard self.source == source else { throw CourseError.staleVersion }
+        return work
+    }
+
     // App lifetime, not scene lifetime: returning from the background cannot
     // initiate a network refresh.
     func startOnce() {

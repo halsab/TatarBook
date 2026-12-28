@@ -18,8 +18,8 @@ struct Manifest: Serializable {
 
     func validate() throws {
         guard schemaVersion == 1, CourseVersion(version) != nil,
-              files.count == FileType.allCases.count,
-              Set(files.map(\.name)) == Set(FileType.allCases),
+              files.count == Set(files.map(\.name)).count,
+              FileType.required.isSubset(of: Set(files.map(\.name))),
               files.allSatisfy({
                   $0.path == $0.name.rawValue + ".json" &&
                   CourseVersion($0.version) != nil &&
@@ -60,22 +60,52 @@ struct Course {
     let book: BookModel
     let tests: TestModel
     let dictionary: DictionaryModel
+    let library: LibraryModel?
     let wordsByID: [String: Word]
+    private let libraryDescriptors: [String: LibraryWorkDescriptor]
+    private let reservedIDs: Set<String>
 
-    init(manifest: Manifest, book: BookModel, tests: TestModel, dictionary: DictionaryModel) {
+    init(manifest: Manifest, book: BookModel, tests: TestModel, dictionary: DictionaryModel, library: LibraryModel? = nil) {
         self.manifest = manifest
         self.book = book
         self.tests = tests
         self.dictionary = dictionary
+        self.library = library
         // Validation still rejects duplicate IDs, but never trap while
         // decoding an invalid package. The installed snapshot owns the index.
         wordsByID = Dictionary(dictionary.content.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        libraryDescriptors = Dictionary((library?.works ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var ids = Set(dictionary.content.map(\.id))
+        func addNodes(_ nodes: [ContentModel]) {
+            for node in nodes { ids.insert(node.id); addNodes(node.contents ?? []) }
+        }
+        addNodes(book.content)
+        for test in tests.content {
+            ids.insert(test.id)
+            for question in test.questions {
+                ids.insert(question.id)
+                addNodes(question.context ?? [])
+                addNodes(question.prompt)
+                addNodes(question.explanation ?? [])
+            }
+        }
+        ids.formUnion((library?.works ?? []).map(\.id))
+        reservedIDs = ids
     }
 
     func words(for reference: InlineWordReference) -> [Word]? {
         let words = reference.wordIDs.compactMap { wordsByID[$0] }
         guard !words.isEmpty, words.count == reference.wordIDs.count else { return nil }
         return words
+    }
+
+    func containsLibraryDescriptor(_ descriptor: LibraryWorkDescriptor) -> Bool {
+        libraryDescriptors[descriptor.id] == descriptor
+    }
+
+    func resolveLibraryWork(_ payload: LibraryWorkPayload, descriptor: LibraryWorkDescriptor) throws -> LibraryWork {
+        guard containsLibraryDescriptor(descriptor) else { throw CourseError.invalidContent }
+        return try payload.resolve(descriptor: descriptor, reservedIDs: reservedIDs, words: wordsByID)
     }
 
     private static func displayKey(_ value: String) -> String {
@@ -87,9 +117,9 @@ struct Course {
             .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     }
 
-    private static func visible(_ value: String) -> Bool { !displayKey(value).isEmpty }
+    static func visible(_ value: String) -> Bool { !displayKey(value).isEmpty }
 
-    private static func validID(_ value: String) -> Bool {
+    static func validID(_ value: String) -> Bool {
         let bytes = value.utf8
         func alphanumeric(_ byte: UInt8) -> Bool {
             (97...122).contains(byte) || (48...57).contains(byte)
@@ -122,12 +152,14 @@ struct Course {
         guard book.version == manifest.file(.book)?.version,
               tests.version == manifest.file(.test)?.version,
               dictionary.version == manifest.file(.dictionary)?.version,
+              library?.version == manifest.file(.library)?.version,
               !tests.content.isEmpty, !dictionary.content.isEmpty else { throw CourseError.invalidContent }
 
         var ids: [String: CourseLink.Kind] = [:]
         var paragraphs: [String: [String]] = [:]
         var arabicTextBlocks = Set<String>()
         var revealOwners = Set<String>()
+        var libraryIDs = Set<String>()
         func register(_ id: String, _ kind: CourseLink.Kind) throws {
             guard Self.validID(id), ids[id] == nil else { throw CourseError.invalidContent }
             ids[id] = kind
@@ -199,9 +231,18 @@ struct Course {
                       options.filter(\.isCorrect).count == 1 else { throw CourseError.invalidContent }
             }
         }
+        if let library {
+            guard !library.works.isEmpty else { throw CourseError.invalidContent }
+            for descriptor in library.works {
+                try descriptor.validate()
+                try register(descriptor.id, .chapter)
+                libraryIDs.insert(descriptor.id)
+            }
+        }
         var seen = Set<CourseLink>()
         for link in book.links {
-            guard ids[link.from] != nil, link.from != link.to, ids[link.to] == link.kind,
+            guard !libraryIDs.contains(link.from), !libraryIDs.contains(link.to),
+                  ids[link.from] != nil, link.from != link.to, ids[link.to] == link.kind,
                   seen.insert(link).inserted else { throw CourseError.invalidContent }
             if let anchor = link.anchor {
                 guard link.kind == .word, let surface = link.surface,

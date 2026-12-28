@@ -7,6 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		98A7E07F2B5BD8B80E098D0C /* LibraryModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F037EC1876431E1A31ACCB3C /* LibraryModel.swift */; };
+		7687B3D5FAC971C901969285 /* LibraryReadingState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BC80F1F2483C1B34396F457 /* LibraryReadingState.swift */; };
+		E00D8E7E1B2B912AA3D3F329 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DC69F99A6814F33F7E174D6 /* LibraryView.swift */; };
+		A5855765E4DCF986A2BE5CF9 /* LibraryCover.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDF021DA61E0DCF9234C9746 /* LibraryCover.swift */; };
+		2EEF19A22454F7C582704D81 /* LibraryReaderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9691D864753139F15D05D68C /* LibraryReaderView.swift */; };
+		D370B8FFDF4EB7AA72C48E00 /* LibraryReaderControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA20A3476B06D53223709943 /* LibraryReaderControls.swift */; };
 		F9C81ED1236A48A8A49B2001 /* AppActionButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9C81ED1236A48A8A49B2002 /* AppActionButton.swift */; };
 		D25A19F001AABBCC00000006 /* SearchNormalization.swift in Sources */ = {isa = PBXBuildFile; fileRef = D25A19F001AABBCC00000005 /* SearchNormalization.swift */; };
         4869A8E13600000000000001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 4869A8E13600000000000002 /* PrivacyInfo.xcprivacy */; };
@@ -65,6 +71,12 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		F037EC1876431E1A31ACCB3C /* LibraryModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryModel.swift; sourceTree = "<group>"; };
+		1BC80F1F2483C1B34396F457 /* LibraryReadingState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryReadingState.swift; sourceTree = "<group>"; };
+		5DC69F99A6814F33F7E174D6 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
+		CDF021DA61E0DCF9234C9746 /* LibraryCover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryCover.swift; sourceTree = "<group>"; };
+		9691D864753139F15D05D68C /* LibraryReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryReaderView.swift; sourceTree = "<group>"; };
+		FA20A3476B06D53223709943 /* LibraryReaderControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryReaderControls.swift; sourceTree = "<group>"; };
 		F9C81ED1236A48A8A49B2002 /* AppActionButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppActionButton.swift; sourceTree = "<group>"; };
 		D25A19F001AABBCC00000005 /* SearchNormalization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchNormalization.swift; sourceTree = "<group>"; };
         4869A8E13600000000000002 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -135,6 +147,17 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		4CEED012A1A501187A1D6F6C /* Library */ = {
+			isa = PBXGroup;
+			children = (
+				5DC69F99A6814F33F7E174D6 /* LibraryView.swift */,
+				CDF021DA61E0DCF9234C9746 /* LibraryCover.swift */,
+				9691D864753139F15D05D68C /* LibraryReaderView.swift */,
+				FA20A3476B06D53223709943 /* LibraryReaderControls.swift */,
+			);
+			path = Library;
+			sourceTree = "<group>";
+		};
 		5F4DFC742847FCB7004890C4 /* Dictionary */ = {
 			isa = PBXGroup;
 			children = (
@@ -185,6 +208,8 @@
 			isa = PBXGroup;
 			children = (
 				5F7AB88C283F9F31003608B0 /* BookModel.swift */,
+				F037EC1876431E1A31ACCB3C /* LibraryModel.swift */,
+				1BC80F1F2483C1B34396F457 /* LibraryReadingState.swift */,
 				5F7AB88E283F9F3A003608B0 /* TestModel.swift */,
 				5F7AB890283F9F45003608B0 /* DictionaryModel.swift */,
 				5F91099F27EB93D800210E03 /* Book */,
@@ -266,6 +291,7 @@
 			isa = PBXGroup;
 			children = (
 				5F7AB888283F6A99003608B0 /* Settings */,
+				4CEED012A1A501187A1D6F6C /* Library */,
 				5FC279A727F1930000086FD0 /* Test */,
 				5FAA82ED27EE578F0015A60D /* Dictionary */,
 				5FF2735727EB995E0075A855 /* Book */,
@@ -505,6 +531,12 @@
 				F70871AA4C9E542E9D3213CD /* QuizResultView.swift in Sources */,
 				7BB0D6A0AD9C5931868E461E /* QuizBottomBar.swift in Sources */,
 				F9C81ED1236A48A8A49B2001 /* AppActionButton.swift in Sources */,
+				98A7E07F2B5BD8B80E098D0C /* LibraryModel.swift in Sources */,
+				7687B3D5FAC971C901969285 /* LibraryReadingState.swift in Sources */,
+				E00D8E7E1B2B912AA3D3F329 /* LibraryView.swift in Sources */,
+				A5855765E4DCF986A2BE5CF9 /* LibraryCover.swift in Sources */,
+				2EEF19A22454F7C582704D81 /* LibraryReaderView.swift in Sources */,
+				D370B8FFDF4EB7AA72C48E00 /* LibraryReaderControls.swift in Sources */,
 				5F4DFC822848DC61004890C4 /* WordView.swift in Sources */,
 				5FA5FB6D27F58249003F2ECE /* TestGameViewModel.swift in Sources */,
 				5F4DFC762847FCF5004890C4 /* Word.swift in Sources */,

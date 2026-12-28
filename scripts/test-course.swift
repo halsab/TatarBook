@@ -392,7 +392,7 @@ struct CourseRegression {
         """
         func candidate(_ text: String) throws -> Course {
             let book = try JSONDecoder().decode(BookModel.self, from: Data(text.utf8))
-            return Course(manifest: course.manifest, book: book, tests: course.tests, dictionary: course.dictionary)
+            return Course(manifest: course.manifest, book: book, tests: course.tests, dictionary: course.dictionary, library: course.library)
         }
         try candidate(json).validate()
         for invalid in [
@@ -514,7 +514,8 @@ struct CourseRegression {
             return try JSONDecoder().decode(BookModel.self, from: Data(json.utf8))
         }
         func validate(_ book: BookModel, tests: TestModel? = nil, dictionary: DictionaryModel? = nil) throws {
-            try Course(manifest: course.manifest, book: book, tests: tests ?? course.tests,
+            let manifest = Manifest(schemaVersion: course.manifest.schemaVersion, version: course.manifest.version, files: course.manifest.files.filter { $0.name != .library })
+            try Course(manifest: manifest, book: book, tests: tests ?? course.tests,
                        dictionary: dictionary ?? course.dictionary).validate()
         }
         func reject(_ message: String, _ operation: () throws -> Void) {
@@ -851,7 +852,7 @@ struct CourseRegression {
         let bad = CourseLink(from: "missing", to: "other", kind: .word, surface: nil)
         let book = BookModel(version: course.book.version, links: [bad], content: course.book.content)
         do {
-            try Course(manifest: old, book: book, tests: course.tests, dictionary: course.dictionary).validate()
+            try Course(manifest: old, book: book, tests: course.tests, dictionary: course.dictionary, library: course.library).validate()
             fatalError("accepted broken link")
         } catch CourseError.invalidContent {}
         // Exercise an actual partial upgrade without relying on fixed course contents.

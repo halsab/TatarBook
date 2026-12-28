@@ -125,10 +125,12 @@ struct GradingRegression {
             let manifestURL = root.appendingPathComponent("manifest.json")
             if FileManager.default.fileExists(atPath: manifestURL.path) {
                 let decoder = JSONDecoder()
-                let course = Course(manifest: try decoder.decode(Manifest.self, from: Data(contentsOf: manifestURL)),
+                let manifest = try decoder.decode(Manifest.self, from: Data(contentsOf: manifestURL))
+                let library = manifest.file(.library) == nil ? nil : try decoder.decode(LibraryModel.self, from: Data(contentsOf: root.appendingPathComponent("library.json")))
+                let course = Course(manifest: manifest,
                     book: try decoder.decode(BookModel.self, from: Data(contentsOf: root.appendingPathComponent("book.json"))),
                     tests: model,
-                    dictionary: try decoder.decode(DictionaryModel.self, from: Data(contentsOf: root.appendingPathComponent("dictionary.json"))))
+                    dictionary: try decoder.decode(DictionaryModel.self, from: Data(contentsOf: root.appendingPathComponent("dictionary.json"))), library: library)
                 try course.validate()
                 precondition(course.tests(linkedTo: "l006").map(\.id).contains("t001"))
                 let multiple = course.tests(linkedTo: "l008")

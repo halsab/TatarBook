@@ -40,8 +40,10 @@ struct CourseArchive: Codable {
         AppDebugLog.event("validate", "package=\(manifest.version) validating manifest and files")
         #endif
         try manifest.validate()
+        guard Set(files.keys) == Set(manifest.files.map(\.path)) else { throw CourseError.invalidDownload }
+        let library: LibraryModel? = manifest.file(.library) == nil ? nil : try decode(.library)
         let course = Course(manifest: manifest, book: try decode(.book),
-                            tests: try decode(.test), dictionary: try decode(.dictionary))
+                            tests: try decode(.test), dictionary: try decode(.dictionary), library: library)
         #if DEBUG
         AppDebugLog.event("validate", "package=\(manifest.version) cross-file validation roots=\(course.book.content.count) tests=\(course.tests.content.count) words=\(course.dictionary.content.count) links=\(course.book.links.count)")
         #endif
@@ -111,5 +113,35 @@ struct CourseStore {
         values.isExcludedFromBackup = true
         try? url.setResourceValues(values)
         #endif
+    }
+}
+
+/// Downloaded immutable work bytes are separate from the small course archive.
+/// Source and verified content hash are the only cache address components.
+struct LibraryWorkStore {
+    private let directory: URL
+
+    init(source: ReadingDataSource, directory: URL) {
+        self.directory = directory.appendingPathComponent("library-" + source.rawValue, isDirectory: true)
+    }
+
+    func read(_ descriptor: LibraryWorkDescriptor) throws -> Data {
+        try descriptor.validate()
+        return try Data(contentsOf: directory.appendingPathComponent(descriptor.sha256 + ".json"))
+    }
+
+    func install(_ data: Data, descriptor: LibraryWorkDescriptor) throws {
+        try descriptor.validate()
+        guard CourseArchive.checksum(data) == descriptor.sha256 else { throw CourseError.invalidDownload }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try data.write(to: directory.appendingPathComponent(descriptor.sha256 + ".json"), options: .atomic)
+            #if !os(Linux)
+            var folder = directory
+            var attributes = URLResourceValues()
+            attributes.isExcludedFromBackup = true
+            try? folder.setResourceValues(attributes)
+            #endif
+        } catch { throw CourseError.storage }
     }
 }

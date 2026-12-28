@@ -36,7 +36,7 @@ enum AppDebugLog {
             }
             // Field names are from our wire model; arbitrary dynamic keys are
             // redacted, while collection indices help find the failed record.
-            let safeKeys: Set<String> = ["manifest", "files", "schemaVersion", "version", "name", "path", "sha256", "content", "links", "id", "kind", "role", "title", "texts", "text", "list", "rule", "hTable", "vTable", "contents", "reveal", "revealFor", "from", "to", "surface", "anchor", "paragraph", "token", "questions", "options", "isCorrect", "context", "prompt", "explanation", "category", "topic", "level", "oldTatar", "tatar", "ru", "readingTt", "explanationTt"]
+            let safeKeys: Set<String> = ["manifest", "files", "schemaVersion", "version", "name", "path", "sha256", "content", "links", "id", "kind", "role", "title", "texts", "text", "list", "rule", "hTable", "vTable", "contents", "reveal", "revealFor", "from", "to", "surface", "anchor", "paragraph", "token", "questions", "options", "isCorrect", "context", "prompt", "explanation", "category", "topic", "level", "oldTatar", "tatar", "ru", "readingTt", "explanationTt", "library", "works", "author", "sections", "paragraphs", "original"]
             let fields = path.map { $0.intValue.map(String.init) ?? (safeKeys.contains($0.stringValue) ? $0.stringValue : "<key>") }
             return "DecodingError.\(kind) at \(fields.joined(separator: "."))"
         }
@@ -73,6 +73,7 @@ actor CourseLoader {
     let source: ReadingDataSource
     nonisolated let store: CourseStore
     private let session: URLSession
+    private let libraryStore: LibraryWorkStore
     private let fetchOverride: (@Sendable (String) async throws -> Data)?
     private typealias Fetch = (String, Bool, ContinuousClock.Instant) async throws -> Data
     private static let maxAttempts = 3
@@ -85,10 +86,18 @@ actor CourseLoader {
 
     private var snapshot: Snapshot?
 
+    private struct WorkFlight {
+        let id: UUID
+        let task: Task<Void, Never>
+        var waiters: [UUID: CheckedContinuation<Data, Error>]
+    }
+    private var workFlights: [String: WorkFlight] = [:]
+
     init(source: ReadingDataSource, directory: URL = .applicationSupportDirectory,
          fetch: (@Sendable (String) async throws -> Data)? = nil) {
         self.source = source
         store = CourseStore(source: source, directory: directory)
+        libraryStore = LibraryWorkStore(source: source, directory: directory)
         fetchOverride = fetch
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 10
@@ -123,7 +132,7 @@ actor CourseLoader {
     }
 
     private func download(_ path: String, fresh: Bool, deadline: ContinuousClock.Instant) async throws -> Data {
-        var url = source.endpoint.appendingPathComponent(path)
+        var url = path.split(separator: "/").reduce(source.endpoint) { $0.appendingPathComponent(String($1)) }
         if fresh, var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
             // CDN branch caches can briefly disagree. Only recovery requests
             // bypass them; the manifest's exact SHA-256 remains authoritative.
@@ -190,6 +199,104 @@ actor CourseLoader {
         throw URLError(.timedOut)
     }
 
+    /// The caller passes the exact visible course snapshot, which may be older
+    /// than a background-installed catalogue. Never fetch a different work body.
+    func loadLibraryWork(_ descriptor: LibraryWorkDescriptor, course: Course) async throws -> LibraryWork {
+        #if DEBUG
+        AppDebugLog.event("library", "source=\(source.rawValue) work=\(descriptor.id) version=\(descriptor.version) open requested")
+        #endif
+        do {
+            try Task.checkCancellation()
+            try descriptor.validate()
+            guard course.containsLibraryDescriptor(descriptor) else { throw CourseError.invalidContent }
+            func resolve(_ data: Data) throws -> LibraryWork {
+                guard CourseArchive.checksum(data) == descriptor.sha256 else { throw CourseError.invalidDownload }
+                let payload = try JSONDecoder().decode(LibraryWorkPayload.self, from: data)
+                let work = try course.resolveLibraryWork(payload, descriptor: descriptor)
+                #if DEBUG
+                AppDebugLog.event("library", "work=\(descriptor.id) validated bytes=\(data.count) sections=\(work.sections.count) links=\(work.links.count)")
+                #endif
+                return work
+            }
+            if let bytes = try? libraryStore.read(descriptor), CourseArchive.checksum(bytes) == descriptor.sha256 {
+                #if DEBUG
+                AppDebugLog.event("library", "work=\(descriptor.id) cache hit bytes=\(bytes.count)")
+                #endif
+                try Task.checkCancellation()
+                return try resolve(bytes)
+            }
+            #if DEBUG
+            AppDebugLog.event("library", "work=\(descriptor.id) cache miss or checksum mismatch; fetching")
+            #endif
+            let bytes = try await sharedLibraryBytes(descriptor)
+            try Task.checkCancellation()
+            let work = try resolve(bytes)
+            try Task.checkCancellation()
+            try libraryStore.install(bytes, descriptor: descriptor)
+            #if DEBUG
+            AppDebugLog.event("library", "work=\(descriptor.id) cache installed bytes=\(bytes.count)")
+            #endif
+            return work
+        } catch {
+            #if DEBUG
+            AppDebugLog.event("library", "work=\(descriptor.id) open \(Task.isCancelled || error is CancellationError ? "cancelled" : "rejected") error=\(AppDebugLog.error(error))")
+            #endif
+            throw error
+        }
+    }
+
+    private func sharedLibraryBytes(_ descriptor: LibraryWorkDescriptor) async throws -> Data {
+        let key = descriptor.sha256
+        let waiter = UUID()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
+                guard !Task.isCancelled else { continuation.resume(throwing: CancellationError()); return }
+                if var flight = workFlights[key] {
+                    flight.waiters[waiter] = continuation
+                    workFlights[key] = flight
+                } else {
+                    let flightID = UUID()
+                    let task = Task { [self] in
+                        do {
+                            let data = try await downloadLibraryBytes(descriptor)
+                            finishWorkFlight(key, id: flightID, result: .success(data))
+                        } catch { finishWorkFlight(key, id: flightID, result: .failure(error)) }
+                    }
+                    workFlights[key] = WorkFlight(id: flightID, task: task, waiters: [waiter: continuation])
+                }
+            }
+        } onCancel: {
+            Task { await self.cancelWorkWaiter(key, waiter: waiter) }
+        }
+    }
+
+    private func finishWorkFlight(_ key: String, id: UUID, result: Result<Data, Error>) {
+        guard let flight = workFlights[key], flight.id == id else { return }
+        workFlights.removeValue(forKey: key)
+        for continuation in flight.waiters.values { continuation.resume(with: result) }
+    }
+
+    private func cancelWorkWaiter(_ key: String, waiter: UUID) {
+        guard var flight = workFlights[key], let continuation = flight.waiters.removeValue(forKey: waiter) else { return }
+        if flight.waiters.isEmpty {
+            flight.task.cancel()
+            workFlights.removeValue(forKey: key)
+        } else { workFlights[key] = flight }
+        continuation.resume(throwing: CancellationError())
+    }
+
+    private func downloadLibraryBytes(_ descriptor: LibraryWorkDescriptor) async throws -> Data {
+        let deadline = ContinuousClock.now + Self.maxUpdateDuration
+        let fetch: Fetch
+        if let fetchOverride { fetch = { path, _, _ in try await fetchOverride(path) } }
+        else { fetch = download }
+        let bytes = try await fetchFile(descriptor.path, fresh: false, deadline: deadline, fetch: fetch)
+        if CourseArchive.checksum(bytes) == descriptor.sha256 { return bytes }
+        let retry = try await fetchFile(descriptor.path, fresh: true, deadline: deadline, fetch: fetch)
+        guard CourseArchive.checksum(retry) == descriptor.sha256 else { throw CourseError.invalidDownload }
+        return retry
+    }
+
     func update() async throws -> Course {
         if let fetchOverride { return try await update(fetch: fetchOverride) }
         return try await update(fetching: download)
@@ -253,7 +360,9 @@ actor CourseLoader {
             }
             guard let nextVersion = CourseVersion(manifest.version),
                   let oldVersion = CourseVersion(old.archive.manifest.version),
-                  nextVersion > oldVersion else { throw CourseError.staleVersion }
+                  nextVersion > oldVersion,
+                  old.archive.manifest.file(.library) == nil || manifest.file(.library) != nil
+            else { throw CourseError.staleVersion }
             for entry in manifest.files {
                 if let prior = old.archive.manifest.file(entry.name), prior != entry {
                     guard let next = CourseVersion(entry.version), let previous = CourseVersion(prior.version),
