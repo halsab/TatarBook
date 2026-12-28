@@ -255,6 +255,13 @@ struct LibraryReadingClearance: Equatable {
     var hasBothBars: Bool { top > 0 && bottom > 0 }
 }
 
+/// Coupled measurement prevents a resize notification from carrying the
+/// previous native host's bar geometry.
+struct LibraryReadingMeasurement: Equatable {
+    let viewportSize: CGSize
+    let clearance: LibraryReadingClearance
+}
+
 /// Page numbers describe screens of rendered content, not character counts.
 struct LibraryPageCount: Equatable {
     static let layoutTolerance = 0.5

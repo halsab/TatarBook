@@ -133,6 +133,7 @@ struct LibraryReaderView: View {
                     let measured = LibraryReadingClearance(
                         viewport: deviceFrame, safeHost: safeHost.frame(in: .global),
                         innerTop: safeHost.safeAreaInsets.top, innerBottom: safeHost.safeAreaInsets.bottom)
+                    let measurement = LibraryReadingMeasurement(viewportSize: deviceFrame.size, clearance: measured)
                     GeometryReader { host in
                         let placement = LibraryReaderPlacement(viewport: deviceFrame, host: host.frame(in: .global))
                         readingScroll(viewportSize: placement.size, clearance: readingClearance)
@@ -143,11 +144,8 @@ struct LibraryReaderView: View {
                     // The reading host still ignores native bar insets. Only
                     // its content gets the fixed, measured reading clearance.
                     .ignoresSafeArea(.container, edges: .vertical)
-                    .onChange(of: measured, initial: true) { _, value in
-                        captureClearance(value, for: deviceFrame.size)
-                    }
-                    .onChange(of: deviceFrame.size) { _, size in
-                        captureClearance(measured, for: size)
+                    .onChange(of: measurement, initial: true) { _, value in
+                        captureClearance(value.clearance, for: value.viewportSize)
                     }
                 }
                 .navigationTitle(Text(verbatim: destination.work.title))
