@@ -186,6 +186,10 @@ struct LibraryReadingRegression {
             let bottomPadding = clearance.bottomPadding(nativeInset: nativeInset, baselineInset: 34)
             precondition(bottomPadding + nativeInset == clearance.bottom + 16 + 34)
             precondition(outerPadding + 900 + bottomPadding + 2 * nativeInset == clearance.top + 8 + 900 + clearance.bottom + 16 + 34)
+            // A short work should fill one physical viewport, not a
+            // viewport plus the automatically supplied native insets.
+            let minimumContent = max(0, 640 - 2 * nativeInset)
+            precondition(max(minimumContent, outerPadding + 200 + bottomPadding) + 2 * nativeInset == 640)
             let viewport = LibraryViewport(top: 0, maxTop: 300, visibleHeight: 640,
                                            readingClearance: clearance, nativeTopInset: nativeInset)
             let extent = LibraryParagraphExtent(top: outerPadding, height: 900, revision: 1)

@@ -227,7 +227,8 @@ struct LibraryReaderView: View {
             .padding(.top, CGFloat(clearance.topPadding(nativeInset: nativeScrollTopInset)))
             .padding(.bottom, CGFloat(clearance.bottomPadding(nativeInset: nativeScrollBottomInset,
                                                                baselineInset: baselineBottomInset)))
-            .frame(minHeight: viewportSize.height, alignment: .top)
+            .frame(minHeight: max(0, viewportSize.height - CGFloat(nativeScrollTopInset + nativeScrollBottomInset)),
+                   alignment: .top)
             // An ancestor simultaneous tap also sees plain areas of paragraphs
             // containing native links. A dictionary URL cancels that tap before
             // it can toggle the controls (regardless of callback order).
