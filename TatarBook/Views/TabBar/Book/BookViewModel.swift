@@ -224,6 +224,7 @@ enum BookSearch {
 }
 
 struct BookIndex {
+    let inlineWords: InlineWordIndex
     struct Hit: Identifiable {
         let id: String
         let text: String
@@ -257,6 +258,7 @@ struct BookIndex {
     }
 
     init(_ book: BookModel) {
+        inlineWords = InlineWordIndex(book.links)
         visit(book.content, parents: [])
         roots = book.content.filter { revealAnchors[$0.id] == nil }
         chapters = chapters.filter { revealContaining($0) == nil }
