@@ -6,6 +6,7 @@ struct TestGameView: View {
     @State private var vm = TestGameViewModel()
     @State private var confirmExit = false
     @State private var wordScope: QuizWordScope?
+    @State private var wordScopeInitialized = false
     let tests: [Test]
     let mode: QuizMode
 
@@ -36,8 +37,15 @@ struct TestGameView: View {
             #if DEBUG
             AppDebugLog.event("quiz", "session opened mode=\(mode.rawValue) tests=\(tests.count) questions=\(tests.reduce(0) { $0 + $1.questions.count })")
             #endif
-            if wordScope == nil, let course = app.course {
-                wordScope = QuizWordScope(course: course, color: app.tint == .monochrome ? .blue : app.tintColor)
+            if !wordScopeInitialized {
+                wordScopeInitialized = true
+                // A route may already hold an older value snapshot when a new
+                // course is installed. Never use newer curated links with it.
+                if let course = app.course, tests.allSatisfy({ selected in
+                    course.tests.content.first { $0.id == selected.id } == selected
+                }) {
+                    wordScope = QuizWordScope(course: course, color: app.tint == .monochrome ? .blue : app.tintColor)
+                }
             }
             vm.start(tests: tests, mode: mode)
         }
