@@ -101,8 +101,8 @@ private struct SearchMatchRenderer: TextRenderer {
     }
 }
 
-// Only the reader page installs this environment. Shared ContentView
-// in quizzes and all other callers leave it nil, preventing answer leaks.
+// Reader pages and explicitly approved quiz context blocks install this
+// environment. Prompts, options and explanations leave it nil.
 struct InlineWordPresentation {
     let index: InlineWordIndex
     let color: Color
