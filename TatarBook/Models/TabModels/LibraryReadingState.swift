@@ -212,6 +212,27 @@ struct LibraryWorkLayout {
     }
 }
 
+/// Page numbers describe screens of rendered content, not character counts.
+struct LibraryPageCount: Equatable {
+    let current: Int
+    let total: Int
+
+    init(top: Double, maximumOffset: Double, viewportHeight: Double) {
+        guard viewportHeight.isFinite, viewportHeight > 0,
+              maximumOffset.isFinite, maximumOffset >= 0, top.isFinite else {
+            current = 1; total = 1; return
+        }
+        // Tolerate sub-point layout rounding rather than adding an empty page.
+        let tolerance = 0.5
+        total = max(1, Int(ceil(max(0, maximumOffset - tolerance) / viewportHeight)) + 1)
+        if top >= maximumOffset - tolerance {
+            current = total
+        } else {
+            current = min(total, max(1, Int(floor(max(0, top) / viewportHeight)) + 1))
+        }
+    }
+}
+
 /// The geometry measurement is transient; only the source position is saved.
 struct LibraryParagraphExtent: Equatable {
     let top: Double
@@ -226,6 +247,9 @@ struct LibraryViewport: Equatable {
     var visibleHeight = 0.0
 
     var atEnd: Bool { visibleHeight > 0 && top >= maxTop - 1 }
+    var pageCount: LibraryPageCount {
+        LibraryPageCount(top: top, maximumOffset: maxTop, viewportHeight: visibleHeight)
+    }
 
     /// The lazy stack may report an estimated zero scroll range before all
     /// rows are laid out. A real end also requires the measured final row.
