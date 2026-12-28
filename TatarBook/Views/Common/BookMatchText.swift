@@ -101,14 +101,40 @@ private struct SearchMatchRenderer: TextRenderer {
     }
 }
 
+// Only the reader page installs this environment. Shared ContentView
+// in quizzes and all other callers leave it nil, preventing answer leaks.
+struct InlineWordPresentation {
+    let index: InlineWordIndex
+    let color: Color
+}
+
+private struct InlineWordPresentationKey: EnvironmentKey {
+    static let defaultValue: InlineWordPresentation? = nil
+}
+
+extension EnvironmentValues {
+    var inlineWordPresentation: InlineWordPresentation? {
+        get { self[InlineWordPresentationKey.self] }
+        set { self[InlineWordPresentationKey.self] = newValue }
+    }
+}
+
 struct BookMatchText: View {
     @Environment(\.bookSearchMark) private var mark
+    @Environment(\.bookFieldNode) private var node
+    @Environment(\.inlineWordPresentation) private var words
     let value: String
     var verbatim = false
+    var paragraph: Int? = nil
 
     var body: some View {
-        if let mark, let highlighted = markedText(query: mark.query) {
-            highlighted.textRenderer(SearchMatchRenderer(strength: mark.strength))
+        let linked = linkedText()
+        if let mark, let highlighted = markedText(query: mark.query,
+                attributed: linked ?? BookSearch.displayed(value, verbatim: verbatim)) {
+            (linked != nil ? highlighted.underline(false) : highlighted)
+                .textRenderer(SearchMatchRenderer(strength: mark.strength))
+        } else if let linked {
+            Text(linked).underline(false)
         } else if verbatim {
             Text(verbatim: value)
         } else {
@@ -116,9 +142,18 @@ struct BookMatchText: View {
         }
     }
 
-    private func markedText(query: String) -> Text? {
-        // Preserve inline Markdown and the exact old-script Unicode characters.
-        let attributed = BookSearch.displayed(value, verbatim: verbatim)
+    private func linkedText() -> AttributedString? {
+        guard verbatim, let node, let paragraph, let words else { return nil }
+        var style = AttributeContainer()
+        style.foregroundColor = words.color
+        // Native link runs preserve Arabic shaping and multiline layout;
+        // never turn individual words into separate SwiftUI buttons.
+        return words.index.attributedParagraph(value, blockID: node, paragraph: paragraph, style: style)
+    }
+
+    private func markedText(query: String, attributed: AttributedString) -> Text? {
+        // Preserve inline Markdown, native word links and original Unicode.
+        // Search only adds its transient background to the matching runs.
         let plain = String(attributed.characters)
         let matches = BookSearch.matches(query, in: plain)
         guard !matches.isEmpty else { return nil }

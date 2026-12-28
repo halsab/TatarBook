@@ -60,6 +60,23 @@ struct Course {
     let book: BookModel
     let tests: TestModel
     let dictionary: DictionaryModel
+    let wordsByID: [String: Word]
+
+    init(manifest: Manifest, book: BookModel, tests: TestModel, dictionary: DictionaryModel) {
+        self.manifest = manifest
+        self.book = book
+        self.tests = tests
+        self.dictionary = dictionary
+        // Validation still rejects duplicate IDs, but never trap while
+        // decoding an invalid package. The installed snapshot owns the index.
+        wordsByID = Dictionary(dictionary.content.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    func words(for reference: InlineWordReference) -> [Word]? {
+        let words = reference.wordIDs.compactMap { wordsByID[$0] }
+        guard !words.isEmpty, words.count == reference.wordIDs.count else { return nil }
+        return words
+    }
 
     private static func displayKey(_ value: String) -> String {
         let visible = String(String.UnicodeScalarView(value.precomposedStringWithCanonicalMapping.unicodeScalars.filter {
@@ -109,12 +126,13 @@ struct Course {
 
         var ids: [String: CourseLink.Kind] = [:]
         var paragraphs: [String: [String]] = [:]
+        var arabicTextBlocks = Set<String>()
         var revealOwners = Set<String>()
         func register(_ id: String, _ kind: CourseLink.Kind) throws {
             guard Self.validID(id), ids[id] == nil else { throw CourseError.invalidContent }
             ids[id] = kind
         }
-        func visit(_ nodes: [ContentModel], insideReveal: Bool = false) throws {
+        func visit(_ nodes: [ContentModel], insideReveal: Bool = false, allowWordAnchors: Bool = false) throws {
             guard !nodes.isEmpty else { throw CourseError.invalidContent }
             let ordinary = nodes.filter { $0.revealKind == nil }
             let ordinaryIDs = Set(ordinary.map(\.id))
@@ -136,7 +154,7 @@ struct Course {
                     guard !insideReveal, !hasBody, node.reveal == nil, node.title.map(Self.visible) == true, let children = node.contents
                     else { throw CourseError.invalidContent }
                     try register(node.id, .chapter)
-                    try visit(children, insideReveal: insideReveal || isReveal)
+                    try visit(children, insideReveal: insideReveal || isReveal, allowWordAnchors: allowWordAnchors)
                 case .block:
                     guard hasBody, node.title == nil, node.contents == nil, node.role == nil,
                           node.text.map({ Self.validText($0) }) != false,
@@ -145,11 +163,14 @@ struct Course {
                           node.hTable.map(Self.validTable) != false, node.vTable.map(Self.validTable) != false else { throw CourseError.invalidContent }
                     try register(node.id, .block)
                     paragraphs[node.id] = node.text?.texts
+                    if allowWordAnchors, node.text?.usesArabicLayout == true, !insideReveal, !isReveal {
+                        arabicTextBlocks.insert(node.id)
+                    }
                 }
             }
         }
         guard book.content.allSatisfy({ $0.kind == .chapter }) else { throw CourseError.invalidContent }
-        try visit(book.content)
+        try visit(book.content, allowWordAnchors: true)
         for word in dictionary.content {
             guard Self.visible(word.tatar), Self.visible(word.oldTatar),
                   word.ru.map(Self.validStrings) != false,
@@ -181,7 +202,16 @@ struct Course {
         for link in book.links {
             guard ids[link.from] != nil, link.from != link.to, ids[link.to] == link.kind,
                   seen.insert(link).inserted else { throw CourseError.invalidContent }
-            if let surface = link.surface {
+            if let anchor = link.anchor {
+                guard link.kind == .word, let surface = link.surface,
+                      arabicTextBlocks.contains(link.from),
+                      let texts = paragraphs[link.from], texts.indices.contains(anchor.paragraph)
+                else { throw CourseError.invalidContent }
+                let paragraph = texts[anchor.paragraph]
+                guard InlineWordTokens.exactRange(surface: surface, token: anchor.token, in: paragraph,
+                                                  ranges: InlineWordTokens.ranges(in: paragraph)) != nil
+                else { throw CourseError.invalidContent }
+            } else if let surface = link.surface {
                 guard link.kind == .word, Self.visible(surface),
                       paragraphs[link.from]?.contains(where: { $0.contains(surface) }) == true
                 else { throw CourseError.invalidContent }
