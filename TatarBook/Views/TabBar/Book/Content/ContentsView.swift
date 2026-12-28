@@ -416,5 +416,6 @@ private struct RevealDetail: View {
             }
         }
         .padding()
+        .environment(\.plainAnswerLists, item.kind == .answer)
     }
 }
