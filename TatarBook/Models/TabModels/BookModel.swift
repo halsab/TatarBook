@@ -113,9 +113,17 @@ struct InlineWordReference: Identifiable {
     let wordIDs: [String]
     static let scheme = "tatarbook-word"
 
-    var url: URL {
-        // IDs are ASCII and validated; indices are nonnegative.
-        URL(string: "\(Self.scheme)://\(blockID)/\(anchor.paragraph)/\(anchor.token)")!
+    let url: URL
+
+    init?(blockID: String, anchor: CourseLink.WordAnchor, surface: String, wordIDs: [String]) {
+        guard anchor.paragraph >= 0, anchor.token >= 0,
+              let url = URL(string: "\(Self.scheme)://\(blockID)/\(anchor.paragraph)/\(anchor.token)")
+        else { return nil }
+        self.blockID = blockID
+        self.anchor = anchor
+        self.surface = surface
+        self.wordIDs = wordIDs
+        self.url = url
     }
 
     var id: URL { url }
@@ -147,7 +155,7 @@ struct InlineWordIndex {
                 groups[key] = (surface, [link.to])
             }
         }
-        let references = groups.map { key, group in
+        let references = groups.compactMap { key, group in
             InlineWordReference(blockID: key.from, anchor: key.anchor, surface: group.surface, wordIDs: group.entries)
         }
         byField = Dictionary(grouping: references) {
