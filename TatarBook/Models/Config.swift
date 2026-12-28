@@ -189,3 +189,22 @@ struct Course {
         }
     }
 }
+
+extension Course {
+    /// Stable optional relationships, independent of the order or title of a chapter.
+    func tests(linkedTo sourceID: String) -> [Test] {
+        let links = book.links.filter { $0.from == sourceID }
+        let testIDs = Set(links.filter { $0.kind == .test }.map(\.to))
+        let questionIDs = Set(links.filter { $0.kind == .question }.map(\.to))
+        return tests.content.filter { testIDs.contains($0.id) || $0.questions.contains { questionIDs.contains($0.id) } }
+    }
+
+    func relatedSourceIDs(for test: Test) -> Set<String> {
+        let questionIDs = Set(test.questions.map(\.id))
+        return Set(book.links.compactMap { link in
+            if (link.kind == .test && link.to == test.id) ||
+                (link.kind == .question && questionIDs.contains(link.to)) { return link.from }
+            return nil
+        })
+    }
+}
