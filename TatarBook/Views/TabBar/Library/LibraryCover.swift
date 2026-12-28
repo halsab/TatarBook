@@ -44,22 +44,22 @@ struct LibraryCover: View {
                     .layoutPriority(1)
                     .frame(maxWidth: .infinity)
                 Spacer(minLength: 0)
-                if let progress, progress > 0 {
-                    ProgressView(value: progress)
-                        .progressViewStyle(.linear)
-                        .accessibilityHidden(true)
-                } else {
-                    Rectangle()
-                        .fill(.white.opacity(0.75))
-                        .frame(width: width * 0.16, height: 1)
-                        .padding(.bottom, width * 0.09)
-                }
             }
             .foregroundStyle(LibraryCoverPalette.ink)
             .padding(inset)
             .padding(.leading, width * 0.035)
             .frame(width: proxy.size.width, height: proxy.size.height)
             .background(LibraryCoverPalette.paper(for: work.id), in: shape)
+            .overlay(alignment: .bottom) {
+                if let progress, progress > 0 {
+                    ProgressView(value: progress)
+                        .progressViewStyle(.linear)
+                        .padding(.horizontal, inset)
+                        .padding(.bottom, inset * 0.45)
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                }
+            }
             .overlay(alignment: .leading) {
                 Rectangle()
                     .fill(.white.opacity(0.8))
