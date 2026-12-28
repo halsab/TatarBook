@@ -74,7 +74,7 @@ actor CourseLoader {
     nonisolated let store: CourseStore
     private let session: URLSession
     private let fetchOverride: (@Sendable (String) async throws -> Data)?
-    private typealias Fetch = (String, Bool) async throws -> Data
+    private typealias Fetch = (String, Bool, ContinuousClock.Instant) async throws -> Data
     private static let maxAttempts = 3
     private static let maxUpdateDuration: Duration = .seconds(45)
 
@@ -92,7 +92,7 @@ actor CourseLoader {
         fetchOverride = fetch
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 10
-        config.timeoutIntervalForResource = 12
+        config.timeoutIntervalForResource = 20
         session = URLSession(configuration: config)
     }
 
@@ -122,7 +122,7 @@ actor CourseLoader {
         }
     }
 
-    private func download(_ path: String, fresh: Bool) async throws -> Data {
+    private func download(_ path: String, fresh: Bool, deadline: ContinuousClock.Instant) async throws -> Data {
         var url = source.endpoint.appendingPathComponent(path)
         if fresh, var components = URLComponents(url: url, resolvingAgainstBaseURL: false) {
             // CDN branch caches can briefly disagree. Only recovery requests
@@ -130,7 +130,11 @@ actor CourseLoader {
             components.queryItems = [URLQueryItem(name: "retry", value: UUID().uuidString)]
             if let freshURL = components.url { url = freshURL }
         }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        let remaining = (deadline - ContinuousClock.now).components
+        let seconds = Double(remaining.seconds) + Double(remaining.attoseconds) / 1e18
+        guard seconds > 0 else { throw URLError(.timedOut) }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData,
+                                 timeoutInterval: min(10, seconds))
         if fresh { request.setValue("no-cache", forHTTPHeaderField: "Cache-Control") }
         let (data, response) = try await session.data(for: request)
         guard let status = (response as? HTTPURLResponse)?.statusCode else { throw URLError(.badServerResponse) }
@@ -142,6 +146,8 @@ actor CourseLoader {
     }
 
     private static func transient(_ error: Error) -> Bool {
+        // Avoid hammering a rate-limited endpoint (429). Permanent status
+        // codes need an explicit later retry, not an automatic loop.
         if let http = error as? CourseHTTPError { return http.status == 408 || (500...599).contains(http.status) }
         if let url = error as? URLError {
             switch url.code {
@@ -163,7 +169,7 @@ actor CourseLoader {
             AppDebugLog.event("network", "source=\(source.rawValue) file=\(path) attempt=\(attempt)/\(Self.maxAttempts) fresh=\(fresh || attempt > 1)")
             #endif
             do {
-                let data = try await fetch(path, fresh || attempt > 1)
+                let data = try await fetch(path, fresh || attempt > 1, deadline)
                 try Task.checkCancellation()
                 guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
                 #if DEBUG
@@ -190,7 +196,7 @@ actor CourseLoader {
     }
 
     func update(fetch: (String) async throws -> Data) async throws -> Course {
-        try await update(fetching: { path, _ in try await fetch(path) })
+        try await update(fetching: { path, _, _ in try await fetch(path) })
     }
 
     private func update(fetching fetch: Fetch) async throws -> Course {
