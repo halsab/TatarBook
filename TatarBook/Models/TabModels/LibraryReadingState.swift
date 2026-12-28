@@ -212,6 +212,28 @@ struct LibraryWorkLayout {
     }
 }
 
+/// Page numbers describe screens of rendered content, not character counts.
+struct LibraryPageCount: Equatable {
+    static let layoutTolerance = 0.5
+    let current: Int
+    let total: Int
+
+    init(top: Double, maximumOffset: Double, viewportHeight: Double) {
+        guard viewportHeight.isFinite, viewportHeight > 0,
+              maximumOffset.isFinite, maximumOffset >= 0, top.isFinite else {
+            current = 1; total = 1; return
+        }
+        // Tolerate sub-point layout rounding rather than adding an empty page.
+        let tolerance = Self.layoutTolerance
+        total = max(1, Int(ceil(max(0, maximumOffset - tolerance) / viewportHeight)) + 1)
+        if top >= maximumOffset - tolerance {
+            current = total
+        } else {
+            current = min(total, max(1, Int(floor(max(0, top) / viewportHeight)) + 1))
+        }
+    }
+}
+
 /// The geometry measurement is transient; only the source position is saved.
 struct LibraryParagraphExtent: Equatable {
     let top: Double
@@ -224,22 +246,38 @@ struct LibraryViewport: Equatable {
     var top = 0.0
     var maxTop = 0.0
     var visibleHeight = 0.0
+    var visibleWidth = 0.0
 
-    var atEnd: Bool { visibleHeight > 0 && top >= maxTop - 1 }
+    var atEnd: Bool { visibleHeight > 0 && top >= maxTop - LibraryPageCount.layoutTolerance }
+
+    func resized(from old: LibraryViewport) -> Bool {
+        old.visibleHeight > 0 &&
+            (abs(old.visibleHeight - visibleHeight) > LibraryPageCount.layoutTolerance ||
+             abs(old.visibleWidth - visibleWidth) > LibraryPageCount.layoutTolerance)
+    }
+    var pageCount: LibraryPageCount { pageCount(lastContentBottom: nil) }
+
+    func pageCount(lastContentBottom: Double?) -> LibraryPageCount {
+        // Only meaningful text counts, not trailing presentation padding.
+        // A work whose final row is fully visible on the first screen is 1 of 1.
+        let meaningfulOffset = lastContentBottom.map { max(0, $0 - visibleHeight) } ?? maxTop
+        return LibraryPageCount(top: top, maximumOffset: min(maxTop, meaningfulOffset),
+                                viewportHeight: visibleHeight)
+    }
 
     /// The lazy stack may report an estimated zero scroll range before all
     /// rows are laid out. A real end also requires the measured final row.
     func reachedEnd(in extents: [String: LibraryParagraphExtent], revision: Int, lastRowID: String) -> Bool {
-        guard atEnd, let final = extents[lastRowID], final.revision == revision,
+        guard visibleHeight > 0, let final = extents[lastRowID], final.revision == revision,
               final.height > 0 else { return false }
-        return final.top + final.height <= top + visibleHeight + 1
+        return final.top + final.height <= top + visibleHeight + LibraryPageCount.layoutTolerance
     }
 
     func fitsInViewport(in extents: [String: LibraryParagraphExtent], revision: Int, rowIDs: [String]) -> Bool {
-        guard maxTop <= 1, let lastID = rowIDs.last,
+        guard visibleHeight > 0, let lastID = rowIDs.last, let final = extents[lastID],
               rowIDs.allSatisfy({ extents[$0]?.revision == revision && (extents[$0]?.height ?? 0) > 0 })
         else { return false }
-        return reachedEnd(in: extents, revision: revision, lastRowID: lastID)
+        return final.top + final.height <= visibleHeight + LibraryPageCount.layoutTolerance
     }
 
     func address(in extents: [String: LibraryParagraphExtent], revision: Int, lastRowID: String? = nil) -> LibraryReadingPosition? {
