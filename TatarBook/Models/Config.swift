@@ -62,6 +62,8 @@ struct Course {
     let dictionary: DictionaryModel
     let library: LibraryModel?
     let wordsByID: [String: Word]
+    private let libraryDescriptors: [String: LibraryWorkDescriptor]
+    private let reservedIDs: Set<String>
 
     init(manifest: Manifest, book: BookModel, tests: TestModel, dictionary: DictionaryModel, library: LibraryModel? = nil) {
         self.manifest = manifest
@@ -72,12 +74,38 @@ struct Course {
         // Validation still rejects duplicate IDs, but never trap while
         // decoding an invalid package. The installed snapshot owns the index.
         wordsByID = Dictionary(dictionary.content.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        libraryDescriptors = Dictionary((library?.works ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var ids = Set(dictionary.content.map(\.id))
+        func addNodes(_ nodes: [ContentModel]) {
+            for node in nodes { ids.insert(node.id); addNodes(node.contents ?? []) }
+        }
+        addNodes(book.content)
+        for test in tests.content {
+            ids.insert(test.id)
+            for question in test.questions {
+                ids.insert(question.id)
+                addNodes(question.context ?? [])
+                addNodes(question.prompt)
+                addNodes(question.explanation ?? [])
+            }
+        }
+        ids.formUnion((library?.works ?? []).map(\.id))
+        reservedIDs = ids
     }
 
     func words(for reference: InlineWordReference) -> [Word]? {
         let words = reference.wordIDs.compactMap { wordsByID[$0] }
         guard !words.isEmpty, words.count == reference.wordIDs.count else { return nil }
         return words
+    }
+
+    func containsLibraryDescriptor(_ descriptor: LibraryWorkDescriptor) -> Bool {
+        libraryDescriptors[descriptor.id] == descriptor
+    }
+
+    func resolveLibraryWork(_ payload: LibraryWorkPayload, descriptor: LibraryWorkDescriptor) throws -> LibraryWork {
+        guard containsLibraryDescriptor(descriptor) else { throw CourseError.invalidContent }
+        return try payload.resolve(descriptor: descriptor, reservedIDs: reservedIDs, words: wordsByID)
     }
 
     private static func displayKey(_ value: String) -> String {
@@ -89,9 +117,9 @@ struct Course {
             .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     }
 
-    private static func visible(_ value: String) -> Bool { !displayKey(value).isEmpty }
+    static func visible(_ value: String) -> Bool { !displayKey(value).isEmpty }
 
-    private static func validID(_ value: String) -> Bool {
+    static func validID(_ value: String) -> Bool {
         let bytes = value.utf8
         func alphanumeric(_ byte: UInt8) -> Bool {
             (97...122).contains(byte) || (48...57).contains(byte)
@@ -132,7 +160,6 @@ struct Course {
         var arabicTextBlocks = Set<String>()
         var revealOwners = Set<String>()
         var libraryIDs = Set<String>()
-        var libraryParagraphIDs = Set<String>()
         func register(_ id: String, _ kind: CourseLink.Kind) throws {
             guard Self.validID(id), ids[id] == nil else { throw CourseError.invalidContent }
             ids[id] = kind
@@ -205,52 +232,16 @@ struct Course {
             }
         }
         if let library {
-            func registerLibraryID(_ id: String, kind: CourseLink.Kind) throws {
-                try register(id, kind)
-                libraryIDs.insert(id)
-            }
-            func isScript(_ value: String, _ script: String) -> Bool {
-                value.range(of: "(?=\\p{L})\\p{\(script)}", options: .regularExpression) != nil
-            }
-            func visitLibrary(_ sections: [LibrarySection], root: Bool) throws {
-                guard !sections.isEmpty else { throw CourseError.invalidContent }
-                for section in sections {
-                    guard section.title.map(Self.visible) ?? (root && sections.count == 1),
-                          !section.paragraphs.isEmpty || section.sections?.isEmpty == false else {
-                        throw CourseError.invalidContent
-                    }
-                    try registerLibraryID(section.id, kind: .chapter)
-                    for paragraph in section.paragraphs {
-                        let block = paragraph.original
-                        guard block.kind == .block, block.role == nil, block.title == nil,
-                              block.contents == nil, block.reveal == nil, block.revealFor == nil,
-                              block.list == nil, block.hTable == nil, block.vTable == nil, block.rule == nil,
-                              let text = block.text, text.usesArabicLayout,
-                              text.title == nil, text.footer == nil,
-                              let texts = text.texts, texts.count == 1,
-                              Self.visible(texts[0]), isScript(texts[0], "Arabic"),
-                              !isScript(texts[0], "Cyrillic"),
-                              Self.visible(paragraph.readingTt), isScript(paragraph.readingTt, "Cyrillic"),
-                              !isScript(paragraph.readingTt, "Arabic") else { throw CourseError.invalidContent }
-                        try registerLibraryID(block.id, kind: .block)
-                        libraryParagraphIDs.insert(block.id)
-                        paragraphs[block.id] = texts
-                        arabicTextBlocks.insert(block.id)
-                    }
-                    if let children = section.sections { try visitLibrary(children, root: false) }
-                }
-            }
             guard !library.works.isEmpty else { throw CourseError.invalidContent }
-            for work in library.works {
-                guard Self.visible(work.title), Self.visible(work.author) else { throw CourseError.invalidContent }
-                try registerLibraryID(work.id, kind: .chapter)
-                try visitLibrary(work.sections, root: true)
+            for descriptor in library.works {
+                try descriptor.validate()
+                try register(descriptor.id, .chapter)
+                libraryIDs.insert(descriptor.id)
             }
         }
         var seen = Set<CourseLink>()
-        for (link, libraryLink) in book.links.map({ ($0, false) }) + (library?.links ?? []).map({ ($0, true) }) {
-            guard (libraryLink ? libraryParagraphIDs.contains(link.from) && link.kind == .word && link.anchor != nil :
-                   !libraryIDs.contains(link.from) && !libraryIDs.contains(link.to)),
+        for link in book.links {
+            guard !libraryIDs.contains(link.from), !libraryIDs.contains(link.to),
                   ids[link.from] != nil, link.from != link.to, ids[link.to] == link.kind,
                   seen.insert(link).inserted else { throw CourseError.invalidContent }
             if let anchor = link.anchor {

@@ -1,14 +1,88 @@
 import Foundation
 
-/// The independently versioned library belongs to the same validated course
-/// snapshot. Its graph is scoped to library passages, not lesson or quiz IDs.
+/// Startup downloads only this independently versioned catalogue. A work's
+/// immutable payload is fetched, verified and cached when the user opens it.
 struct LibraryModel: Serializable {
     let version: String
-    let works: [LibraryWork]
-    let links: [CourseLink]
+    let works: [LibraryWorkDescriptor]
 }
 
-struct LibraryWork: Serializable, Identifiable {
+struct LibraryWorkDescriptor: Serializable, Identifiable {
+    let id: String
+    let title: String
+    let author: String
+    let kind: LibraryWork.Kind
+    let level: LibraryWork.Level
+    let version: String
+    let path: String
+    let sha256: String
+
+    func validate() throws {
+        guard Course.validID(id), Course.visible(title), Course.visible(author),
+              CourseVersion(version) != nil,
+              sha256.utf8.count == 64,
+              sha256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+              path == "library/works/\(id)/\(sha256).json" else { throw CourseError.invalidContent }
+    }
+}
+
+/// The wire body contains no duplicate catalogue metadata. Its exact bytes
+/// are authenticated by the descriptor's SHA-256 before decoding.
+struct LibraryWorkPayload: Serializable {
+    let id: String
+    let version: String
+    let sections: [LibrarySection]
+    let links: [CourseLink]
+
+    func resolve(descriptor: LibraryWorkDescriptor, reservedIDs: Set<String>, words: [String: Word]) throws -> LibraryWork {
+        guard id == descriptor.id, version == descriptor.version else { throw CourseError.invalidContent }
+        var ids = reservedIDs
+        var paragraphs: [String: String] = [:]
+        func register(_ id: String) throws {
+            guard Course.validID(id), ids.insert(id).inserted else { throw CourseError.invalidContent }
+        }
+        func isScript(_ value: String, _ script: String) -> Bool {
+            value.range(of: "(?=\\p{L})\\p{\(script)}", options: .regularExpression) != nil
+        }
+        func visit(_ sections: [LibrarySection], root: Bool) throws {
+            guard !sections.isEmpty else { throw CourseError.invalidContent }
+            for section in sections {
+                guard section.title.map(Course.visible) ?? (root && sections.count == 1),
+                      !section.paragraphs.isEmpty || section.sections?.isEmpty == false else { throw CourseError.invalidContent }
+                try register(section.id)
+                for paragraph in section.paragraphs {
+                    let block = paragraph.original
+                    guard block.kind == .block, block.role == nil, block.title == nil,
+                          block.contents == nil, block.reveal == nil, block.revealFor == nil,
+                          block.list == nil, block.hTable == nil, block.vTable == nil, block.rule == nil,
+                          let text = block.text, text.usesArabicLayout, text.title == nil, text.footer == nil,
+                          let texts = text.texts, texts.count == 1,
+                          Course.visible(texts[0]), isScript(texts[0], "Arabic"), !isScript(texts[0], "Cyrillic"),
+                          Course.visible(paragraph.readingTt), isScript(paragraph.readingTt, "Cyrillic"),
+                          !isScript(paragraph.readingTt, "Arabic") else { throw CourseError.invalidContent }
+                    try register(block.id)
+                    paragraphs[block.id] = texts[0]
+                }
+                if let children = section.sections { try visit(children, root: false) }
+            }
+        }
+        try visit(sections, root: true)
+        var seen = Set<CourseLink>()
+        for link in links {
+            guard link.kind == .word, let anchor = link.anchor, anchor.paragraph == 0,
+                  let surface = link.surface, let paragraph = paragraphs[link.from],
+                  words[link.to] != nil, seen.insert(link).inserted,
+                  InlineWordTokens.exactRange(surface: surface, token: anchor.token, in: paragraph,
+                                               ranges: InlineWordTokens.ranges(in: paragraph)) != nil
+            else { throw CourseError.invalidContent }
+        }
+        return LibraryWork(id: descriptor.id, title: descriptor.title, author: descriptor.author,
+                           kind: descriptor.kind, level: descriptor.level, sections: sections, links: links)
+    }
+}
+
+/// Resolved reader snapshot. Never decoded as a second wire format.
+struct LibraryWork: Hashable, Identifiable {
     enum Kind: String, Codable, Hashable, CaseIterable { case poem, prose }
     enum Level: Int, Codable, Hashable, CaseIterable { case beginner = 1, intermediate, advanced }
 
@@ -18,6 +92,7 @@ struct LibraryWork: Serializable, Identifiable {
     let kind: Kind
     let level: Level
     let sections: [LibrarySection]
+    var links: [CourseLink] = []
 }
 
 struct LibrarySection: Serializable, Identifiable {
