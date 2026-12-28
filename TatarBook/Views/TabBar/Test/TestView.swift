@@ -21,19 +21,21 @@ struct TestView: View {
             .navigationTitle("Тест")
             .navigationBarTitleDisplayMode(.inline)
             .modifier(BookNavigationBackground())
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Picker("Режим", selection: $mode) {
-                            ForEach(QuizMode.allCases, id: \.self) { value in
-                                Text(value.title).tag(value)
-                            }
+            .modifier(QuizBottomBar(visible: !tests.isEmpty) {
+                VStack(spacing: 8) {
+                    Text(mode.explanation)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Picker("Режим", selection: $mode) {
+                        ForEach(QuizMode.allCases, id: \.self) { value in
+                            Text(value.title).tag(value)
                         }
-                    } label: {
-                        Text(mode.title)
                     }
+                    .pickerStyle(.segmented)
                 }
-            }
+            })
             .navigationDestination(for: TestRoute.self) { route in
                 switch route {
                 case let .category(category):

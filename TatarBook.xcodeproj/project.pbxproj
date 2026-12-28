@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		F9C81ED1236A48A8A49B2001 /* AppActionButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9C81ED1236A48A8A49B2002 /* AppActionButton.swift */; };
 		D25A19F001AABBCC00000006 /* SearchNormalization.swift in Sources */ = {isa = PBXBuildFile; fileRef = D25A19F001AABBCC00000005 /* SearchNormalization.swift */; };
         4869A8E13600000000000001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 4869A8E13600000000000002 /* PrivacyInfo.xcprivacy */; };
 		D25A19F001AABBCC00000004 /* BookMatchText.swift in Sources */ = {isa = PBXBuildFile; fileRef = D25A19F001AABBCC00000003 /* BookMatchText.swift */; };
@@ -64,6 +65,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		F9C81ED1236A48A8A49B2002 /* AppActionButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppActionButton.swift; sourceTree = "<group>"; };
 		D25A19F001AABBCC00000005 /* SearchNormalization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchNormalization.swift; sourceTree = "<group>"; };
         4869A8E13600000000000002 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		D25A19F001AABBCC00000003 /* BookMatchText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookMatchText.swift; sourceTree = "<group>"; };
@@ -147,6 +149,7 @@
 				5F4DFC7E2848DC38004890C4 /* ScaledProgressView.swift */,
 				D25A19F001AABBCC00000003 /* BookMatchText.swift */,
 				D25A19F001AABBCC00000001 /* AppMotion.swift */,
+				F9C81ED1236A48A8A49B2002 /* AppActionButton.swift */,
 			);
 			path = Common;
 			sourceTree = "<group>";
@@ -501,6 +504,7 @@
 				7D5C7AAA305056039479863A /* QuizQuestionContent.swift in Sources */,
 				F70871AA4C9E542E9D3213CD /* QuizResultView.swift in Sources */,
 				7BB0D6A0AD9C5931868E461E /* QuizBottomBar.swift in Sources */,
+				F9C81ED1236A48A8A49B2001 /* AppActionButton.swift in Sources */,
 				5F4DFC822848DC61004890C4 /* WordView.swift in Sources */,
 				5FA5FB6D27F58249003F2ECE /* TestGameViewModel.swift in Sources */,
 				5F4DFC762847FCF5004890C4 /* Word.swift in Sources */,
