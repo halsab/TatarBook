@@ -103,6 +103,8 @@ struct LibraryReaderView: View {
     @State private var controlsVisible = true
     @State private var readingClearance = LibraryReadingClearance.zero
     @State private var measuredViewportSize: CGSize?
+    @State private var nativeScrollTopInset = 0.0
+    @State private var measuredScrollViewportSize: CGSize?
     @State private var activeSheet: ReaderSheet?
     @State private var pendingPageTap: Task<Void, Never>?
     @State private var pendingPersistence: Task<Void, Never>?
@@ -163,7 +165,7 @@ struct LibraryReaderView: View {
                 .navigationTitle(Text(verbatim: destination.work.title))
                 .navigationBarTitleDisplayMode(.inline)
                 .navigationBarBackButtonHidden(true)
-                .modifier(BookNavigationBackground())
+                .modifier(BookNavigationBackground(includesBottomBar: true))
                 .toolbarVisibility(controlsVisible ? .visible : .hidden, for: .navigationBar, .bottomBar)
                 .toolbar {
                     LibraryReaderToolbar(script: preferences.script, pages: tracking.pages,
@@ -220,7 +222,7 @@ struct LibraryReaderView: View {
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.horizontal, pageMargin)
-            .padding(.top, 16 + CGFloat(clearance.top))
+            .padding(.top, CGFloat(clearance.topPadding(nativeInset: nativeScrollTopInset)))
             .padding(.bottom, 16 + CGFloat(clearance.bottom))
             .frame(minHeight: viewportSize.height, alignment: .top)
             // An ancestor simultaneous tap also sees plain areas of paragraphs
@@ -251,11 +253,27 @@ struct LibraryReaderView: View {
             // navigation host's transient adjusted content inset. Normalize
             // the offset to the actual scroll content origin.
             let viewHeight = Double(viewportSize.height)
+            let topInset = Double(max(0, geometry.contentInsets.top))
+            let bottomInset = Double(max(0, geometry.contentInsets.bottom))
             return LibraryViewport(top: Double(max(0, geometry.contentOffset.y + geometry.contentInsets.top)),
-                maxTop: max(0, Double(geometry.contentSize.height) - viewHeight), visibleHeight: viewHeight,
-                visibleWidth: Double(viewportSize.width), readingClearance: clearance)
+                maxTop: max(0, Double(geometry.contentSize.height) + topInset + bottomInset - viewHeight),
+                visibleHeight: viewHeight, visibleWidth: Double(viewportSize.width),
+                readingClearance: clearance, nativeTopInset: topInset)
         } action: { old, viewport in
             tracking.setViewport(viewport)
+            // Calibrate only with the native bars shown, independently
+            // of their visibility animation. A new physical viewport can
+            // need a new inset; within the same viewport a late native
+            // layout may only add inset, not remove the reserved clearance.
+            if controlsVisible, measuredViewportSize == viewportSize,
+               measuredScrollViewportSize != viewportSize ||
+                viewport.nativeTopInset > nativeScrollTopInset + LibraryPageCount.layoutTolerance {
+                measuredScrollViewportSize = viewportSize
+                if abs(nativeScrollTopInset - viewport.nativeTopInset) > LibraryPageCount.layoutTolerance {
+                    preservePosition { nativeScrollTopInset = viewport.nativeTopInset }
+                    return
+                }
+            }
             tracking.refreshPages(revision: revision)
             if let target = tracking.requestedY {
                 if abs(viewport.top - min(target, viewport.maxTop)) <= 2 {

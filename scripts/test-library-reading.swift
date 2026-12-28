@@ -166,6 +166,38 @@ struct LibraryReadingRegression {
                              width: portraitFrame.width, height: portraitFrame.height - 93),
             innerTop: 44, innerBottom: 49)
         precondition(insetReportedToo == clearance) // Don't double-count the native safe area.
+        // The native host's reported inner inset can include the status
+        // area outside our already-safe outer reader rectangle. Its actual
+        // frame edge, not the larger inset from another origin, is canonical.
+        let cumulativeInset = LibraryReadingClearance(viewport: portraitFrame,
+            safeHost: CGRect(x: portraitFrame.minX, y: portraitFrame.minY + 44,
+                             width: portraitFrame.width, height: portraitFrame.height - 93),
+            innerTop: 103, innerBottom: 49)
+        precondition(cumulativeInset == clearance)
+        // The native scroll content inset already supplies some/all of that
+        // same obstruction. The physical first text line is 8pt below the
+        // native top edge in either case, even if the chrome is hidden.
+        for nativeInset in [0.0, 20.0, 44.0] {
+            let outerPadding = clearance.topPadding(nativeInset: nativeInset)
+            precondition(outerPadding + nativeInset == clearance.top + 8)
+            precondition(Double(portraitFrame.minY) + outerPadding + nativeInset == 111)
+            let viewport = LibraryViewport(top: 0, maxTop: 300, visibleHeight: 640,
+                                           readingClearance: clearance, nativeTopInset: nativeInset)
+            let extent = LibraryParagraphExtent(top: outerPadding, height: 900, revision: 1)
+            let rows = ["text": extent]
+            precondition(viewport.address(in: rows, revision: 1)?.fraction == 0)
+            let anchor = LibraryReadingPosition(paragraphID: "text", fraction: 0.25)
+            precondition(viewport.target(anchor, extent: extent) == 225)
+            precondition(viewport.pageCount(firstContentTop: extent.top, lastContentBottom: extent.top + extent.height).total == 2)
+            let end = LibraryViewport(top: 400, maxTop: 400, visibleHeight: 640,
+                                      readingClearance: clearance, nativeTopInset: nativeInset)
+            precondition(end.reachedEnd(in: rows, revision: 1, lastRowID: "text"))
+            precondition(end.pageCount(firstContentTop: extent.top, lastContentBottom: extent.top + extent.height).current == 2)
+            let shortExtent = LibraryParagraphExtent(top: outerPadding, height: 200, revision: 1)
+            let shortRows = ["short": shortExtent]
+            precondition(viewport.fitsInViewport(in: shortRows, revision: 1, rowIDs: ["short"]))
+            precondition(viewport.pageCount(firstContentTop: shortExtent.top, lastContentBottom: shortExtent.top + shortExtent.height).total == 1)
+        }
         let hiddenClearance = LibraryReadingClearance(viewport: portraitFrame, safeHost: portraitFrame)
         precondition(!hiddenClearance.hasBothBars)
         let first = LibraryParagraphExtent(top: clearance.top + 16, height: 100, revision: 1)
