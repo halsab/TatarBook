@@ -104,6 +104,8 @@ struct LibraryReaderView: View {
     @State private var readingClearance = LibraryReadingClearance.zero
     @State private var measuredViewportSize: CGSize?
     @State private var nativeScrollTopInset = 0.0
+    @State private var nativeScrollBottomInset = 0.0
+    @State private var baselineBottomInset = 0.0
     @State private var measuredScrollViewportSize: CGSize?
     @State private var activeSheet: ReaderSheet?
     @State private var pendingPageTap: Task<Void, Never>?
@@ -223,7 +225,8 @@ struct LibraryReaderView: View {
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.horizontal, pageMargin)
             .padding(.top, CGFloat(clearance.topPadding(nativeInset: nativeScrollTopInset)))
-            .padding(.bottom, 16 + CGFloat(clearance.bottom))
+            .padding(.bottom, CGFloat(clearance.bottomPadding(nativeInset: nativeScrollBottomInset,
+                                                               baselineInset: baselineBottomInset)))
             .frame(minHeight: viewportSize.height, alignment: .top)
             // An ancestor simultaneous tap also sees plain areas of paragraphs
             // containing native links. A dictionary URL cancels that tap before
@@ -258,21 +261,37 @@ struct LibraryReaderView: View {
             return LibraryViewport(top: Double(max(0, geometry.contentOffset.y + geometry.contentInsets.top)),
                 maxTop: max(0, Double(geometry.contentSize.height) + topInset + bottomInset - viewHeight),
                 visibleHeight: viewHeight, visibleWidth: Double(viewportSize.width),
-                readingClearance: clearance, nativeTopInset: topInset)
+                readingClearance: clearance, nativeTopInset: topInset, nativeBottomInset: bottomInset)
         } action: { old, viewport in
             tracking.setViewport(viewport)
-            // Calibrate only with the native bars shown, independently
-            // of their visibility animation. A new physical viewport can
-            // need a new inset; within the same viewport a late native
-            // layout may only add inset, not remove the reserved clearance.
+            // Native insets are a contribution to, not an addition to, our
+            // latched reading clearance. Compensate changing insets on both
+            // edges, even during the native bar visibility animation.
             if controlsVisible, measuredViewportSize == viewportSize,
-               measuredScrollViewportSize != viewportSize ||
-                viewport.nativeTopInset > nativeScrollTopInset + LibraryPageCount.layoutTolerance {
+               measuredScrollViewportSize != viewportSize {
                 measuredScrollViewportSize = viewportSize
-                if abs(nativeScrollTopInset - viewport.nativeTopInset) > LibraryPageCount.layoutTolerance {
-                    preservePosition { nativeScrollTopInset = viewport.nativeTopInset }
+                baselineBottomInset = viewport.nativeBottomInset
+            }
+            let topInsetChanged = abs(nativeScrollTopInset - viewport.nativeTopInset) > LibraryPageCount.layoutTolerance
+            let bottomInsetChanged = abs(nativeScrollBottomInset - viewport.nativeBottomInset) > LibraryPageCount.layoutTolerance
+            if topInsetChanged || bottomInsetChanged {
+                nativeScrollTopInset = viewport.nativeTopInset
+                nativeScrollBottomInset = viewport.nativeBottomInset
+                if viewport.resized(from: old), !tracking.userScrolling {
+                    tracking.beginRestore(tracking.position)
+                    revision += 1
                     return
                 }
+                // The sum of explicit padding and native inset is unchanged.
+                // Keep the same normalized offset if UIKit adjusted it; don't
+                // invalidate text or restore a different paragraph on a chrome tap.
+                if old.visibleHeight > 0, !tracking.userScrolling, tracking.pending == nil,
+                   abs(viewport.top - old.top) > LibraryPageCount.layoutTolerance {
+                    scroll.scrollTo(y: CGFloat(old.top))
+                }
+                // Only a changed top edge moves row coordinates. Bottom-only
+                // updates must still refresh the range and pending restore.
+                if topInsetChanged { return }
             }
             tracking.refreshPages(revision: revision)
             if let target = tracking.requestedY {

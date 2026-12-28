@@ -177,10 +177,15 @@ struct LibraryReadingRegression {
         // The native scroll content inset already supplies some/all of that
         // same obstruction. The physical first text line is 8pt below the
         // native top edge in either case, even if the chrome is hidden.
-        for nativeInset in [0.0, 20.0, 44.0] {
+        for nativeInset in [44.0, 0.0, 20.0, 80.0, 44.0] {
             let outerPadding = clearance.topPadding(nativeInset: nativeInset)
             precondition(outerPadding + nativeInset == clearance.top + 8)
             precondition(Double(portraitFrame.minY) + outerPadding + nativeInset == 111)
+            // The shown bottom contribution is preserved while live
+            // toolbar insets shrink, expand and return during a transition.
+            let bottomPadding = clearance.bottomPadding(nativeInset: nativeInset, baselineInset: 34)
+            precondition(bottomPadding + nativeInset == clearance.bottom + 16 + 34)
+            precondition(outerPadding + 900 + bottomPadding + 2 * nativeInset == clearance.top + 8 + 900 + clearance.bottom + 16 + 34)
             let viewport = LibraryViewport(top: 0, maxTop: 300, visibleHeight: 640,
                                            readingClearance: clearance, nativeTopInset: nativeInset)
             let extent = LibraryParagraphExtent(top: outerPadding, height: 900, revision: 1)
@@ -188,6 +193,9 @@ struct LibraryReadingRegression {
             precondition(viewport.address(in: rows, revision: 1)?.fraction == 0)
             let anchor = LibraryReadingPosition(paragraphID: "text", fraction: 0.25)
             precondition(viewport.target(anchor, extent: extent) == 225)
+            let middle = LibraryViewport(top: 225, maxTop: 400, visibleHeight: 640,
+                                         readingClearance: clearance, nativeTopInset: nativeInset)
+            precondition(middle.address(in: rows, revision: 1) == anchor)
             precondition(viewport.pageCount(firstContentTop: extent.top, lastContentBottom: extent.top + extent.height).total == 2)
             let end = LibraryViewport(top: 400, maxTop: 400, visibleHeight: 640,
                                       readingClearance: clearance, nativeTopInset: nativeInset)

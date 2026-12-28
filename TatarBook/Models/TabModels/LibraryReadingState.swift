@@ -316,7 +316,13 @@ struct LibraryReadingClearance: Equatable {
     /// a native content inset. Reserve only the remainder and a small reading
     /// margin; never stack a full duplicate safe-area padding on top.
     func topPadding(nativeInset: Double) -> Double {
-        max(0, top + 8 - nativeInset)
+        top + 8 - nativeInset
+    }
+
+    /// Keep the already-approved physical bottom clearance even if the
+    /// system changes its own inset while the controls animate.
+    func bottomPadding(nativeInset: Double, baselineInset: Double) -> Double {
+        bottom + 16 + baselineInset - nativeInset
     }
 
     var hasBothBars: Bool { top > 0 && bottom > 0 }
@@ -438,6 +444,7 @@ struct LibraryViewport: Equatable {
     var visibleWidth = 0.0
     var readingClearance = LibraryReadingClearance.zero
     var nativeTopInset = 0.0
+    var nativeBottomInset = 0.0
 
     /// A fixed unobstructed reading band, even when the bars are hidden.
     /// Row extents use the scroll content's coordinates (without its native
@@ -458,7 +465,9 @@ struct LibraryViewport: Equatable {
     func pageCount(firstContentTop: Double = 0, lastContentBottom: Double?) -> LibraryPageCount {
         // Only meaningful text counts: neither leading clearance nor trailing
         // scroll padding creates a phantom page.
-        let origin = max(0, firstContentTop)
+        // A native inset can exceed the required clearance; compensating
+        // padding then places the first row before the raw content origin.
+        let origin = firstContentTop
         let meaningfulOffset = lastContentBottom.map { max(0, $0 - origin - effectiveHeight) } ?? maxTop
         return LibraryPageCount(top: max(0, readingTop - origin), maximumOffset: min(maxTop, meaningfulOffset),
                                 viewportHeight: effectiveHeight)
