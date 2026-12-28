@@ -23,13 +23,61 @@ enum LibraryScript: String, Codable { case arabic, cyrillic }
 struct LibraryReadingPreferences: Codable, Equatable {
     static let minimumSize = 16
     static let maximumSize = 36
-    static let defaultSize = 22
+    static let defaultArabicSize = 24
+    static let defaultCyrillicSize = 18
 
     var script: LibraryScript = .arabic
-    private(set) var textSize = LibraryReadingPreferences.defaultSize
+    private(set) var arabicSize = LibraryReadingPreferences.defaultArabicSize
+    private(set) var cyrillicSize = LibraryReadingPreferences.defaultCyrillicSize
 
-    mutating func setTextSize(_ size: Int) {
-        textSize = min(Self.maximumSize, max(Self.minimumSize, size))
+    var textSize: Int { size(for: script) }
+
+    func size(for script: LibraryScript) -> Int {
+        script == .arabic ? arabicSize : cyrillicSize
+    }
+
+    mutating func setTextSize(_ size: Int, for script: LibraryScript? = nil) {
+        let clamped = Self.clamp(size)
+        switch script ?? self.script {
+        case .arabic: arabicSize = clamped
+        case .cyrillic: cyrillicSize = clamped
+        }
+    }
+
+    private static func clamp(_ size: Int) -> Int {
+        min(maximumSize, max(minimumSize, size))
+    }
+
+    private enum CodingKeys: String, CodingKey { case script, arabicSize, cyrillicSize, textSize }
+
+    init() {}
+
+    // Keep saved positions when the earlier single reading size is replaced
+    // with separate settings. The Cyrillic default is intentionally smaller.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        script = try container.decodeIfPresent(LibraryScript.self, forKey: .script) ?? .arabic
+        let previous = try container.decodeIfPresent(Int.self, forKey: .textSize)
+        arabicSize = Self.clamp(try container.decodeIfPresent(Int.self, forKey: .arabicSize) ?? previous ?? Self.defaultArabicSize)
+        cyrillicSize = Self.clamp(try container.decodeIfPresent(Int.self, forKey: .cyrillicSize) ?? Self.defaultCyrillicSize)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(script, forKey: .script)
+        try container.encode(arabicSize, forKey: .arabicSize)
+        try container.encode(cyrillicSize, forKey: .cyrillicSize)
+    }
+}
+
+/// Historical prose line breaks are the printed line ends, not paragraph
+/// boundaries. Reflow these as ordinary spaces, but retain explicit blank
+/// lines and every verse line. The source and word-token ordinal are unchanged.
+extension LibraryParagraph {
+    func displayText(script: LibraryScript, kind: LibraryWork.Kind) -> String {
+        let text = script == .arabic ? arabic : readingTt
+        guard kind == .prose else { return text }
+        return text.replacingOccurrences(of: #"(?<!\n)\n(?!\n)"#, with: " ", options: .regularExpression)
     }
 }
 
@@ -61,6 +109,7 @@ struct LibraryWorkLayout {
 
     let paragraphs: [LibraryParagraph]
     let rows: [Row]
+    let rowIDs: [String]
     let outline: [OutlineEntry]
     private let index: [String: Int]
     private let sectionForParagraph: [String: String]
@@ -84,11 +133,12 @@ struct LibraryWorkLayout {
             var entries: [OutlineEntry] = []
             for node in nodes {
                 let start = ordered.count
-                let sectionID = node.title == nil ? parent : node.id
+                let isWorkContainer = parent == nil && nodes.count == 1 && node.title == work.title
+                let sectionID = node.title == nil || isWorkContainer ? parent : node.id
                 // Show only real authored source headings, never repeat the
                 // work title or a heading already present as a paired paragraph.
                 if let title = node.title, let first = firstParagraph(node),
-                   !(parent == nil && title == work.title), title != first.readingTt, title != first.arabic {
+                   !isWorkContainer, title != first.readingTt, title != first.arabic {
                     displayed.append(.heading(id: node.id, title: title, firstParagraphID: first.id))
                     headings[node.id] = first.id
                 }
@@ -98,7 +148,7 @@ struct LibraryWorkLayout {
                     for paragraph in node.paragraphs { sections[paragraph.id] = sectionID }
                 }
                 let nested = walk(node.sections ?? [], parent: sectionID)
-                if let title = node.title, ordered.indices.contains(start) {
+                if let title = node.title, !isWorkContainer, ordered.indices.contains(start) {
                     entries.append(OutlineEntry(id: node.id, title: title,
                         firstParagraphID: ordered[start].id, children: nested))
                 } else {
@@ -110,6 +160,7 @@ struct LibraryWorkLayout {
         outline = walk(work.sections)
         paragraphs = ordered
         rows = displayed
+        rowIDs = displayed.map(\.id)
         headingParagraph = headings
         index = Dictionary(uniqueKeysWithValues: ordered.enumerated().map { ($0.element.id, $0.offset) })
         sectionForParagraph = sections
@@ -174,9 +225,26 @@ struct LibraryViewport: Equatable {
     var maxTop = 0.0
     var visibleHeight = 0.0
 
-    var atEnd: Bool { top >= maxTop - 1 }
+    var atEnd: Bool { visibleHeight > 0 && top >= maxTop - 1 }
 
-    func address(in extents: [String: LibraryParagraphExtent], revision: Int) -> LibraryReadingPosition? {
+    /// The lazy stack may report an estimated zero scroll range before all
+    /// rows are laid out. A real end also requires the measured final row.
+    func reachedEnd(in extents: [String: LibraryParagraphExtent], revision: Int, lastRowID: String) -> Bool {
+        guard atEnd, let final = extents[lastRowID], final.revision == revision,
+              final.height > 0 else { return false }
+        return final.top + final.height <= top + visibleHeight + 1
+    }
+
+    func fitsInViewport(in extents: [String: LibraryParagraphExtent], revision: Int, rowIDs: [String]) -> Bool {
+        guard maxTop <= 1, let lastID = rowIDs.last,
+              rowIDs.allSatisfy({ extents[$0]?.revision == revision && (extents[$0]?.height ?? 0) > 0 })
+        else { return false }
+        return reachedEnd(in: extents, revision: revision, lastRowID: lastID)
+    }
+
+    func address(in extents: [String: LibraryParagraphExtent], revision: Int, lastRowID: String? = nil) -> LibraryReadingPosition? {
+        guard visibleHeight > 0 else { return nil }
+        let atEnd = lastRowID.map { reachedEnd(in: extents, revision: revision, lastRowID: $0) } ?? self.atEnd
         let visible = extents.filter { $0.value.revision == revision && $0.value.height > 0 }
             .sorted { $0.value.top < $1.value.top }
         let line = top + 8
@@ -218,8 +286,7 @@ struct LibraryReadingState: Codable {
 
     static func load(source: String, defaults: UserDefaults = .standard) -> Self {
         guard let data = defaults.data(forKey: "library.reading." + source),
-              var state = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
-        state.preferences.setTextSize(state.preferences.textSize)
+              let state = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
         return state
     }
 
