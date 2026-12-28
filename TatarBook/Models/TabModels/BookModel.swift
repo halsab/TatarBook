@@ -187,7 +187,7 @@ struct InlineWordIndex {
             else { continue }
             var attributes = style
             attributes.link = reference.url
-            attributed[start..<end].mergeAttributes(attributes)
+            attributed[start..<end].mergeAttributes(attributes, mergePolicy: .keepNew)
             linked = true
         }
         return linked ? attributed : nil
