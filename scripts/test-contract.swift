@@ -70,25 +70,60 @@ struct CourseContractRegression {
         }
     }
 
-    static func verifyLibrary(_ course: Course) throws {
-        guard let library = course.library else { return }
-        let index = InlineWordIndex(library.links)
+    // Fixtures describe complete authoring works. Exercise the wire catalogue
+    // and independently decoded bodies rather than an eager course payload.
+    static func splitLibraryFixture(_ value: Any?) throws -> (catalogue: Data?, bodies: [Data]) {
+        guard let value else { return (nil, []) }
+        guard let authored = value as? [String: Any], let works = authored["works"] as? [[String: Any]] else {
+            return (try JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed), [])
+        }
+        var descriptors: [[String: Any]] = [], bodies: [Data] = []
+        let hash = String(repeating: "0", count: 64)
+        for work in works {
+            var descriptor = work.filter { ["id", "title", "author", "kind", "level"].contains($0.key) }
+            descriptor["version"] = "1.0.0"
+            descriptor["path"] = "library/works/\(work["id"] as? String ?? "")/\(hash).json"
+            descriptor["sha256"] = hash
+            descriptors.append(descriptor)
+            let body: [String: Any] = ["id": work["id"] ?? NSNull(), "version": "1.0.0",
+                "sections": work["sections"] ?? NSNull(), "links": authored["links"] ?? NSNull()]
+            bodies.append(try JSONSerialization.data(withJSONObject: body))
+        }
+        let catalogue: [String: Any] = ["version": authored["version"] ?? NSNull(), "works": descriptors]
+        return (try JSONSerialization.data(withJSONObject: catalogue), bodies)
+    }
+
+    static func verifyLibrary(_ course: Course, bodies: [Data]) throws {
+        guard let library = course.library else {
+            guard bodies.isEmpty else { throw FixtureError.mismatch("Unexpected library body") }
+            return
+        }
+        let decoder = JSONDecoder()
+        let payloads = try bodies.map { try decoder.decode(LibraryWorkPayload.self, from: $0) }
+        guard payloads.count == library.works.count, Set(payloads.map(\.id)).count == payloads.count else { throw CourseError.invalidContent }
         func paragraphs(_ sections: [LibrarySection]) -> [LibraryParagraph] {
             sections.flatMap { $0.paragraphs + paragraphs($0.sections ?? []) }
         }
-        let passages = library.works.flatMap { paragraphs($0.sections) }
-        let byID = Dictionary(uniqueKeysWithValues: passages.map { ($0.id, $0) })
-        for link in library.links {
-            guard let paragraph = byID[link.from], let anchor = link.anchor,
-                  let reference = index.references(blockID: paragraph.id, paragraph: anchor.paragraph).first(where: { $0.anchor == anchor }),
-                  let attributed = index.attributedParagraph(paragraph.arabic, blockID: paragraph.id, paragraph: anchor.paragraph),
-                  String(attributed.characters).utf8.elementsEqual(paragraph.arabic.utf8),
-                  attributed.runs.contains(where: { $0.link == reference.url }),
-                  course.words(for: reference)?.map(\.id).contains(link.to) == true,
-                  index.reference(for: reference.url)?.wordIDs == reference.wordIDs
-            else { throw FixtureError.mismatch("Library exact word route failed: " + link.from) }
+        var total = 0, links = 0
+        for descriptor in library.works {
+            guard let payload = payloads.first(where: { $0.id == descriptor.id }) else { throw CourseError.invalidContent }
+            let work = try course.resolveLibraryWork(payload, descriptor: descriptor)
+            let index = InlineWordIndex(work.links)
+            let passages = paragraphs(work.sections)
+            total += passages.count; links += work.links.count
+            let byID = Dictionary(uniqueKeysWithValues: passages.map { ($0.id, $0) })
+            for link in work.links {
+                guard let paragraph = byID[link.from], let anchor = link.anchor,
+                      let reference = index.references(blockID: paragraph.id, paragraph: anchor.paragraph).first(where: { $0.anchor == anchor }),
+                      let attributed = index.attributedParagraph(paragraph.arabic, blockID: paragraph.id, paragraph: anchor.paragraph),
+                      String(attributed.characters).utf8.elementsEqual(paragraph.arabic.utf8),
+                      attributed.runs.contains(where: { $0.link == reference.url }),
+                      course.words(for: reference)?.map(\.id).contains(link.to) == true,
+                      index.reference(for: reference.url)?.wordIDs == reference.wordIDs
+                else { throw FixtureError.mismatch("Library exact word route failed: " + link.from) }
+            }
         }
-        print("PASS: library \(library.works.count) works, \(passages.count) aligned paragraphs, \(library.links.count) exact links")
+        print("PASS: library \(library.works.count) works, \(total) aligned paragraphs, \(links) exact links")
     }
 
     static func main() throws {
@@ -128,10 +163,12 @@ struct CourseContractRegression {
             let bookData = try JSONSerialization.data(withJSONObject: book)
             let testData = try JSONSerialization.data(withJSONObject: tests)
             let dictionaryData = try JSONSerialization.data(withJSONObject: dictionary)
-            let libraryData = try fixture["library"].map { try JSONSerialization.data(withJSONObject: $0, options: .fragmentsAllowed) }
+            let libraryParts = try splitLibraryFixture(fixture["library"])
+            let libraryData = libraryParts.catalogue
             let course: Course
             do {
                 course = try decode(manifest: libraryData == nil ? withoutLibrary : withLibrary, book: bookData, tests: testData, dictionary: dictionaryData, library: libraryData)
+                try verifyLibrary(course, bodies: libraryParts.bodies)
             } catch CourseError.invalidContent {
                 guard !valid else { throw FixtureError.mismatch("Unexpected rejection of \(id): invalid content") }
                 negative += 1
@@ -157,7 +194,6 @@ struct CourseContractRegression {
                 }
             }
             try verifyInlineWords(course, fixture: id)
-            try verifyLibrary(course)
             // Omitted optionals must round trip as valid wire data, not null.
             let encoder = JSONEncoder()
             let roundTrip = try decoder.decode(BookModel.self, from: encoder.encode(course.book))
@@ -185,7 +221,7 @@ struct CourseContractRegression {
             let actual = try decode(manifest: actualManifest, book: read("book.json"),
                 tests: read("test.json"), dictionary: read("dictionary.json"),
                 library: actualManifest.file(.library) == nil ? nil : read("library.json"))
-            try verifyLibrary(actual)
+            try verifyLibrary(actual, bodies: (actual.library?.works ?? []).map { try read($0.path) })
             for link in actual.book.links where link.kind == .test {
                 guard let test = actual.tests.content.first(where: { $0.id == link.to }),
                       actual.tests(linkedTo: link.from).contains(test),
