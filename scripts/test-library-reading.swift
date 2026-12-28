@@ -8,7 +8,7 @@ struct LibraryReadingRegression {
             list: nil, vTable: nil, hTable: nil, rule: nil, contents: nil), readingTt: reading)
     }
 
-    static func main() throws {
+    static func main() async throws {
         let p1 = paragraph("p1", "بسم الله", "Бисмилла")
         let p2 = paragraph("p2", "قارا تاقتاغه يازو", "Кара тактага язу")
         let p3 = paragraph("p3", "آول", "Авыл")
@@ -191,6 +191,64 @@ struct LibraryReadingRegression {
         precondition(paddedEnd.address(in: finalRow, revision: 1, lastRowID: "last") ==
             hidden.address(in: finalRow, revision: 1, lastRowID: "last"))
 
+        // A large synthetic novel: exact geometry, not estimated pages.
+        let rowIDs = (0..<6000).map { "row-\($0)" }
+        var rows: [String: LibraryParagraphExtent] = [:]
+        var cursor = 17.0
+        for (index, id) in rowIDs.enumerated() {
+            let height = Double(23 + index % 117)
+            rows[id] = .init(top: cursor, height: height, revision: 3)
+            cursor += height + 12
+        }
+        let measured = LibraryMeasuredRows(extents: rows, revision: 3, rowIDs: rowIDs)
+        precondition(measured.hasEveryRow)
+        precondition(!LibraryMeasuredRows(extents: rows, revision: 4, rowIDs: rowIDs).hasEveryRow)
+        let viewports = (0...200).map { index in
+            LibraryViewport(top: max(0, cursor - 600) * Double(index) / 200,
+                            maxTop: cursor - 600, visibleHeight: 600, visibleWidth: 350)
+        }
+        func originalAddress(_ viewport: LibraryViewport) -> LibraryReadingPosition? {
+            let visible = rows.filter { $0.value.revision == 3 && $0.value.height > 0 }
+                .sorted { $0.value.top < $1.value.top }
+            let line = viewport.readingTop + 8
+            guard let entry = visible.first(where: { $0.value.top + $0.value.height > line &&
+                $0.value.top <= viewport.readingBottom }) ??
+                (viewport.atEnd ? visible.last(where: { $0.value.top + $0.value.height <= line }) : nil) else { return nil }
+            return LibraryReadingPosition(paragraphID: entry.key, fraction: (line - entry.value.top) / entry.value.height,
+                                          atEnd: viewport.atEnd)
+        }
+        let baselineStart = ContinuousClock.now
+        let expected = viewports.map(originalAddress)
+        let baselineElapsed = baselineStart.duration(to: .now)
+        let indexedStart = ContinuousClock.now
+        let actual = viewports.map { $0.address(in: measured) }
+        let indexedElapsed = indexedStart.duration(to: .now)
+        precondition(actual == expected)
+        print("BENCH: 6000 rows, 201 positions: per-scroll sorting \(baselineElapsed), cached binary lookup \(indexedElapsed)")
+        let overlapping = ["a": LibraryParagraphExtent(top: 0, height: 100, revision: 1),
+                           "b": LibraryParagraphExtent(top: 10, height: 20, revision: 1)]
+        let overlap = LibraryMeasuredRows(extents: overlapping, revision: 1, rowIDs: ["a", "b"])
+        precondition(overlap.address(line: 35, visibleBottom: 80, atEnd: false)?.paragraphID == "a")
+        let novel = LibraryWork(id: "novel", title: "Test", author: "Test", kind: .prose, level: .advanced,
+            sections: [LibrarySection(id: "novel-section", title: nil,
+                paragraphs: (0..<2000).map { paragraph("novel-\($0)", "بسم الله\nقارا", "Бисмилла\nКара") }, sections: nil)])
+        var cancellationChecks = 0
+        precondition(LibraryPreparedWork.prepare(novel, isCancelled: {
+            cancellationChecks += 1
+            return cancellationChecks > 10
+        }) == nil)
+        let cancelled = Task { try await LibraryPreparedWork.prepareAsync(novel) }
+        cancelled.cancel()
+        do {
+            _ = try await cancelled.value
+            preconditionFailure("cancelled preparation returned a work")
+        } catch is CancellationError {}
+        let novelStart = ContinuousClock.now
+        let preparedNovel = try await LibraryPreparedWork.prepareAsync(novel)
+        precondition(preparedNovel.layout.rowIDs.count == 2000 &&
+                     preparedNovel.paragraphs["novel-1999"]?.cyrillic == "Бисмилла Кара")
+        print("BENCH: 2000 paragraph novel preparation \(novelStart.duration(to: .now))")
+        print("PASS: large indexed geometry equals full sorted scan; overlap, stale and cancelled preparation")
         let suite = "library.reading.test." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -207,7 +265,8 @@ struct LibraryReadingRegression {
             from: Data(#"{"script":"arabic","textSize":30}"#.utf8))
         precondition(oldPreference.size(for: .arabic) == 30 && oldPreference.size(for: .cyrillic) == LibraryReadingPreferences.defaultCyrillicSize)
         LibraryReadingState.persist(source: "Dev", workID: titled.id, position: anchor, progress: layout.progress(anchor), preferences: preferences, defaults: defaults)
-        LibraryReadingState.persist(source: "Dev", workID: flat.id, position: LibraryReadingPosition(paragraphID: "p4", atEnd: true), progress: 1, preferences: preferences, defaults: defaults)
+        precondition(LibraryReadingState.persist(source: "Dev", workID: flat.id, position: LibraryReadingPosition(paragraphID: "p4", atEnd: true), progress: 1, preferences: preferences, defaults: defaults))
+        precondition(!LibraryReadingState.persist(source: "Dev", workID: flat.id, position: LibraryReadingPosition(paragraphID: "p4", atEnd: true), progress: 1, preferences: preferences, defaults: defaults))
         let restored = LibraryReadingState.load(source: "Dev", defaults: defaults)
         precondition(restored.lastWorkID == flat.id && restored.position(for: titled) == anchor && restored.progress(for: titled.id) == layout.progress(anchor) && restored.progress(for: flat.id) == 1)
         precondition(restored.preferences == preferences)
@@ -220,16 +279,26 @@ struct LibraryReadingRegression {
             if FileManager.default.fileExists(atPath: file.path) {
                 let library = try JSONDecoder().decode(LibraryModel.self, from: Data(contentsOf: file))
                 var ids = Set<String>()
+                let prepareStarted = ContinuousClock.now
                 for descriptor in library.works {
                     let payload = try JSONDecoder().decode(LibraryWorkPayload.self, from: Data(contentsOf: root.appendingPathComponent(descriptor.path)))
                     precondition(payload.id == descriptor.id && payload.version == descriptor.version)
                     let work = LibraryWork(id: descriptor.id, title: descriptor.title, author: descriptor.author,
                                            kind: descriptor.kind, level: descriptor.level, sections: payload.sections, links: payload.links)
                     let sequence = LibraryWorkLayout(work)
+                    let prepared = LibraryPreparedWork.prepare(work)!
+                    precondition(prepared.layout.rowIDs == sequence.rowIDs)
                     precondition(!sequence.paragraphs.isEmpty)
                     for block in sequence.paragraphs {
                         precondition(ids.insert(block.id).inserted && !block.arabic.isEmpty && !block.readingTt.isEmpty)
                         let display = block.displayText(script: .arabic, kind: work.kind)
+                        let cached = prepared.paragraphs[block.id]!
+                        precondition(cached.arabic == display && cached.cyrillic == block.displayText(script: .cyrillic, kind: work.kind))
+                        let references = prepared.words.references(blockID: block.id, paragraph: 0)
+                        if let linked = cached.linkedArabic {
+                            precondition(String(linked.characters) == display)
+                            precondition(Set(linked.runs.compactMap { $0.link }) == Set(references.map(\.url)))
+                        } else { precondition(references.isEmpty) }
                         let tokens = InlineWordTokens.ranges(in: display)
                         precondition(InlineWordTokens.ranges(in: block.arabic).map { String(block.arabic[$0]) }
                             == tokens.map { String(display[$0]) })
@@ -250,6 +319,7 @@ struct LibraryReadingRegression {
                     }
                     verify(sequence.outline)
                 }
+                print("BENCH: actual library preparation and parity checks \(prepareStarted.duration(to: .now))")
                 print("PASS: actual library \(library.version), \(library.works.count) works, \(ids.count) aligned paragraphs; source-order reader layout")
             }
         }
