@@ -23,6 +23,7 @@ struct DictionaryView: View {
             )
             .navigationTitle(Text("Сүзлек"))
             .navigationBarTitleDisplayMode(.inline)
+            .modifier(BookNavigationBackground())
             .toolbar {
                 #if compiler(>=6.2)
                 if #available(iOS 26.0, *) {

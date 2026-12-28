@@ -62,6 +62,7 @@ struct SettingsView: View {
                         .multilineTextAlignment(.center)
                     }
                 }
+                .modifier(BookNavigationBackground())
                 // Versions of app and docs
                 Text(
                 """
