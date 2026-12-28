@@ -59,15 +59,15 @@ struct QuizResultView: View {
                         Text("Хаталарны кабатларга").frame(maxWidth: .infinity)
                     }
                     .buttonBorderShape(.capsule)
-                    .modifier(QuizButtonStyle())
+                    .modifier(NeutralActionButtonStyle())
                     Button("Тәмамларга", action: onDone)
-                        .modifier(QuizButtonStyle())
+                        .modifier(NeutralActionButtonStyle())
                 } else {
                     Button(action: onDone) {
                         Text("Тәмамларга").frame(maxWidth: .infinity)
                     }
                     .buttonBorderShape(.capsule)
-                    .modifier(QuizButtonStyle())
+                    .modifier(NeutralActionButtonStyle())
                 }
             }
         })

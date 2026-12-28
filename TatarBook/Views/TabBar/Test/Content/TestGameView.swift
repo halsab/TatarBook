@@ -139,7 +139,7 @@ struct TestGameView: View {
                                         .labelStyle(.iconOnly)
                                 }
                                 .buttonBorderShape(.capsule)
-                                .modifier(QuizButtonStyle())
+                                .modifier(NeutralActionButtonStyle())
                                 .disabled(!vm.canGoBack)
                             }
                             Button {
@@ -148,7 +148,7 @@ struct TestGameView: View {
                                 Text(vm.advanceTitle).frame(maxWidth: .infinity)
                             }
                             .buttonBorderShape(.capsule)
-                            .modifier(QuizButtonStyle())
+                            .modifier(NeutralActionButtonStyle())
                             .disabled(!vm.canAdvance)
                         }
                     }

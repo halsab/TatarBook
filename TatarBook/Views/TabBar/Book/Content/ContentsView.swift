@@ -202,7 +202,8 @@ private struct LessonPracticeSection: View {
                     TestSelectionRowView(test: test)
                         .frame(minHeight: 44)
                 }
-                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .modifier(NeutralActionButtonStyle())
                 .accessibilityIdentifier("lesson.practice." + test.id)
             }
         }

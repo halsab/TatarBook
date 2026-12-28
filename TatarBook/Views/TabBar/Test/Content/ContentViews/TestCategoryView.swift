@@ -50,7 +50,7 @@ struct TestCategoryView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonBorderShape(.capsule)
-            .modifier(QuizButtonStyle())
+            .modifier(NeutralActionButtonStyle())
             .disabled(selected.isEmpty)
         })
     }
