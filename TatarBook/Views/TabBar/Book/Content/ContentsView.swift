@@ -13,6 +13,7 @@ struct ContentsView: View {
     @Environment(\.scenePhase) private var phase
     let place: ReadingPlace
     let query: String?
+    let anchor: BookFieldAnchor?
     @State private var scroll = ScrollPosition(edge: .top)
     @State private var frames: [String: CGRect] = [:]
     @State private var top: CGFloat = 0
@@ -25,7 +26,7 @@ struct ContentsView: View {
 
     private var searchTarget: BookFieldAnchor? {
         guard place.reveal == nil, let block = place.block else { return nil }
-        return reader.index.matchAnchor(block, query: query)
+        return anchor?.node == block ? anchor : reader.index.matchAnchor(block, query: query)
     }
 
     var body: some View {
@@ -109,7 +110,7 @@ struct ContentsView: View {
                     visited = true
                     if let id = place.reveal, let anchor = reader.index.revealAnchors[id],
                        let item = reader.index.reveal(at: anchor), item.id == id {
-                        detailDestination = .reveal(RevealDestination(item: item, block: place.revealBlock, query: query))
+                        detailDestination = .reveal(RevealDestination(item: item, block: place.revealBlock, query: query, anchor: self.anchor))
                     }
                 }
                 // Returning from another page records the current viewport, not
@@ -127,7 +128,7 @@ struct ContentsView: View {
             .sheet(item: $detailDestination) { destination in
                 switch destination {
                 case let .reveal(reveal):
-                    BookRevealSheet(item: reveal.item, block: reveal.block, query: reveal.query)
+                    BookRevealSheet(item: reveal.item, block: reveal.block, query: reveal.query, anchor: reveal.anchor)
                 case let .word(lookup):
                     WordLookupSheet(words: lookup.words)
                 }
@@ -136,7 +137,7 @@ struct ContentsView: View {
     }
 
     private func startPractice(_ test: Test) {
-        guard reader.path.last == .page(place, query: query) else { return }
+        guard reader.path.last == .page(place, query: query, anchor: anchor) else { return }
         save(useViewport: true)
         practiceReturnOffset = top
         moved = false
@@ -148,7 +149,7 @@ struct ContentsView: View {
 
     private func openReveal(_ item: BookIndex.RevealItem) {
         AppLog.reader.debug("reveal opened")
-        detailDestination = .reveal(RevealDestination(item: item, block: nil, query: nil))
+        detailDestination = .reveal(RevealDestination(item: item, block: nil, query: nil, anchor: nil))
     }
 
     private func openWordURL(_ url: URL) -> OpenURLAction.Result {
@@ -167,7 +168,7 @@ struct ContentsView: View {
     }
 
     private func save(useViewport: Bool = false) {
-        guard reader.path.last == .page(place, query: query) || reader.path.isEmpty else { return }
+        guard reader.path.last == .page(place, query: query, anchor: anchor) || reader.path.isEmpty else { return }
         guard !reader.index.children(of: place.chapter).isEmpty else { return }
         guard (moved || useViewport), !frames.isEmpty else {
             if place.viewportAnchor != nil || reader.index.children(of: place.chapter).contains(where: { $0.kind == .block }) {
@@ -361,6 +362,7 @@ private struct RevealDestination: Identifiable {
     let item: BookIndex.RevealItem
     let block: String?
     let query: String?
+    let anchor: BookFieldAnchor?
 
     var id: String { item.id }
 }
@@ -372,6 +374,7 @@ private struct BookRevealSheet: View {
     let item: BookIndex.RevealItem
     let block: String?
     let query: String?
+    let anchor: BookFieldAnchor?
 
     var body: some View {
         if horizontalSizeClass == .compact || verticalSizeClass == .compact {
@@ -388,7 +391,7 @@ private struct BookRevealSheet: View {
 
     private func navigation(alwaysScroll: Bool) -> some View {
         NavigationStack {
-            RevealDetail(item: item, block: block, query: query, alwaysScroll: alwaysScroll)
+            RevealDetail(item: item, block: block, query: query, anchor: anchor, alwaysScroll: alwaysScroll)
                 .navigationTitle(item.heading)
                 .navigationBarTitleDisplayMode(.inline)
                 .modifier(BookNavigationBackground())
@@ -405,13 +408,15 @@ private struct RevealDetail: View {
     let item: BookIndex.RevealItem
     let block: String?
     let query: String?
+    let anchor: BookFieldAnchor?
     var alwaysScroll = false
     @State private var scroll = ScrollPosition(edge: .top)
     @State private var targetRestored = false
     @Namespace private var space
 
     private var searchTarget: BookFieldAnchor? {
-        reader.index.matchAnchor(block ?? item.id, query: query)
+        let id = block ?? item.id
+        return anchor?.node == id ? anchor : reader.index.matchAnchor(id, query: query)
     }
 
     var body: some View {

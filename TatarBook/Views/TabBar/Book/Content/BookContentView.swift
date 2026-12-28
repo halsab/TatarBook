@@ -26,8 +26,8 @@ private struct ReaderNavigation: View {
             .modifier(BookToolbar(current: nil))
             .navigationDestination(for: BookRoute.self) { route in
                 switch route {
-                case let .page(place, query):
-                    ContentsView(place: place, query: query)
+                case let .page(place, query, anchor):
+                    ContentsView(place: place, query: query, anchor: anchor)
                         .modifier(BookToolbar(current: place.chapter))
                         .id(place)
                 case let .practice(test):

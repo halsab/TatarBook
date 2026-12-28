@@ -76,7 +76,7 @@ struct BookmarksPage: View {
 struct BookSearchPage: View {
     @Environment(BookViewModel.self) private var reader: BookViewModel
     let scope: String?
-    let select: (String, String) -> Void
+    let select: (String, String, BookFieldAnchor) -> Void
     @State private var input = ""
     @State private var hits: [BookSearchRow] = []
     @State private var applied: SearchRequest?
@@ -107,7 +107,7 @@ struct BookSearchPage: View {
 
     var body: some View {
         List(request == applied ? hits : []) { hit in
-            Button { select(hit.id, request.query) } label: {
+            Button { select(hit.id, request.query, hit.anchor) } label: {
                 VStack(alignment: .leading, spacing: 6) {
                     if !hit.path.isEmpty {
                         Text(verbatim: hit.path).font(.caption).foregroundStyle(.secondary)

@@ -32,7 +32,7 @@ struct ReadingPlace: Hashable, Codable {
 }
 
 enum BookRoute: Hashable {
-    case page(ReadingPlace, query: String? = nil)
+    case page(ReadingPlace, query: String? = nil, anchor: BookFieldAnchor? = nil)
     case practice(Test)
 }
 
@@ -473,6 +473,7 @@ struct BookSearchRow: Identifiable, Sendable {
     let title: String?
     let reveal: BookRevealKind?
     let excerpt: BookSearchExcerpt
+    let anchor: BookFieldAnchor
 }
 
 struct BookBookmarkRow: Sendable {
@@ -519,7 +520,7 @@ actor BookSearchStore {
             return BookSearchRow(id: hit.id, path: navigation.path(hit.id),
                                  title: heading == hit.text ? nil : heading,
                                  reveal: reveal.flatMap { navigation.nodes[$0]?.revealKind },
-                                 excerpt: BookSearchExcerpt(hit.text, query: query))
+                                 excerpt: BookSearchExcerpt(hit.text, query: query), anchor: hit.anchor)
         }
         AppLog.reader.debug("book search ready matches=\(rows.count) duration=\(AppLog.elapsed(since: start))")
         return rows
@@ -615,9 +616,9 @@ final class BookViewModel {
     }
 
     func step(from chapter: String, step: Int) {
-        guard case let .page(current, _)? = path.last, current.chapter == chapter,
+        guard case let .page(current, _, _)? = path.last, current.chapter == chapter,
               let next = index.neighbor(chapter, step: step), let target = index.place(next.id) else { return }
-        if path.count > 1, case let .page(prior, _) = path[path.count - 2],
+        if path.count > 1, case let .page(prior, _, _) = path[path.count - 2],
            prior.chapter == target.chapter {
             path.removeLast()
         } else {
@@ -627,7 +628,7 @@ final class BookViewModel {
 
     func selectOutline(_ id: String) {
         guard let target = index.place(id) else { return }
-        if case let .page(current, _)? = path.last, current.chapter == target.chapter {
+        if case let .page(current, _, _)? = path.last, current.chapter == target.chapter {
             // The chapter is already open. Change its route without extending Back history.
             path[path.count - 1] = .page(target)
         } else {
@@ -635,9 +636,9 @@ final class BookViewModel {
         }
     }
 
-    func open(_ id: String, query: String? = nil) {
+    func open(_ id: String, query: String? = nil, anchor: BookFieldAnchor? = nil) {
         guard let place = index.place(id) else { return }
-        path.append(.page(place, query: query))
+        path.append(.page(place, query: query, anchor: anchor))
     }
 }
 
