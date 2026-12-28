@@ -101,6 +101,24 @@ private struct SearchMatchRenderer: TextRenderer {
     }
 }
 
+// Only the reader page installs this environment. Shared ContentView
+// in quizzes and all other callers leave it nil, preventing answer leaks.
+struct InlineWordPresentation {
+    let index: InlineWordIndex
+    let color: Color
+}
+
+private struct InlineWordPresentationKey: EnvironmentKey {
+    static let defaultValue: InlineWordPresentation? = nil
+}
+
+extension EnvironmentValues {
+    var inlineWordPresentation: InlineWordPresentation? {
+        get { self[InlineWordPresentationKey.self] }
+        set { self[InlineWordPresentationKey.self] = newValue }
+    }
+}
+
 struct BookMatchText: View {
     @Environment(\.bookSearchMark) private var mark
     let value: String
