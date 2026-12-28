@@ -36,11 +36,13 @@ struct LibraryWorkPayload: Serializable {
 
     private static let arabicLetter = try? NSRegularExpression(pattern: #"(?=\p{L})\p{Arabic}"#)
     private static let cyrillicLetter = try? NSRegularExpression(pattern: #"(?=\p{L})\p{Cyrillic}"#)
+    private static let anyLetter = try? NSRegularExpression(pattern: #"\p{L}"#)
 
     func resolve(descriptor: LibraryWorkDescriptor, isReserved: (String) -> Bool, words: [String: Word]) throws -> LibraryWork {
         guard id == descriptor.id, version == descriptor.version else { throw CourseError.invalidContent }
         var ids = Set<String>()
         var paragraphs: [String: String] = [:]
+        var arabicLetters = 0, allLetters = 0
         func register(_ id: String) throws {
             guard Course.validID(id), !isReserved(id), ids.insert(id).inserted else { throw CourseError.invalidContent }
         }
@@ -60,9 +62,13 @@ struct LibraryWorkPayload: Serializable {
                           block.list == nil, block.hTable == nil, block.vTable == nil, block.rule == nil,
                           let text = block.text, text.usesArabicLayout, text.title == nil, text.footer == nil,
                           let texts = text.texts, texts.count == 1,
-                          Course.visible(texts[0]), isScript(texts[0], Self.arabicLetter), !isScript(texts[0], Self.cyrillicLetter),
+                          Course.visible(texts[0]), isScript(texts[0], Self.arabicLetter),
                           Course.visible(paragraph.readingTt), isScript(paragraph.readingTt, Self.cyrillicLetter),
                           !isScript(paragraph.readingTt, Self.arabicLetter) else { throw CourseError.invalidContent }
+                    // Original historical editions may quote Cyrillic or Latin words verbatim.
+                    let range = NSRange(texts[0].startIndex..<texts[0].endIndex, in: texts[0])
+                    arabicLetters += Self.arabicLetter?.numberOfMatches(in: texts[0], range: range) ?? 0
+                    allLetters += Self.anyLetter?.numberOfMatches(in: texts[0], range: range) ?? 0
                     try register(block.id)
                     paragraphs[block.id] = texts[0]
                 }
@@ -70,6 +76,7 @@ struct LibraryWorkPayload: Serializable {
             }
         }
         try visit(sections, root: true)
+        guard arabicLetters > allLetters - arabicLetters else { throw CourseError.invalidContent }
         var seen = Set<CourseLink>()
         var rangesByParagraph: [String: [Range<String.Index>]] = [:]
         for link in links {
