@@ -212,6 +212,25 @@ struct LibraryWorkLayout {
     }
 }
 
+/// The native navigation host can move or change size when its bars hide.
+/// Keep the reader positioned in the device viewport captured outside that
+/// host, in both dimensions, regardless of its changing local origin.
+struct LibraryReaderPlacement: Equatable {
+    let viewport: CGRect
+    let host: CGRect
+
+    var size: CGSize { viewport.size }
+    var center: CGPoint {
+        CGPoint(x: viewport.midX - host.minX, y: viewport.midY - host.minY)
+    }
+
+    var frameInWindow: CGRect {
+        CGRect(x: host.minX + center.x - size.width / 2,
+               y: host.minY + center.y - size.height / 2,
+               width: size.width, height: size.height)
+    }
+}
+
 /// Page numbers describe screens of rendered content, not character counts.
 struct LibraryPageCount: Equatable {
     static let layoutTolerance = 0.5

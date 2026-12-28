@@ -140,6 +140,23 @@ struct LibraryReadingRegression {
             precondition(before == after && before?.paragraphID == "p2")
         }
 
+        // A real native navigation container can reserve different amounts
+        // of safe area or move during a toolbar transition. Pinning the reader
+        // to the external device viewport compensates for either effect.
+        let portraitFrame = CGRect(x: 0, y: 59, width: 393, height: 759)
+        let landscapeFrame = CGRect(x: 59, y: 0, width: 734, height: 372)
+        for frame in [portraitFrame, landscapeFrame] {
+            let hiddenHost = frame
+            let visibleHost = CGRect(x: frame.minX, y: frame.minY + 44,
+                                     width: frame.width, height: frame.height - 93)
+            let transitionHost = CGRect(x: frame.minX, y: frame.minY + 17,
+                                        width: frame.width, height: frame.height - 39)
+            for host in [visibleHost, transitionHost, hiddenHost] {
+                let reader = LibraryReaderPlacement(viewport: frame, host: host)
+                precondition(reader.frameInWindow == frame && reader.size == frame.size)
+            }
+        }
+
         let suite = "library.reading.test." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
