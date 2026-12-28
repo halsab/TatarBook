@@ -118,6 +118,48 @@ struct GradingRegression {
         if CommandLine.arguments.count > 1 {
             let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
             let model = try JSONDecoder().decode(TestModel.self, from: data)
+            // The lesson footer and catalogue consume the same validated package and
+            // start the same engine. Verify single/multiple/absent links, a duplicate
+            // question+test link, and a complete learning attempt from a lesson.
+            let root = URL(fileURLWithPath: CommandLine.arguments[1]).deletingLastPathComponent()
+            let manifestURL = root.appendingPathComponent("manifest.json")
+            if FileManager.default.fileExists(atPath: manifestURL.path) {
+                let decoder = JSONDecoder()
+                let course = Course(manifest: try decoder.decode(Manifest.self, from: Data(contentsOf: manifestURL)),
+                    book: try decoder.decode(BookModel.self, from: Data(contentsOf: root.appendingPathComponent("book.json"))),
+                    tests: model,
+                    dictionary: try decoder.decode(DictionaryModel.self, from: Data(contentsOf: root.appendingPathComponent("dictionary.json"))))
+                try course.validate()
+                precondition(course.tests(linkedTo: "l006").map(\.id).contains("t001"))
+                let multiple = course.tests(linkedTo: "l008")
+                precondition(multiple.map(\.id).contains("t002") && multiple.filter { $0.id == "t003" }.count == 1)
+                precondition(course.tests(linkedTo: "l-c02").isEmpty)
+                precondition(course.tests(linkedTo: "nonexistent-lesson").isEmpty)
+                let selected = course.tests(linkedTo: "l006").first { $0.id == "t001" }!
+                let lessonGame = TestGameViewModel()
+                lessonGame.start(tests: [selected], mode: .learning)
+                precondition(!lessonGame.needsExitConfirmation)
+                if let round = lessonGame.round {
+                    lessonGame.select(optionID: round.options.first { !$0.isCorrect }!.id, visit: lessonGame.visitID)
+                    precondition(lessonGame.needsExitConfirmation && !lessonGame.hasRevealedAnswer)
+                    lessonGame.advance(visit: lessonGame.visitID)
+                    precondition(lessonGame.hasRevealedAnswer)
+                    lessonGame.advance(visit: lessonGame.visitID)
+                }
+                while !lessonGame.hasFinished, let round = lessonGame.round {
+                    lessonGame.select(optionID: round.correctOption!.id, visit: lessonGame.visitID)
+                    lessonGame.advance(visit: lessonGame.visitID)
+                    lessonGame.advance(visit: lessonGame.visitID)
+                }
+                precondition(lessonGame.hasFinished && lessonGame.mistakes.count == 1 && !lessonGame.needsExitConfirmation)
+                lessonGame.retryMistakes()
+                precondition(lessonGame.questionsCount == 1 && lessonGame.mode == .learning)
+                lessonGame.select(optionID: lessonGame.round!.correctOption!.id, visit: lessonGame.visitID)
+                lessonGame.advance(visit: lessonGame.visitID)
+                lessonGame.advance(visit: lessonGame.visitID)
+                precondition(lessonGame.hasFinished && lessonGame.score == 1)
+                print("PASS: lesson links, single test, multiple without duplicates, absent links, learning exit and retry")
+            }
             for category in Test.Category.allCases {
                 let groups = TestCatalogGroup.groups(model.content, category: category)
                 let expected = model.content.filter { $0.category == category }.map(\.id)
