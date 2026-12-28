@@ -185,10 +185,11 @@ struct Course {
                 try register(question.id, .question)
                 // Quiz sections use exactly the same ordinary block model, validation
                 // and global identity space as the textbook; never render reveals.
-                for blocks in [question.context, Optional(question.prompt), question.explanation].compactMap({ $0 }) {
+                for (blocks, allowWordAnchors) in [(question.context, true), (Optional(question.prompt), false), (question.explanation, false)] {
+                    guard let blocks else { continue }
                     guard !blocks.isEmpty, blocks.allSatisfy({ $0.kind == .block && $0.revealKind == nil && $0.revealFor == nil })
                     else { throw CourseError.invalidContent }
-                    try visit(blocks)
+                    try visit(blocks, allowWordAnchors: allowWordAnchors)
                 }
                 let options = question.options
                 guard options.count >= 2,

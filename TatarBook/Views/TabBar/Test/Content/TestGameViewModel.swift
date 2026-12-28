@@ -10,13 +10,6 @@ enum QuizMode: String, Hashable, CaseIterable {
         case .exam: "Тикшерү"
         }
     }
-
-    var description: String {
-        switch self {
-        case .learning: "Һәр җавапны аерым тикшер."
-        case .exam: "Нәтиҗәне тест тәмамлангач күр."
-        }
-    }
 }
 
 @MainActor

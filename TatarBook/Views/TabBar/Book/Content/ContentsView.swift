@@ -199,17 +199,11 @@ private struct LessonPracticeSection: View {
                 .font(.headline)
             ForEach(tests) { test in
                 Button { start(test) } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "checklist")
-                        TestSelectionRowView(test: test)
-                        Spacer(minLength: 4)
-                        Image(systemName: "chevron.forward")
-                            .font(.caption.weight(.semibold))
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .multilineTextAlignment(.leading)
+                    TestSelectionRowView(test: test)
+                        .frame(minHeight: 44)
                 }
-                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .modifier(NeutralActionButtonStyle())
                 .accessibilityIdentifier("lesson.practice." + test.id)
             }
         }

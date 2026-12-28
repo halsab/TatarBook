@@ -2,12 +2,10 @@ import SwiftUI
 
 enum TestRoute: Hashable {
     case category(Test.Category)
-    case mixed
     case session([Test], QuizMode)
 }
 
 struct TestView: View {
-
     @Environment(AppManager.self) private var appManager
     @State private var mode: QuizMode = .learning
     @State private var path: [TestRoute] = []
@@ -16,15 +14,30 @@ struct TestView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            TestContentView(tests: tests, mode: $mode)
+            TestContentView(tests: tests) { category in
+                guard path.isEmpty else { return }
+                path.append(.category(category))
+            }
             .navigationTitle("Тест")
             .navigationBarTitleDisplayMode(.inline)
+            .modifier(BookNavigationBackground())
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Режим", selection: $mode) {
+                            ForEach(QuizMode.allCases, id: \.self) { value in
+                                Text(value.title).tag(value)
+                            }
+                        }
+                    } label: {
+                        Text(mode.title)
+                    }
+                }
+            }
             .navigationDestination(for: TestRoute.self) { route in
                 switch route {
                 case let .category(category):
-                    TestCategoryView(tests: tests.filter { $0.category == category }, category: category, mode: $mode)
-                case .mixed:
-                    MixedTestSelectionView(tests: tests, mode: $mode, onStart: start)
+                    TestCategoryView(tests: tests.filter { $0.category == category }, category: category, onStart: start)
                 case let .session(selected, mode):
                     TestGameView(tests: selected, mode: mode)
                 }
@@ -33,8 +46,10 @@ struct TestView: View {
     }
 
     private func start(_ selection: [Test]) {
-        guard !selection.isEmpty else { return }
-        // Value snapshot: refreshing the package can't mutate a running attempt.
+        guard !selection.isEmpty, case let .category(category)? = path.last,
+              selection.allSatisfy({ $0.category == category }) else { return }
+        // A second rapid tap cannot append a duplicate session; the category
+        // must still be the current route. Value snapshot: refreshing the package can't mutate a running attempt.
         path.append(.session(selection, mode))
     }
 }
