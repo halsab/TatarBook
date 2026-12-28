@@ -231,6 +231,30 @@ struct LibraryReaderPlacement: Equatable {
     }
 }
 
+/// Content-only clearance derived from the native navigation host's safe
+/// reading frame. It is captured while the native bars are visible and stays
+/// constant when those bars hide, so no scroll origin or text layout changes.
+struct LibraryReadingClearance: Equatable {
+    let top: Double
+    let bottom: Double
+
+    static let zero = Self(top: 0, bottom: 0)
+
+    init(top: Double, bottom: Double) {
+        self.top = max(0, top)
+        self.bottom = max(0, bottom)
+    }
+
+    init(viewport: CGRect, safeHost: CGRect, innerTop: CGFloat = 0, innerBottom: CGFloat = 0) {
+        // The safe frame can already exclude the bar insets. Use whichever
+        // native measurement reports the obstruction; don't add it twice.
+        self.init(top: Double(max(safeHost.minY - viewport.minY, innerTop)),
+                  bottom: Double(max(viewport.maxY - safeHost.maxY, innerBottom)))
+    }
+
+    var hasBothBars: Bool { top > 0 && bottom > 0 }
+}
+
 /// Page numbers describe screens of rendered content, not character counts.
 struct LibraryPageCount: Equatable {
     static let layoutTolerance = 0.5
@@ -276,11 +300,12 @@ struct LibraryViewport: Equatable {
     }
     var pageCount: LibraryPageCount { pageCount(lastContentBottom: nil) }
 
-    func pageCount(lastContentBottom: Double?) -> LibraryPageCount {
-        // Only meaningful text counts, not trailing presentation padding.
-        // A work whose final row is fully visible on the first screen is 1 of 1.
-        let meaningfulOffset = lastContentBottom.map { max(0, $0 - visibleHeight) } ?? maxTop
-        return LibraryPageCount(top: top, maximumOffset: min(maxTop, meaningfulOffset),
+    func pageCount(firstContentTop: Double = 0, lastContentBottom: Double?) -> LibraryPageCount {
+        // Only meaningful text counts: neither leading clearance nor trailing
+        // scroll padding creates a phantom page.
+        let origin = max(0, firstContentTop)
+        let meaningfulOffset = lastContentBottom.map { max(0, $0 - origin - visibleHeight) } ?? maxTop
+        return LibraryPageCount(top: max(0, top - origin), maximumOffset: min(maxTop, meaningfulOffset),
                                 viewportHeight: visibleHeight)
     }
 
@@ -315,8 +340,11 @@ struct LibraryViewport: Equatable {
                                       headingID: entry.value.leadingParagraphID == nil ? nil : entry.key)
     }
 
-    func target(_ position: LibraryReadingPosition, extent: LibraryParagraphExtent) -> Double {
-        max(0, extent.top + extent.height * position.fraction - 8)
+    func target(_ position: LibraryReadingPosition, extent: LibraryParagraphExtent, isFirstRow: Bool = false) -> Double {
+        // A first-row address at the beginning is the actual scroll limit,
+        // not an offset that would skip the clearance above that row.
+        if isFirstRow, position.fraction == 0 { return 0 }
+        return max(0, extent.top + extent.height * position.fraction - 8)
     }
 }
 

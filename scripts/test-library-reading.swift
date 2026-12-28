@@ -157,6 +157,27 @@ struct LibraryReadingRegression {
             }
         }
 
+        let clearance = LibraryReadingClearance(viewport: portraitFrame,
+            safeHost: CGRect(x: portraitFrame.minX, y: portraitFrame.minY + 44,
+                             width: portraitFrame.width, height: portraitFrame.height - 93))
+        precondition(clearance.top == 44 && clearance.bottom == 49 && clearance.hasBothBars)
+        let insetReportedToo = LibraryReadingClearance(viewport: portraitFrame,
+            safeHost: CGRect(x: portraitFrame.minX, y: portraitFrame.minY + 44,
+                             width: portraitFrame.width, height: portraitFrame.height - 93),
+            innerTop: 44, innerBottom: 49)
+        precondition(insetReportedToo == clearance) // Don't double-count the native safe area.
+        let hiddenClearance = LibraryReadingClearance(viewport: portraitFrame, safeHost: portraitFrame)
+        precondition(!hiddenClearance.hasBothBars)
+        let first = LibraryParagraphExtent(top: clearance.top + 16, height: 100, revision: 1)
+        let start = LibraryReadingPosition(paragraphID: "first")
+        precondition(short.target(start, extent: first, isFirstRow: true) == 0)
+        // The extra scrollable top and bottom padding is not another page.
+        let paddedViewport = LibraryViewport(top: 0, maxTop: 100, visibleHeight: 640)
+        precondition(paddedViewport.pageCount(firstContentTop: 60, lastContentBottom: 700).total == 1)
+        let paddedEnd = LibraryViewport(top: 740, maxTop: 740, visibleHeight: 640)
+        precondition(paddedEnd.pageCount(firstContentTop: 60, lastContentBottom: 1340).total == 2)
+        precondition(paddedEnd.pageCount(firstContentTop: 60, lastContentBottom: 1340).current == 2)
+
         let suite = "library.reading.test." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
