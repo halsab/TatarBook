@@ -7,8 +7,24 @@
 
 import SwiftUI
 
+private struct PlainAnswerListsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var plainAnswerLists: Bool {
+        get { self[PlainAnswerListsKey.self] }
+        set { self[PlainAnswerListsKey.self] = newValue }
+    }
+}
+
 struct ListView: View {
+    @Environment(\.plainAnswerLists) private var plainAnswerLists
     let textContent: TextContent
+
+    private var isPlainAnswerList: Bool {
+        plainAnswerLists && textContent.usesOrderedList
+    }
     var body: some View {
         VStack(alignment: .leading) {
             if let title = textContent.title {
@@ -27,9 +43,13 @@ struct ListView: View {
                         bulletRows(texts)
                     }
                 }
-                .padding()
-                .frame(maxWidth: .infinity)
-                .overlay { Rectangle().strokeBorder(.tint, lineWidth: 1) }
+                .padding(.all, isPlainAnswerList ? 0 : nil)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay {
+                    if !isPlainAnswerList {
+                        Rectangle().strokeBorder(.tint, lineWidth: 1)
+                    }
+                }
             }
             
             if let footer = textContent.footer {
@@ -48,13 +68,13 @@ struct ListView: View {
                     Text(verbatim: "\(index + 1).")
                         .font(.system(.body, design: .serif).weight(.semibold))
                         .monospacedDigit()
-                        .foregroundStyle(.tint)
+                        .foregroundStyle(isPlainAnswerList ? AnyShapeStyle(Color.primary) : AnyShapeStyle(.tint))
                         .gridColumnAlignment(.trailing)
                     item(texts[index], index: index)
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if index != texts.count - 1 {
+                if !isPlainAnswerList && index != texts.count - 1 {
                     Divider()
                         .gridCellUnsizedAxes(.horizontal)
                 }
@@ -113,4 +133,15 @@ struct ListView: View {
     .tint(.indigo)
     .padding()
     .frame(width: 320)
+}
+
+#Preview("Plain self-check answers") {
+    ListView(textContent: TextContent(
+        title: nil,
+        texts: ["Беренче җавап.", "Икенче җавап: аңлатма һәм мисал."],
+        footer: nil, style: "ordered"
+    ))
+    .environment(\.plainAnswerLists, true)
+    .tint(.indigo)
+    .padding()
 }

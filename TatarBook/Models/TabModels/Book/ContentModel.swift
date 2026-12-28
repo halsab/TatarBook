@@ -68,7 +68,7 @@ enum BookRevealKind: String, Hashable {
     var label: String {
         switch self {
         case .answer: return "Җавап"
-        case .translation: return "Тәрҗемә"
+        case .translation: return "Укылышы"
         case .hint: return "Ярдәм"
         }
     }
