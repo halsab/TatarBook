@@ -87,7 +87,6 @@ private final class LibraryReaderTracking {
 struct LibraryReaderView: View {
     @Environment(AppManager.self) private var app
     @Environment(\.scenePhase) private var phase
-    @Environment(\.dismiss) private var dismiss
     let destination: LibraryReaderDestination
     @State private var preferences: LibraryReadingPreferences
     @State private var tracking: LibraryReaderTracking
@@ -121,33 +120,32 @@ struct LibraryReaderView: View {
     }
 
     var body: some View {
-        GeometryReader { geometry in
-            readingScroll(viewportHeight: geometry.size.height)
-                // Chrome is an overlay, not a navigation bar or safe-area inset.
-                // Its insertion, removal and animation never propose a new
-                // size to the reader or change its content coordinates.
-                .overlay(alignment: .top) {
-                    if controlsVisible {
-                        LibraryReaderHeader(title: destination.work.title, onClose: {
-                            persist()
-                            dismiss()
-                        })
-                        .padding(.horizontal)
-                        .padding(.vertical, 4)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                    }
+        GeometryReader { viewport in
+            let deviceFrame = viewport.frame(in: .global)
+            NavigationStack {
+                GeometryReader { host in
+                    let placement = LibraryReaderPlacement(viewport: deviceFrame, host: host.frame(in: .global))
+                    readingScroll(viewportHeight: placement.size.height)
+                        .frame(width: placement.size.width, height: placement.size.height)
+                        .position(placement.center)
                 }
-                .overlay(alignment: .bottom) {
-                    if controlsVisible {
-                        LibraryReaderControls(script: preferences.script, pages: tracking.pages,
-                                              hasOutline: !tracking.layout.outline.isEmpty,
-                                              onScript: switchScript,
-                                              onOutline: { activeSheet = .outline },
-                                              onSettings: { activeSheet = .settings })
-                        .padding(.horizontal)
-                        .padding(.vertical, 4)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
+                // Bars may contribute to the navigation host's safe area.
+                // Ignore that area and pin the reader itself to the original
+                // device viewport outside NavigationStack: both its dimensions
+                // and window position stay fixed during native bar animation.
+                .ignoresSafeArea(.container, edges: .vertical)
+                .navigationTitle(Text(verbatim: destination.work.title))
+                .navigationBarTitleDisplayMode(.inline)
+                .navigationBarBackButtonHidden(true)
+                .modifier(BookNavigationBackground())
+                .toolbarVisibility(controlsVisible ? .visible : .hidden, for: .navigationBar, .bottomBar)
+                .toolbar {
+                    LibraryReaderToolbar(script: preferences.script, pages: tracking.pages,
+                                         hasOutline: !tracking.layout.outline.isEmpty,
+                                         onClose: persist,
+                                         onScript: switchScript,
+                                         onOutline: { activeSheet = .outline },
+                                         onSettings: { activeSheet = .settings })
                 }
                 .sheet(item: $activeSheet, onDismiss: jumpToSection) { sheet in
                     switch sheet {
@@ -166,6 +164,7 @@ struct LibraryReaderView: View {
                         WordLookupSheet(words: lookup.words)
                     }
                 }
+            }
         }
         .onChange(of: phase) { _, value in if value != .active { persist() } }
         .onDisappear { pendingPageTap?.cancel(); persist() }
@@ -340,8 +339,8 @@ struct LibraryReaderView: View {
     }
 
     private func toggleControls() {
-        // Only overlay visibility changes. In particular, do not invalidate
-        // text geometry, revision, or the scroll position for this action.
+        // The native toolbar transition leaves the reader's explicit window
+        // frame unchanged. Never invalidate the source anchor on a chrome tap.
         withAnimation(AppMotion.change) { controlsVisible.toggle() }
     }
 
