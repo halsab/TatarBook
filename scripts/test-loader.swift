@@ -8,16 +8,22 @@ struct LoaderRegression {
 
     private actor Transport {
         let archive: CourseArchive
+        let workFiles: [String: Data]
+        let delayed: Set<String>
         var failures: [String: [Failure]]
         var calls: [String] = []
+        var completed: [String] = []
 
-        init(_ archive: CourseArchive, failures: [String: [Failure]] = [:]) {
+        init(_ archive: CourseArchive, workFiles: [String: Data] = [:], failures: [String: [Failure]] = [:], delayed: Set<String> = []) {
             self.archive = archive
+            self.workFiles = workFiles
             self.failures = failures
+            self.delayed = delayed
         }
 
-        func fetch(_ path: String) throws -> Data {
+        func fetch(_ path: String) async throws -> Data {
             calls.append(path)
+            if delayed.contains(path) { try await Task.sleep(for: .seconds(1)) }
             if var queue = failures[path], !queue.isEmpty {
                 let error = queue.removeFirst()
                 failures[path] = queue
@@ -27,7 +33,10 @@ struct LoaderRegression {
                 case .corrupt: return Data("invalid".utf8)
                 }
             }
-            return path == "manifest.json" ? try JSONEncoder().encode(archive.manifest) : archive.files[path]!
+            if path == "manifest.json" { return try JSONEncoder().encode(archive.manifest) }
+            guard let data = archive.files[path] ?? workFiles[path] else { throw CourseHTTPError(status: 404) }
+            completed.append(path)
+            return data
         }
     }
 
@@ -108,52 +117,124 @@ struct LoaderRegression {
         check(await cancellation.calls == ["manifest.json"], "cancellation retried")
         check(await cancelLoader.cachedCourse() == nil, "cancelled data installed")
 
-        if let library = loaded.library, let entry = manifest.file(.library) {
+        if let library = loaded.library, let entry = manifest.file(.library), let descriptor = library.works.first {
+            let workFiles = try Dictionary(uniqueKeysWithValues: library.works.map { ($0.path, try Data(contentsOf: root.appendingPathComponent($0.path))) })
             // Old production/cache has no library descriptor. Installing a new
-            // course downloads only its new library file, reusing verified core bytes.
+            // course downloads only its small catalogue, never any work body.
             let core = manifest.files.filter { $0.name != .library }
             let parts = manifest.version.split(separator: ".").compactMap { Int($0) }
             precondition(parts.count == 3 && parts[2] > 0)
             let previous = Manifest(schemaVersion: 1, version: "\(parts[0]).\(parts[1]).\(parts[2] - 1)", files: core)
             let oldArchive = CourseArchive(manifest: previous, files: archive.files.filter { $0.key != entry.path })
             check(try oldArchive.validated().library == nil, "old optional library absent incorrectly rejected")
-            let partialTransport = Transport(archive)
+            let partialTransport = Transport(archive, workFiles: workFiles)
             let partial = loader("library-addition", partialTransport)
             _ = try partial.store.install(oldArchive)
             let added = try await partial.update()
-            check(added.library == library, "library addition was not published")
-            check(await partialTransport.calls == ["manifest.json", entry.path], "core payload redownloaded on library addition")
-            check(try partial.store.read().validated().library == library, "library not persisted atomically")
+            check(added.library == library, "library catalogue addition was not published")
+            check(await partialTransport.calls == ["manifest.json", entry.path], "core payload redownloaded or work body eagerly downloaded")
+            check(try partial.store.read().validated().library == library, "catalogue not persisted atomically")
+
+            let opened = try await partial.loadLibraryWork(descriptor, course: added)
+            check(opened.id == descriptor.id && !opened.sections.isEmpty, "tapped exact work not resolved")
+            check(await partialTransport.calls == ["manifest.json", entry.path, descriptor.path], "wrong work payload downloaded")
+            check(try await partial.loadLibraryWork(descriptor, course: added) == opened, "same hash cache did not reopen")
+            check(await partialTransport.calls.count == 3, "cached work redownloaded")
+            let offlineTransport = Transport(archive)
+            let offline = loader("library-addition", offlineTransport)
+            check(try await offline.loadLibraryWork(descriptor, course: added) == opened, "exact work not reusable offline after restart")
+            check(await offlineTransport.calls.isEmpty, "offline cache tried network")
+            #if DEBUG
+            let otherSource = CourseLoader(source: .dev, directory: tmp.appendingPathComponent("library-addition"), fetch: { try await offlineTransport.fetch($0) })
+            do { _ = try await otherSource.loadLibraryWork(descriptor, course: added); preconditionFailure("cross-source cache reuse") }
+            catch let e as CourseHTTPError { check(e.status == 404, "wrong cross-source cache rejection") }
+            #endif
 
             let brokenLibrary = Transport(archive, failures: [entry.path: [.corrupt, .corrupt]])
             let broken = loader("library-corrupt", brokenLibrary)
             _ = try broken.store.install(oldArchive)
-            do { _ = try await broken.update(); preconditionFailure("accepted corrupt library") }
+            do { _ = try await broken.update(); preconditionFailure("accepted corrupt library catalogue") }
             catch CourseError.invalidDownload {}
-            check(await broken.cachedCourse()?.manifest == previous, "corrupt library replaced usable core cache")
-            check(try broken.store.read().validated().library == nil, "corrupt library partially installed")
+            check(await broken.cachedCourse()?.manifest == previous, "corrupt catalogue replaced usable core cache")
+            check(try broken.store.read().validated().library == nil, "corrupt catalogue partially installed")
 
-            let missingLibrary = Transport(archive, failures: [entry.path: [.http(404)]])
-            let missing = loader("library-missing", missingLibrary)
-            _ = try missing.store.install(oldArchive)
-            do { _ = try await missing.update(); preconditionFailure("accepted missing library") }
-            catch let e as CourseHTTPError { check(e.status == 404, "wrong library HTTP error") }
-            check(await missing.cachedCourse()?.manifest == previous, "missing library damaged installed core cache")
-
-            // A library-only update retains all three independently hashed core files.
-            let libraryParts = library.version.split(separator: ".").compactMap { Int($0) }
-            let nextLibrary = LibraryModel(version: "\(libraryParts[0]).\(libraryParts[1]).\(libraryParts[2] + 1)", works: library.works, links: library.links)
+            // Independent catalogue/work versions. Old hash stays readable,
+            // but must not be used when the newly selected descriptor changed.
+            func next(_ version: String) -> String {
+                let p = version.split(separator: ".").compactMap { Int($0) }
+                return "\(p[0]).\(p[1]).\(p[2] + 1)"
+            }
+            let payload = try JSONDecoder().decode(LibraryWorkPayload.self, from: workFiles[descriptor.path]!)
+            let revised = LibraryWorkPayload(id: payload.id, version: next(payload.version), sections: payload.sections, links: payload.links)
+            let revisedBytes = try JSONEncoder().encode(revised)
+            let revisedHash = CourseArchive.checksum(revisedBytes)
+            let newDescriptor = LibraryWorkDescriptor(id: descriptor.id, title: descriptor.title, author: descriptor.author,
+                kind: descriptor.kind, level: descriptor.level, version: revised.version,
+                path: "library/works/\(descriptor.id)/\(revisedHash).json", sha256: revisedHash)
+            let nextLibrary = LibraryModel(version: next(library.version), works: library.works.map { $0.id == descriptor.id ? newDescriptor : $0 })
             let nextBytes = try JSONEncoder().encode(nextLibrary)
-            let nextVersion = "\(parts[0]).\(parts[1]).\(parts[2] + 1)"
+            let nextVersion = next(manifest.version)
             let updatedEntry = Manifest.File(name: .library, path: entry.path, version: nextLibrary.version, sha256: CourseArchive.checksum(nextBytes))
             let nextManifest = Manifest(schemaVersion: 1, version: nextVersion, files: manifest.files.map { $0.name == .library ? updatedEntry : $0 })
-            var nextFiles = archive.files
-            nextFiles[entry.path] = nextBytes
-            let changedTransport = Transport(CourseArchive(manifest: nextManifest, files: nextFiles))
-            let changed = loader("library-only", changedTransport)
-            _ = try changed.store.install(archive)
-            check(try await changed.update().library == nextLibrary, "independent library update failed")
-            check(await changedTransport.calls == ["manifest.json", entry.path], "unchanged core payload downloaded")
+            var nextFiles = archive.files; nextFiles[entry.path] = nextBytes
+            let nextArchive = CourseArchive(manifest: nextManifest, files: nextFiles)
+            let missingNewBody = Transport(nextArchive, workFiles: workFiles)
+            let updatedLoader = loader("library-addition", missingNewBody)
+            let updated = try await updatedLoader.update()
+            check(updated.library == nextLibrary, "independent catalogue update failed")
+            check(await missingNewBody.calls == ["manifest.json", entry.path], "unchanged core or work body downloaded during update")
+            do { _ = try await updatedLoader.loadLibraryWork(newDescriptor, course: updated); preconditionFailure("silently used old body for updated descriptor") }
+            catch let e as CourseHTTPError { check(e.status == 404, "wrong unavailable work error") }
+            check(await missingNewBody.calls.last == newDescriptor.path, "updated work did not request exact immutable path")
+            check(try await updatedLoader.loadLibraryWork(descriptor, course: added) == opened, "older visible catalogue lost exact cached work")
+            var revisedFiles = workFiles; revisedFiles[newDescriptor.path] = revisedBytes
+            let revisedTransport = Transport(nextArchive, workFiles: revisedFiles)
+            let revisedLoader = loader("library-addition", revisedTransport)
+            check(try await revisedLoader.loadLibraryWork(newDescriptor, course: updated).id == descriptor.id, "new body unavailable")
+            check(await revisedTransport.calls == [newDescriptor.path], "new body required unrelated fetch")
+
+            let corrupted = Transport(archive, workFiles: workFiles, failures: [descriptor.path: [.corrupt, .corrupt]])
+            let corrupt = loader("work-corrupt", corrupted)
+            do { _ = try await corrupt.loadLibraryWork(descriptor, course: added); preconditionFailure("accepted corrupt work") }
+            catch CourseError.invalidDownload {}
+            check(await corrupted.calls == [descriptor.path, descriptor.path], "work hash recovery not bounded")
+            let clean = Transport(archive, workFiles: workFiles)
+            let cleanRetry = loader("work-corrupt", clean)
+            check(try await cleanRetry.loadLibraryWork(descriptor, course: added) == opened, "explicit work retry failed")
+            check(await clean.calls == [descriptor.path], "corrupt work was cached")
+
+            // Two concurrent consumers of the same hash share one transfer.
+            // Cancelling one consumer must return before transfer completion and
+            // must not cancel the other consumer's work.
+            let shared = Transport(archive, workFiles: workFiles, delayed: [descriptor.path])
+            let dedup = loader("work-dedup", shared)
+            let first = Task { try await dedup.loadLibraryWork(descriptor, course: added) }
+            let second = Task { try await dedup.loadLibraryWork(descriptor, course: added) }
+            for _ in 0..<100 {
+                if !(await shared.calls).isEmpty { break }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            try await Task.sleep(for: .milliseconds(100))
+            first.cancel()
+            do { _ = try await first.value; preconditionFailure("cancelled reader opened work") }
+            catch is CancellationError {}
+            check(await shared.completed.isEmpty, "cancelled waiter did not return promptly")
+            check(try await second.value == opened, "cancelling one reader cancelled the shared transfer")
+            check(await shared.calls == [descriptor.path], "simultaneous work requests did not deduplicate")
+
+            let lonely = Transport(archive, workFiles: workFiles, delayed: [descriptor.path])
+            let canceled = loader("work-cancel", lonely)
+            let pending = Task { try await canceled.loadLibraryWork(descriptor, course: added) }
+            for _ in 0..<100 {
+                if !(await lonely.calls).isEmpty { break }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            pending.cancel()
+            do { _ = try await pending.value; preconditionFailure("last cancelled reader opened work") }
+            catch is CancellationError {}
+            check(try await canceled.loadLibraryWork(descriptor, course: added) == opened, "work retry after cancellation failed")
+            check(await lonely.calls == [descriptor.path, descriptor.path], "cancelled transfer published a body or prevented retry")
+
             let removedManifest = Manifest(schemaVersion: 1, version: nextVersion, files: core)
             let removed = Transport(CourseArchive(manifest: removedManifest, files: oldArchive.files))
             let noDrop = loader("library-drop", removed)
@@ -161,7 +242,7 @@ struct LoaderRegression {
             do { _ = try await noDrop.update(); preconditionFailure("accepted dropped library descriptor") }
             catch CourseError.staleVersion {}
             check(await noDrop.cachedCourse()?.library == library, "descriptor removal lost library")
-            print("PASS: optional library addition, independent update, hash reuse and atomic rejection")
+            print("PASS: lightweight catalogue only, immutable on-demand work, exact offline/source cache, separate versions, bounded retry, dedup and cancellation")
         }
 
         if CommandLine.arguments.contains("--live") {
