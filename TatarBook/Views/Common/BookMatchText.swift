@@ -121,12 +121,20 @@ extension EnvironmentValues {
 
 struct BookMatchText: View {
     @Environment(\.bookSearchMark) private var mark
+    @Environment(\.bookFieldNode) private var node
+    @Environment(\.inlineWordPresentation) private var words
     let value: String
     var verbatim = false
+    var paragraph: Int? = nil
 
     var body: some View {
-        if let mark, let highlighted = markedText(query: mark.query) {
-            highlighted.textRenderer(SearchMatchRenderer(strength: mark.strength))
+        let linked = linkedText()
+        if let mark, let highlighted = markedText(query: mark.query,
+                attributed: linked ?? BookSearch.displayed(value, verbatim: verbatim)) {
+            (linked != nil ? highlighted.underline(false) : highlighted)
+                .textRenderer(SearchMatchRenderer(strength: mark.strength))
+        } else if let linked {
+            Text(linked).underline(false)
         } else if verbatim {
             Text(verbatim: value)
         } else {
@@ -134,9 +142,31 @@ struct BookMatchText: View {
         }
     }
 
-    private func markedText(query: String) -> Text? {
-        // Preserve inline Markdown and the exact old-script Unicode characters.
-        let attributed = BookSearch.displayed(value, verbatim: verbatim)
+    private func linkedText() -> AttributedString? {
+        guard verbatim, let node, let paragraph, let words else { return nil }
+        let references = words.index.references(blockID: node, paragraph: paragraph)
+        guard !references.isEmpty else { return nil }
+        let ranges = InlineWordTokens.ranges(in: value)
+        var attributed = AttributedString(value)
+        var linked = false
+        for reference in references {
+            guard let range = InlineWordTokens.exactRange(surface: reference.surface,
+                    token: reference.anchor.token, in: value, ranges: ranges),
+                  let start = AttributedString.Index(range.lowerBound, within: attributed),
+                  let end = AttributedString.Index(range.upperBound, within: attributed)
+            else { continue }
+            // Native link runs preserve Arabic shaping and multiline layout;
+            // this is the same text, not an array of buttons or a rewritten string.
+            attributed[start..<end].link = reference.url
+            attributed[start..<end].foregroundColor = words.color
+            linked = true
+        }
+        return linked ? attributed : nil
+    }
+
+    private func markedText(query: String, attributed: AttributedString) -> Text? {
+        // Preserve inline Markdown, native word links and original Unicode.
+        // Search only adds its transient background to the matching runs.
         let plain = String(attributed.characters)
         let matches = BookSearch.matches(query, in: plain)
         guard !matches.isEmpty else { return nil }
