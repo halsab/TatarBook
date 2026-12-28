@@ -6,10 +6,13 @@ struct AnswerRowView: View {
     let isRevealed: Bool
     let onSelect: () -> Void
 
-    private var feedback: Color? {
-        guard isRevealed else { return isSelected ? .accentColor : nil }
-        if option.isCorrect { return .green }
-        return isSelected ? .red : nil
+    private var isMarked: Bool { isSelected || (isRevealed && option.isCorrect) }
+
+    private var feedback: AnyShapeStyle {
+        if isRevealed && option.isCorrect { return AnyShapeStyle(Color.green) }
+        if isRevealed && isSelected { return AnyShapeStyle(Color.red) }
+        if isSelected { return AnyShapeStyle(.tint) }
+        return AnyShapeStyle(Color.secondary)
     }
 
     private var symbol: String {
@@ -44,7 +47,7 @@ struct AnswerRowView: View {
         return HStack(spacing: 12) {
             Image(systemName: symbol)
                 .font(.body.weight(.medium))
-                .foregroundStyle(feedback ?? Color.secondary)
+                .foregroundStyle(feedback)
                 .accessibilityHidden(true)
 
             TextView(textContent: option.content, verbatim: true, scriptAwareLines: true)
@@ -54,9 +57,9 @@ struct AnswerRowView: View {
         }
         .padding()
         .frame(maxWidth: .infinity, minHeight: 44)
-        .background(feedback?.opacity(0.15) ?? Color.secondary.opacity(0.12), in: shape)
+        .background(feedback.opacity(isMarked ? 0.15 : 0.12), in: shape)
         .overlay {
-            shape.strokeBorder(feedback?.opacity(0.45) ?? Color.secondary.opacity(0.15), lineWidth: 1)
+            shape.strokeBorder(feedback.opacity(isMarked ? 0.45 : 0.15), lineWidth: 1)
         }
         .contentShape(shape)
         .accessibilityElement(children: .combine)
