@@ -1,6 +1,8 @@
+import Foundation
 import Observation
-import OSLog
+#if canImport(SwiftUI)
 import SwiftUI
+#endif
 
 @MainActor
 @Observable
@@ -16,8 +18,10 @@ final class AppManager {
         didSet { defaults.set(scheme.rawValue, forKey: "storedColorScheme") }
     }
 
+    #if canImport(SwiftUI)
     var tintColor: Color { tint.color }
     var colorScheme: ColorScheme? { scheme.mode }
+    #endif
     var updateFailed: Bool { updateFailure != nil }
 
     private let defaults: UserDefaults
@@ -28,7 +32,6 @@ final class AppManager {
     @ObservationIgnored private var continuesOutsideSettings = false
     @ObservationIgnored private var loaders: [ReadingDataSource: CourseLoader] = [:]
     @ObservationIgnored private var generation = UUID()
-    private static let log = Logger(subsystem: "com.tatar.imlyakitap", category: "course")
 
     init(defaults: UserDefaults = .standard,
          makeLoader: @escaping (ReadingDataSource) -> CourseLoader = { CourseLoader(source: $0) }) {
@@ -41,6 +44,9 @@ final class AppManager {
         #endif
         tint = defaults.string(forKey: "storedTintColor").flatMap(TintColor.init(rawValue:)) ?? .blue
         scheme = defaults.string(forKey: "storedColorScheme").flatMap(AppColorScheme.init(rawValue:)) ?? .system
+        #if DEBUG
+        AppDebugLog.event("app", "initialized Debug source=\(source.rawValue) sourceStored=\(defaults.string(forKey: "course.source") != nil)")
+        #endif
     }
 
     func readingVersion(for type: FileType) -> String {
@@ -52,15 +58,24 @@ final class AppManager {
     func startOnce() {
         guard !started else { return }
         started = true
+        #if DEBUG
+        AppDebugLog.event("app", "cold launch source=\(source.rawValue)")
+        #endif
         beginUpdate(continuesOutsideSettings: true)
     }
 
     func setSettingsVisible(_ id: UUID, _ visible: Bool) {
         if visible {
             guard settingsWindows.insert(id).inserted else { return }
+            #if DEBUG
+            AppDebugLog.event("app", "Settings opened; update requested")
+            #endif
             beginUpdate(continuesOutsideSettings: false)
         } else {
             guard settingsWindows.remove(id) != nil else { return }
+            #if DEBUG
+            AppDebugLog.event("app", "Settings closed")
+            #endif
             if settingsWindows.isEmpty && !continuesOutsideSettings { cancelUpdate() }
         }
     }
@@ -68,11 +83,17 @@ final class AppManager {
     func updateConfig() {
         // Explicit retry is available on the initial loading screen or in Settings.
         guard course == nil || !settingsWindows.isEmpty else { return }
+        #if DEBUG
+        AppDebugLog.event("app", "manual update requested; hasCourse=\(course != nil)")
+        #endif
         beginUpdate(continuesOutsideSettings: course == nil)
     }
 
     private func cancelUpdate() {
         request?.cancel()
+        #if DEBUG
+        AppDebugLog.event("app", "update cancelled")
+        #endif
         generation = UUID()
         request = nil
         continuesOutsideSettings = false
@@ -81,6 +102,9 @@ final class AppManager {
 
     private func beginUpdate(continuesOutsideSettings: Bool) {
         guard !isLoading else { return }
+        #if DEBUG
+        AppDebugLog.event("app", "begin update source=\(source.rawValue) hasCourse=\(course != nil) cold=\(continuesOutsideSettings)")
+        #endif
         self.continuesOutsideSettings = continuesOutsideSettings
         isLoading = true
         updateFailure = nil
@@ -92,6 +116,9 @@ final class AppManager {
             guard let self, self.generation == token, !Task.isCancelled else { return }
             if let cached, self.course?.manifest != cached.manifest {
                 self.course = cached
+                #if DEBUG
+                AppDebugLog.event("app", "present cached package=\(cached.manifest.version)")
+                #endif
             }
             do {
                 let next = try await loader.update()
@@ -102,6 +129,13 @@ final class AppManager {
                 if (self.course == nil || !self.settingsWindows.isEmpty),
                    self.course?.manifest != next.manifest {
                     self.course = next
+                    #if DEBUG
+                    AppDebugLog.event("app", "present installed package=\(next.manifest.version)")
+                    #endif
+                } else {
+                    #if DEBUG
+                    AppDebugLog.event("app", "installed package=\(next.manifest.version); visible snapshot unchanged")
+                    #endif
                 }
             } catch {
                 guard self.generation == token, !Task.isCancelled else { return }
@@ -112,11 +146,16 @@ final class AppManager {
                 }
                 let failure = UpdateFailure(error)
                 self.updateFailure = failure
-                Self.log.error("Course update failed: \(failure.rawValue, privacy: .public)")
+                #if DEBUG
+                AppDebugLog.event("app", "update failed source=\(self.source.rawValue) category=\(failure.rawValue) hasCourse=\(self.course != nil) error=\(AppDebugLog.error(error))")
+                #endif
             }
             self.continuesOutsideSettings = false
             self.isLoading = false
             self.request = nil
+            #if DEBUG
+            AppDebugLog.event("app", "update finished hasCourse=\(self.course != nil) failed=\(self.updateFailed)")
+            #endif
         }
     }
 
@@ -127,6 +166,7 @@ final class AppManager {
         cancelUpdate()
         course = nil
         source = next
+        AppDebugLog.event("app", "source changed to \(next.rawValue)")
         defaults.set(next.rawValue, forKey: "course.source")
         beginUpdate(continuesOutsideSettings: true)
     }
@@ -163,6 +203,7 @@ final class AppManager {
             }
         }
 
+        #if canImport(SwiftUI)
         var color: Color {
             switch self {
             case .cyan: return .cyan
@@ -172,6 +213,7 @@ final class AppManager {
             case .monochrome: return .primary
             }
         }
+        #endif
     }
 
     enum AppColorScheme: String, CaseIterable, Identifiable {
@@ -186,6 +228,7 @@ final class AppManager {
             }
         }
 
+        #if canImport(SwiftUI)
         var mode: ColorScheme? {
             switch self {
             case .dark: return .dark
@@ -193,5 +236,6 @@ final class AppManager {
             case .system: return nil
             }
         }
+        #endif
     }
 }

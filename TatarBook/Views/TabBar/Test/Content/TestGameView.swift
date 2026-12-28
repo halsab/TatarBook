@@ -43,7 +43,18 @@ struct TestGameView: View {
         } message: {
             Text("Бу омтылыштагы җаваплар сакланмаячак.")
         }
-        .onAppear { vm.start(tests: tests, mode: mode) }
+        .onAppear {
+            #if DEBUG
+            AppDebugLog.event("quiz", "session opened mode=\(mode.rawValue) tests=\(tests.count) questions=\(tests.reduce(0) { $0 + $1.questions.count })")
+            #endif
+            vm.start(tests: tests, mode: mode)
+        }
+        #if DEBUG
+        .onChange(of: vm.hasFinished) { _, finished in
+            AppDebugLog.event("quiz", finished ? "session completed" : "retry started")
+        }
+        .onDisappear { AppDebugLog.event("quiz", "session closed") }
+        #endif
     }
 
     private func questionScreen(_ round: TestGameViewModel.Round) -> some View {
