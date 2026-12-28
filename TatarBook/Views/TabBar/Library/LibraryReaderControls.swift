@@ -7,6 +7,7 @@ struct LibraryReaderControls: View {
     let onScript: () -> Void
     let onOutline: () -> Void
     let onSettings: () -> Void
+    @Namespace private var toolGroup
 
     var body: some View {
         #if compiler(>=6.2)
@@ -27,21 +28,37 @@ struct LibraryReaderControls: View {
             HStack {
                 scriptButton
                 Spacer(minLength: 12)
-                HStack(spacing: 0) {
-                    AppActionButton(action: onOutline) {
-                        Image(systemName: "list.bullet")
-                    }
-                    .accessibilityLabel("Эчтәлек")
-                    .disabled(!hasOutline)
-                    AppActionButton(action: onSettings) {
-                        Image(systemName: "gearshape")
-                    }
-                    .accessibilityLabel("Көйләү")
-                }
+                groupedTools
             }
             .buttonBorderShape(.capsule)
             progressPill
         }
+    }
+
+    private var outlineButton: some View {
+        AppActionButton(action: onOutline) { Image(systemName: "list.bullet") }
+            .accessibilityLabel("Эчтәлек")
+            .disabled(!hasOutline)
+    }
+
+    private var settingsButton: some View {
+        AppActionButton(action: onSettings) { Image(systemName: "gearshape") }
+            .accessibilityLabel("Көйләү")
+    }
+
+    @ViewBuilder private var groupedTools: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            HStack(spacing: 0) {
+                outlineButton.glassEffectUnion(id: "reader-tools", namespace: toolGroup)
+                settingsButton.glassEffectUnion(id: "reader-tools", namespace: toolGroup)
+            }
+        } else {
+            HStack(spacing: 0) { outlineButton; settingsButton }
+        }
+        #else
+        HStack(spacing: 0) { outlineButton; settingsButton }
+        #endif
     }
 
     private var scriptButton: some View {

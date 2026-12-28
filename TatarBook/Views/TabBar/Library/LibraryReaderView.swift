@@ -46,7 +46,7 @@ private final class LibraryReaderTracking {
 
     func setViewport(_ value: LibraryViewport) {
         viewport = value
-        if visibleHeight != value.visibleHeight { visibleHeight = value.visibleHeight }
+        if abs(visibleHeight - value.visibleHeight) > 0.5 { visibleHeight = value.visibleHeight }
     }
 
     func updateAddress(revision: Int) {
@@ -199,14 +199,14 @@ struct LibraryReaderView: View {
             if let target = tracking.requestedY {
                 if abs(viewport.top - min(target, viewport.maxTop)) <= 2 {
                     tracking.finishRestore()
-                } else if old.maxTop != viewport.maxTop || old.visibleHeight != viewport.visibleHeight {
+                } else if abs(old.maxTop - viewport.maxTop) > 1 || abs(old.visibleHeight - viewport.visibleHeight) > 1 {
                     // A safe-area or content-size change may have clamped the
                     // first request; retry the same logical target after layout.
                     scroll.scrollTo(y: CGFloat(target))
                 }
             } else if tracking.pending != nil {
                 applyRestore()
-            } else if !tracking.userScrolling, old.visibleHeight > 0, old.visibleHeight != viewport.visibleHeight {
+            } else if !tracking.userScrolling, old.visibleHeight > 0, abs(old.visibleHeight - viewport.visibleHeight) > 1 {
                 // Rotation, window resizing or completion of a native safe-area
                 // transition can change the viewport independently of content.
                 // Re-anchor to the saved source position, not old screen pixels.
