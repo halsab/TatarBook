@@ -2,11 +2,13 @@ import SwiftUI
 
 struct BookView: View {
     @Environment(AppManager.self) private var app
+    @State private var readers = BookReaderStorage()
 
     var body: some View {
-        if let course = app.course {
-            BookContentView(book: course.book, source: app.source.rawValue)
-                .id(app.source.rawValue + ":" + course.book.version)
+        if let course = app.course, let file = course.manifest.file(.book) {
+            let key = BookSearchKey(source: app.source.rawValue, sha256: file.sha256)
+            BookContentView(reader: readers.reader(for: key, book: course.book))
+                .id(key)
         } else {
             ScaledProgressView()
         }
@@ -49,7 +51,7 @@ struct BookToolbar: ViewModifier {
 
     private enum SheetDestination {
         case outline(String)
-        case result(String, query: String?)
+        case result(String, query: String?, anchor: BookFieldAnchor?)
     }
 
     func body(content: Content) -> some View {
@@ -92,8 +94,8 @@ struct BookToolbar: ViewModifier {
                     .presentationDragIndicator(.visible)
                 case .search:
                     NavigationStack {
-                        BookSearchPage(scope: current) { id, query in
-                            close(with: .result(id, query: query))
+                        BookSearchPage(scope: current) { id, query, anchor in
+                            close(with: .result(id, query: query, anchor: anchor))
                         }
                         .toolbar { ToolbarItem(placement: .topBarTrailing) { BookSheetCloseButton() } }
                     }
@@ -102,7 +104,7 @@ struct BookToolbar: ViewModifier {
                 case .bookmarks:
                     NavigationStack {
                         BookmarksPage { id in
-                            close(with: .result(id, query: nil))
+                            close(with: .result(id, query: nil, anchor: nil))
                         }
                         .toolbar { ToolbarItem(placement: .topBarTrailing) { BookSheetCloseButton() } }
                     }
@@ -123,8 +125,8 @@ struct BookToolbar: ViewModifier {
         switch selection {
         case let .outline(id):
             if id != current { reader.selectOutline(id) }
-        case let .result(id, query):
-            reader.open(id, query: query)
+        case let .result(id, query, anchor):
+            reader.open(id, query: query, anchor: anchor)
         }
     }
 

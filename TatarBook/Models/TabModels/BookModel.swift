@@ -14,7 +14,7 @@ struct BookModel: Serializable {
 }
 
 struct CourseLink: Serializable {
-    enum Kind: String, Codable { case chapter, block, test, question, word }
+    enum Kind: String, Codable, Sendable { case chapter, block, test, question, word }
     let from: String
     let to: String
     let kind: Kind
@@ -106,7 +106,7 @@ enum InlineWordTokens {
 
 // An address can own several authored entries; the source order determines
 // display order. Never infer additional entries from a spelling at runtime.
-struct InlineWordReference: Identifiable {
+struct InlineWordReference: Identifiable, Sendable {
     let blockID: String
     let anchor: CourseLink.WordAnchor
     let surface: String
@@ -129,8 +129,8 @@ struct InlineWordReference: Identifiable {
     var id: URL { url }
 }
 
-struct InlineWordIndex {
-    private struct Field: Hashable {
+struct InlineWordIndex: Sendable {
+    private struct Field: Hashable, Sendable {
         let blockID: String
         let paragraph: Int
     }
