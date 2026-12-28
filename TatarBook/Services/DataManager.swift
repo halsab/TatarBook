@@ -115,3 +115,33 @@ struct CourseStore {
         #endif
     }
 }
+
+/// Downloaded immutable work bytes are separate from the small course archive.
+/// Source and verified content hash are the only cache address components.
+struct LibraryWorkStore {
+    private let directory: URL
+
+    init(source: ReadingDataSource, directory: URL) {
+        self.directory = directory.appendingPathComponent("library-" + source.rawValue, isDirectory: true)
+    }
+
+    func read(_ descriptor: LibraryWorkDescriptor) throws -> Data {
+        try descriptor.validate()
+        return try Data(contentsOf: directory.appendingPathComponent(descriptor.sha256 + ".json"))
+    }
+
+    func install(_ data: Data, descriptor: LibraryWorkDescriptor) throws {
+        try descriptor.validate()
+        guard CourseArchive.checksum(data) == descriptor.sha256 else { throw CourseError.invalidDownload }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try data.write(to: directory.appendingPathComponent(descriptor.sha256 + ".json"), options: .atomic)
+            #if !os(Linux)
+            var folder = directory
+            var attributes = URLResourceValues()
+            attributes.isExcludedFromBackup = true
+            try? folder.setResourceValues(attributes)
+            #endif
+        } catch { throw CourseError.storage }
+    }
+}
