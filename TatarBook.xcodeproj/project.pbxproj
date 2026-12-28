@@ -18,7 +18,6 @@
 		5F4DFC862848F736004890C4 /* DictionaryContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4DFC852848F736004890C4 /* DictionaryContentView.swift */; };
 		5F4DFC882849034E004890C4 /* TestContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4DFC872849034E004890C4 /* TestContentView.swift */; };
 		80EF0C9F67765E6587F84EF9 /* TestCategoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B06E153C082D553D8983B1E2 /* TestCategoryView.swift */; };
-		612F9B99F7F15AFEA5076D68 /* MixedTestSelectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06C63F8319465494ADA4CDD5 /* MixedTestSelectionView.swift */; };
 		5F4DFC8A28493F56004890C4 /* BookContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4DFC8928493F56004890C4 /* BookContentView.swift */; };
 		5F4DFC8D284949CA004890C4 /* TintColorPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4DFC8C284949CA004890C4 /* TintColorPicker.swift */; };
 		5F4DFC8F284949D7004890C4 /* ColorSchemePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F4DFC8E284949D7004890C4 /* ColorSchemePicker.swift */; };
@@ -76,7 +75,6 @@
 		5F4DFC852848F736004890C4 /* DictionaryContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictionaryContentView.swift; sourceTree = "<group>"; };
 		5F4DFC872849034E004890C4 /* TestContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestContentView.swift; sourceTree = "<group>"; };
 		B06E153C082D553D8983B1E2 /* TestCategoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestCategoryView.swift; sourceTree = "<group>"; };
-		06C63F8319465494ADA4CDD5 /* MixedTestSelectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MixedTestSelectionView.swift; sourceTree = "<group>"; };
 		5F4DFC8928493F56004890C4 /* BookContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookContentView.swift; sourceTree = "<group>"; };
 		5F4DFC8C284949CA004890C4 /* TintColorPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TintColorPicker.swift; sourceTree = "<group>"; };
 		5F4DFC8E284949D7004890C4 /* ColorSchemePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorSchemePicker.swift; sourceTree = "<group>"; };
@@ -314,7 +312,6 @@
 			children = (
 				5F4DFC872849034E004890C4 /* TestContentView.swift */,
 				B06E153C082D553D8983B1E2 /* TestCategoryView.swift */,
-				06C63F8319465494ADA4CDD5 /* MixedTestSelectionView.swift */,
 				5FA5FB7227F59FFF003F2ECE /* AnswerRowView.swift */,
 				5F4DFC6E2846C452004890C4 /* TestSelectionRowView.swift */,
 			);
@@ -530,7 +527,6 @@
 				5F7AB88D283F9F31003608B0 /* BookModel.swift in Sources */,
 				5F4DFC882849034E004890C4 /* TestContentView.swift in Sources */,
 				80EF0C9F67765E6587F84EF9 /* TestCategoryView.swift in Sources */,
-				612F9B99F7F15AFEA5076D68 /* MixedTestSelectionView.swift in Sources */,
 				5FF2736A27EBB8860075A855 /* ContentView.swift in Sources */,
 				5FF2737227ECC8FE0075A855 /* ListView.swift in Sources */,
 				5F7AB887283E7D87003608B0 /* DataManager.swift in Sources */,
