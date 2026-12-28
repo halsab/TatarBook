@@ -20,6 +20,7 @@ struct ContentsView: View {
     @State private var moved = false
     @State private var visited = false
     @State private var detailDestination: ReaderDetailDestination?
+    @State private var practiceReturnOffset: CGFloat?
     @Namespace private var space
 
     private var searchTarget: BookFieldAnchor? {
@@ -54,6 +55,12 @@ struct ContentsView: View {
                                 Color.clear.preference(key: BlockFrames.self,
                                     value: [item.id: geo.frame(in: .named(space))])
                             }
+                        }
+                    }
+                    if page.inSequence, let course = app.course, course.book.version == reader.bookVersion {
+                        let tests = course.tests(linkedTo: page.id)
+                        if !tests.isEmpty {
+                            LessonPracticeSection(tests: tests, start: startPractice)
                         }
                     }
                 }
@@ -106,7 +113,12 @@ struct ContentsView: View {
                 }
                 // Returning from another page records the current viewport, not
                 // the old navigation entry point or the page just left.
-                save(useViewport: returning)
+                if let offset = practiceReturnOffset {
+                    practiceReturnOffset = nil
+                    scroll.scrollTo(y: offset)
+                } else {
+                    save(useViewport: returning)
+                }
             }
             .onDisappear {
                 if moved { save(); moved = false }
@@ -120,6 +132,16 @@ struct ContentsView: View {
                 }
             }
         }
+    }
+
+    private func startPractice(_ test: Test) {
+        guard reader.path.last == .page(place, query: query) else { return }
+        save(useViewport: true)
+        practiceReturnOffset = top
+        moved = false
+        // A value snapshot uses the same game as the catalogue and is not
+        // replaced by a later data refresh. Popping leaves the lesson mounted.
+        reader.path.append(.practice(test))
     }
 
     private func openReveal(_ item: BookIndex.RevealItem) {
@@ -152,6 +174,34 @@ struct ContentsView: View {
         if let visible = reader.index.visiblePlace(chapter: place.chapter, top: top, frames: frames) {
             reader.remember(visible)
         }
+    }
+}
+
+private struct LessonPracticeSection: View {
+    let tests: [Test]
+    let start: (Test) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Күнегүләр")
+                .font(.headline)
+            ForEach(tests) { test in
+                Button { start(test) } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "checklist")
+                        TestSelectionRowView(test: test)
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.forward")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .multilineTextAlignment(.leading)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("lesson.practice." + test.id)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

@@ -44,6 +44,8 @@ private struct ReaderNavigation: View {
                     ContentsView(place: place, query: query)
                         .modifier(BookToolbar(current: place.chapter))
                         .id(place)
+                case let .practice(test):
+                    TestGameView(tests: [test], mode: .learning)
                 }
             }
         }
