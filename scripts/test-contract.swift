@@ -40,6 +40,23 @@ struct CourseContractRegression {
                   index.attributedParagraph(raw, blockID: "unlinked", paragraph: 0) == nil
             else { throw FixtureError.mismatch("Inline link runs changed text or word identity") }
         }
+        if id == "inline-word-quiz-context-valid" {
+            let index = InlineWordIndex(course.book.links)
+            guard let question = course.tests.content.first?.questions.first,
+                  let context = question.context?.first,
+                  let raw = context.text?.texts?.first else {
+                throw FixtureError.mismatch("Missing quiz context fixture")
+            }
+            let refs = index.references(blockID: context.id, paragraph: 0)
+            guard refs.map(\.anchor.token) == [0, 3, 4],
+                  refs[0].wordIDs == ["w2", "w1"],
+                  course.words(for: refs[0])?.map(\.id) == ["w2", "w1"],
+                  let attributed = index.attributedParagraph(raw, blockID: context.id, paragraph: 0),
+                  String(attributed.characters).utf8.elementsEqual(raw.utf8),
+                  attributed.runs.compactMap(\.link) == refs.map(\.url),
+                  question.prompt.allSatisfy({ index.references(blockID: $0.id, paragraph: 0).isEmpty })
+            else { throw FixtureError.mismatch("Quiz context native link-run or scope") }
+        }
         if id == "inline-word-exact-graphemes" {
             guard let paragraph = course.book.content.first?.contents?.first?.text?.texts?[1]
             else { throw FixtureError.mismatch("Missing Unicode paragraph") }
