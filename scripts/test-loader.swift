@@ -44,7 +44,45 @@ struct LoaderRegression {
         precondition(condition, message)
     }
 
+    private static func checkLogging() {
+        var messages = 0
+        var errors = 0
+        var levels = 0
+        var conditions = 0
+        func message() -> String { messages += 1; return "logging evaluation probe" }
+        func error() -> Error { errors += 1; return CourseHTTPError(status: 503) }
+        func level() -> AppLog.Level { levels += 1; return .warning }
+        func condition() -> Bool { conditions += 1; return true }
+        AppLog.app.debug(message())
+        AppLog.app.error(message(), error: error())
+        AppLog.app.log(level(), message(), error: error(), when: condition())
+        AppLog.app.notice(message(), when: false)
+        #if DEBUG
+        check(messages == 3 && errors == 2 && levels == 1 && conditions == 1, "Debug logging did not evaluate each enabled argument exactly once")
+        check(AppLog.startTime() != nil, "Debug diagnostics lost elapsed timing")
+        struct Key: CodingKey {
+            let stringValue: String
+            let intValue: Int?
+            init(stringValue: String) { self.stringValue = stringValue; intValue = nil }
+            init(intValue: Int) { self.intValue = intValue; stringValue = String(intValue) }
+        }
+        let unsafe = DecodingError.keyNotFound(Key(stringValue: "PRIVATE_DYNAMIC_KEY"),
+            DecodingError.Context(codingPath: [Key(stringValue: "sections"), Key(intValue: 3)],
+                                  debugDescription: "PRIVATE_SOURCE_TEXT"))
+        check(AppLog.sanitizedError(unsafe) == "DecodingError.keyNotFound at sections.3.<key>", "decoder leaked dynamic key or content")
+        let privateError = NSError(domain: "PRIVATE_ERROR_DOMAIN", code: 23, userInfo: [NSLocalizedDescriptionKey: "PRIVATE_ERROR_TEXT"])
+        check(AppLog.sanitizedError(privateError) == "NSError code=23", "NSError leaked domain or content")
+        check(AppLog.sanitizedError(CourseHTTPError(status: 503)) == "HTTP 503", "lost HTTP status")
+        check(AppLog.fileName("manifest.json") == "manifest.json" && AppLog.fileName("library/works/private-title/secret.json") == "library work" && AppLog.fileName("/private/file") == "<file>", "logging leaked a private path")
+        #else
+        check(messages == 0 && errors == 0 && levels == 0 && conditions == 0, "Release evaluated diagnostics")
+        check(AppLog.startTime() == nil, "Release still reads a diagnostic clock")
+        #endif
+        print("PASS: logging levels, lazy arguments and sanitized diagnostics")
+    }
+
     static func main() async throws {
+        checkLogging()
         let root = URL(fileURLWithPath: CommandLine.arguments[1])
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: tmp) }
