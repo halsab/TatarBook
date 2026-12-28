@@ -31,6 +31,14 @@ struct WordLookupSheet: View {
     }
 }
 
+#Preview("Single translation · compact") {
+    WordLookupSheet(words: [
+        Word(id: "example-1", tatar: "чират", oldTatar: "نَوبت", ru: ["очередь", "черёд"],
+             explanationTt: "Бер-бер артлы башкарыла торган эштәге чират.", readingTt: "нәүбәт")
+    ])
+    .preferredColorScheme(.dark)
+}
+
 #Preview("Dictionary rows") {
     WordLookupSheet(words: [
         Word(id: "example-1", tatar: "чират", oldTatar: "نَوبت", ru: ["очередь", "черёд"],
