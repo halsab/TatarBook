@@ -72,6 +72,12 @@ struct Course {
         wordsByID = Dictionary(dictionary.content.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
+    func words(for reference: InlineWordReference) -> [Word]? {
+        let words = reference.wordIDs.compactMap { wordsByID[$0] }
+        guard !words.isEmpty, words.count == reference.wordIDs.count else { return nil }
+        return words
+    }
+
     private static func displayKey(_ value: String) -> String {
         let visible = String(String.UnicodeScalarView(value.precomposedStringWithCanonicalMapping.unicodeScalars.filter {
             !$0.properties.isDefaultIgnorableCodePoint &&

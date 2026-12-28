@@ -132,10 +132,9 @@ struct ContentsView: View {
         guard url.scheme == InlineWordReference.scheme else { return .systemAction }
         guard detailDestination == nil,
               let reference = reader.index.inlineWords.reference(for: url),
-              let course = app.course, course.book.version == reader.bookVersion
+              let course = app.course, course.book.version == reader.bookVersion,
+              let words = course.words(for: reference)
         else { return .discarded }
-        let words = reference.wordIDs.compactMap { course.wordsByID[$0] }
-        guard !words.isEmpty, words.count == reference.wordIDs.count else { return .discarded }
         detailDestination = .word(WordLookupDestination(reference: reference, words: words))
         return .handled
     }
