@@ -292,11 +292,17 @@ struct BookOutline: View {
 
 struct BookSheetCloseButton: View {
     @Environment(\.dismiss) private var dismiss
+    var onClose: () -> Void = {}
+
+    private func close() {
+        onClose()
+        dismiss()
+    }
 
     var body: some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            Button(role: .close) { dismiss() }
+            Button(role: .close) { close() }
                 .accessibilityLabel("Ябарга")
         } else {
             legacyCloseButton
@@ -307,7 +313,7 @@ struct BookSheetCloseButton: View {
     }
 
     private var legacyCloseButton: some View {
-        Button("Ябарга", systemImage: "xmark") { dismiss() }
+        Button("Ябарга", systemImage: "xmark", action: close)
             .labelStyle(.iconOnly)
     }
 }

@@ -118,6 +118,7 @@ struct LibraryParagraphExtent: Equatable {
 struct LibraryViewport: Equatable {
     var top = 0.0
     var maxTop = 0.0
+    var visibleHeight = 0.0
 
     var atEnd: Bool { top >= maxTop - 1 }
 
