@@ -1,77 +1,81 @@
-//
-//  DictionaryViewModel.swift
-//  TatarBook
-//
-//  Created by Ha Sab on 25.03.2022.
-//
-
-import SwiftUI
-import Combine
+import Observation
 import Foundation
 
-class DictionaryViewModel: ObservableObject {
-    
-    @Published var model: DictionaryModel = DictionaryModel(version: "", content: [])
-    @Published var currentVersion: String = ""
-    @Published var filteredWords: [Word] = []
-    @Published var searchQuery = ""
-    @Published var isLoading = false
-    @Published var needData = false
-    
-    private var words: [IndexedWord] = []
-
-    private struct IndexedWord {
-        let word: Word
-        let forms: [String]
-
-        init(_ word: Word) {
-            self.word = word
-            forms = word.indexedSearchForms
+@MainActor
+@Observable
+final class DictionaryViewModel {
+    private(set) var filteredWords: [Word] = []
+    private(set) var isSearching = false
+    var searchQuery = "" {
+        didSet {
+            if searchQuery != oldValue { filter() }
         }
     }
 
-    private func filter(_ query: String) {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            filteredWords = words.map(\.word)
+    @ObservationIgnored private var index: DictionarySearchIndex?
+    @ObservationIgnored private var indexTask: Task<Void, Never>?
+    @ObservationIgnored private var searchTask: Task<Void, Never>?
+    @ObservationIgnored private var indexGeneration = UUID()
+    @ObservationIgnored private var searchGeneration = UUID()
+    @ObservationIgnored private var lastRequestedQuery: DictionarySearchQuery?
+
+    deinit {
+        indexTask?.cancel()
+        searchTask?.cancel()
+    }
+
+    func setWords(_ content: [Word]) {
+        indexTask?.cancel()
+        searchTask?.cancel()
+        let generation = UUID()
+        indexGeneration = generation
+        searchGeneration = UUID()
+        lastRequestedQuery = nil
+        index = nil
+        isSearching = !content.isEmpty
+        filteredWords = []
+        guard !content.isEmpty else { return }
+
+        indexTask = Task.detached(priority: .userInitiated) { [weak self] in
+            guard let prepared = DictionarySearchIndex.prepare(content, isCancelled: { Task.isCancelled }),
+                  !Task.isCancelled else { return }
+            await self?.install(prepared, generation: generation)
+        }
+    }
+
+    private func install(_ prepared: DictionarySearchIndex, generation: UUID) {
+        guard generation == indexGeneration else { return }
+        index = prepared
+        filter()
+    }
+
+    private func filter() {
+        guard let index else { return }
+        let query = DictionarySearchQuery(searchQuery)
+        guard query != lastRequestedQuery else { return }
+        lastRequestedQuery = query
+        searchTask?.cancel()
+        let generation = UUID()
+        searchGeneration = generation
+
+        if query == .all {
+            filteredWords = index.words
+            isSearching = false
             return
         }
 
-        let form = Word.searchForm(trimmed)
-        filteredWords = form.isEmpty ? [] : words.compactMap { entry in
-            entry.forms.contains(where: { $0.contains(form) }) ? entry.word : nil
+        isSearching = true
+        filteredWords = []
+        searchTask = Task.detached(priority: .userInitiated) { [weak self] in
+            guard let matches = index.matches(query: query, isCancelled: { Task.isCancelled }),
+                  !Task.isCancelled else { return }
+            await self?.publish(matches, generation: generation)
         }
     }
-    private var cancellabels: Set<AnyCancellable> = []
-    
-    init() {
-        model = DataManager.shared.getLocalFile(type: .dictionary) ?? DictionaryModel(version: "", content: [])
-        $model
-            .sink { [unowned self] sinkModel in
-                words = sinkModel.content
-                    .sorted { $0.tatar.lowercased() < $1.tatar.lowercased() }
-                    .map(IndexedWord.init)
-                needData = words.isEmpty
-                filter(searchQuery)
-                currentVersion = sinkModel.version
-            }
-            .store(in: &cancellabels)
-        $searchQuery
-            .sink(receiveValue: { [unowned self] searchQueryValue in
-                filter(searchQueryValue)
-            })
-            .store(in: &cancellabels)
-    }
-    
-    func update() {
-        isLoading = true
-        NetworkManager.shared.getModel(of: .dictionary) { [weak self] (model: DictionaryModel?) in
-            DispatchQueue.main.async {
-                self?.isLoading = false
-                if let model = model {
-                    self?.model = model
-                }
-            }
-        }
+
+    private func publish(_ matches: [Word], generation: UUID) {
+        guard generation == searchGeneration else { return }
+        filteredWords = matches
+        isSearching = false
     }
 }

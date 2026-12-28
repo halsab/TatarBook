@@ -1,79 +1,44 @@
-//
-//  TestView.swift
-//  TatarBook
-//
-//  Created by halsab on 28.03.2022.
-//
-
 import SwiftUI
 
+enum TestRoute: Hashable {
+    case category(Test.Category)
+    case mixed
+    case session([Test], QuizMode)
+}
+
 struct TestView: View {
-    
-    @EnvironmentObject var appManager: AppManager
-    @StateObject private var vm: TestViewModel
-    let session: ReadingDataSession
 
-    init(session: ReadingDataSession = ReadingDataSession(source: .prod)) {
-        self.session = session
-        _vm = StateObject(wrappedValue: TestViewModel(session: session))
-    }
-    
+    @Environment(AppManager.self) private var appManager
+    @State private var mode: QuizMode = .learning
+    @State private var path: [TestRoute] = []
+
+    private var tests: [Test] { appManager.course?.tests.content ?? [] }
+
     var body: some View {
-            NavigationView {
-                MainContentView(
-                    isLoading: $vm.isLoading,
-                    showReloadButton: $vm.needData,
-                    contentView: AnyView(
-                        TestContentView(
-                            tests: $vm.tests,
-                            selectedTests: $vm.selectedTests
-                        )
-                    )
-                ) {
-                    updateIfNeed()
+        NavigationStack(path: $path) {
+            TestContentView(tests: tests, mode: $mode)
+            .navigationTitle("Тест")
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: TestRoute.self) { route in
+                switch route {
+                case let .category(category):
+                    TestCategoryView(tests: tests.filter { $0.category == category }, category: category, mode: $mode)
+                case .mixed:
+                    MixedTestSelectionView(tests: tests, mode: $mode, onStart: start)
+                case let .session(selected, mode):
+                    TestGameView(tests: selected, mode: mode)
                 }
-                .navigationTitle(Text("Тест"))
-                .navigationBarTitleDisplayMode(.inline)
-            }
-            .navigationViewStyle(.stack)
-            .onAppear {
-                updateIfNeed()
-            }
-        .onChange(of: appManager.readingVersion(for: .test)) { _ in updateIfNeed() }
-        #if DEBUG
-        .safeAreaInset(edge: .bottom) {
-            if session.source == .dev && (vm.devLoadFailed || appManager.devConfigFailed) {
-                VStack(spacing: 4) {
-                    Text("Dev: мәгълүматны йөкләп булмады.")
-                        .font(.footnote)
-                    Button("Кабатларга") {
-                        if appManager.devConfigFailed {
-                            appManager.refreshDevReadingConfig()
-                        }
-                        if vm.devLoadFailed { updateIfNeed() }
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .background(.regularMaterial)
             }
         }
-        #endif
     }
 
-    private func updateIfNeed() {
-        appManager.updateReadingFileIfNeed(.test, session: session, currentVersion: vm.currentVersion,
-                                           isNoInfo: vm.needData) { expectedVersion in
-            vm.update(expectedVersion: expectedVersion) {
-                let version = appManager.readingVersion(for: .test)
-                return version.isEmpty ? nil : version
-            }
-        }
+    private func start(_ selection: [Test]) {
+        guard !selection.isEmpty else { return }
+        // Value snapshot: refreshing the package can't mutate a running attempt.
+        path.append(.session(selection, mode))
     }
 }
 
-struct TestView_Previews: PreviewProvider {
-    static var previews: some View {
-        TestView()
-    }
+#Preview {
+    TestView().environment(AppManager())
 }

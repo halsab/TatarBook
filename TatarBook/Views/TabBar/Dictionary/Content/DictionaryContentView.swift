@@ -1,31 +1,30 @@
-//
-//  DictionaryContentView.swift
-//  TatarBook
-//
-//  Created by halsab on 02.06.2022.
-//
-
 import SwiftUI
 
 struct DictionaryContentView: View {
-    @Binding var filteredWords: [Word]
+    let filteredWords: [Word]
     @Binding var searchQuery: String
+    let isSearching: Bool
+
     var body: some View {
-        List {
-            ForEach(filteredWords, id: \.self) { word in
-                WordView(word: word)
+        List(filteredWords) { word in
+            WordView(word: word)
+        }
+        .listStyle(.plain)
+        .overlay {
+            if filteredWords.isEmpty {
+                if isSearching {
+                    ProgressView()
+                } else if !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    ContentUnavailableView.search(text: searchQuery)
+                } else {
+                    ContentUnavailableView("Әлегә сүзләр юк", systemImage: "book.closed")
+                }
             }
         }
-        .id(UUID())
-        .listStyle(.plain)
-        .searchable(text: $searchQuery, prompt: Text("Сүзне яза башлагыз...")) {}
+        .searchable(text: $searchQuery, prompt: Text("Сүзне яза башлагыз..."))
     }
 }
 
-struct DictionaryContentView_Previews: PreviewProvider {
-    @State private static var words: [Word] = []
-    @State private static var query: String = ""
-    static var previews: some View {
-        DictionaryContentView(filteredWords: $words, searchQuery: $query)
-    }
+#Preview {
+    DictionaryContentView(filteredWords: [], searchQuery: .constant(""), isSearching: false)
 }

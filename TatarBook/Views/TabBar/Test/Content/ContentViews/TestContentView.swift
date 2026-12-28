@@ -1,58 +1,59 @@
-//
-//  TestContentView.swift
-//  TatarBook
-//
-//  Created by halsab on 02.06.2022.
-//
-
 import SwiftUI
 
 struct TestContentView: View {
-    @Binding var tests: [Test]
-    @Binding var selectedTests: Set<Test>
+    let tests: [Test]
+    @Binding var mode: QuizMode
+
     var body: some View {
         if tests.isEmpty {
             ContentUnavailableView("Әлегә тестлар юк", systemImage: "list.number")
         } else {
-            testList
-        }
-    }
-
-    private var testList: some View {
-        VStack {
-            Text("Узарга теләгән тестларны сайлагыз")
-                .font(.system(.body, design: .serif))
-                .foregroundColor(.secondary)
-            ScrollView {
-                ForEach(tests, id: \.self) { test in
-                    TestSelectionRowView(selectedTests: $selectedTests, test: test)
-                        .padding(.horizontal)
-                        .padding(.top, 8)
+            List {
+                TestModeSection(mode: $mode)
+                Section("Юнәлешләр") {
+                    ForEach(Test.Category.allCases, id: \.self) { category in
+                        let selection = tests.filter { $0.category == category }
+                        if !selection.isEmpty {
+                            NavigationLink(value: TestRoute.category(category)) {
+                                Label {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(category.title).font(.headline)
+                                        Text("\(selection.count) тест")
+                                            .font(.subheadline)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                } icon: {
+                                    Image(systemName: category.symbol).foregroundStyle(.tint)
+                                }
+                            }
+                        }
+                    }
                 }
-            }
-            Spacer()
-            if !selectedTests.isEmpty {
-                NavigationLink {
-                    TestGameView(tests: selectedTests)
-                } label: {
-                    Text(.init("Тестны башларга (\(selectedTests.count)/\(tests.count))"))
-                        .font(.system(.title3, design: .serif))
-                        .bold()
-                        .frame(maxWidth: .infinity)
-                        .padding(8)
+                Section {
+                    NavigationLink(value: TestRoute.mixed) {
+                        Label("Катнаш тест", systemImage: "checklist")
+                    }
+                } footer: {
+                    Text("Берничә теманы үзең сайла.")
                 }
-                .buttonStyle(BorderedButtonStyle())
-                .padding([.horizontal, .bottom])
-                .padding(.top, 8)
             }
         }
     }
 }
 
-struct TestContentView_Previews: PreviewProvider {
-    @State private static var tests: [Test] = []
-    @State private static var selectedTests: Set<Test> = []
-    static var previews: some View {
-        TestContentView(tests: $tests, selectedTests: $selectedTests)
+struct TestModeSection: View {
+    @Binding var mode: QuizMode
+
+    var body: some View {
+        Section {
+            Picker("Режим", selection: $mode) {
+                ForEach(QuizMode.allCases, id: \.self) { value in
+                    Text(value.title).tag(value)
+                }
+            }
+            .pickerStyle(.segmented)
+        } footer: {
+            Text(mode.description)
+        }
     }
 }

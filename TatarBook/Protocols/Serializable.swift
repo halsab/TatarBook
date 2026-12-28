@@ -1,18 +1,9 @@
-//
-//  Serializable.swift
-//  TatarBook
-//
-//  Created by Ha Sab on 23.03.2022.
-//
+protocol Serializable: Codable, Hashable {}
 
-import Foundation
-
-protocol Serializable: Identifiable, Codable, Hashable {
-    var id: UUID? { get }
-}
-
-extension Serializable {
-    var id: UUID? {
-        UUID()
+// An optional wire field may be omitted, but an explicitly supplied value must
+// have its declared type. In particular, JSON null is not an omitted field.
+extension KeyedDecodingContainer {
+    func decodePresent<T: Decodable>(_ type: T.Type, forKey key: Key) throws -> T? {
+        contains(key) ? try decode(type, forKey: key) : nil
     }
 }

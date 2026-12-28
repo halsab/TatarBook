@@ -1,59 +1,507 @@
-//
-//  BookViewModel.swift
-//  TatarBook
-//
-//  Created by Ha Sab on 23.03.2022.
-//
-
-import SwiftUI
+import CoreGraphics
+import Foundation
 import Combine
+import Observation
 
-class BookViewModel: ObservableObject {
-    
-    @Published var model: BookModel
-    @Published var contents: [ContentModel] = []
-    @Published var currentVersion: String = ""
-    @Published var isLoading = false
-    @Published var needData = false
-    
-    #if DEBUG
-    @Published private(set) var devLoadFailed = false
-    #endif
-    private let session: ReadingDataSession
-    private var cancellabels: Set<AnyCancellable> = []
-    
-    init(session: ReadingDataSession) {
-        self.session = session
-        model = DataManager.shared.getLocalFile(type: .book, source: session.source) ?? BookModel(version: "", content: [])
-        $model
-            .sink { [unowned self] sinkModel in
-                contents = sinkModel.content
-                needData = contents.isEmpty
-                currentVersion = sinkModel.version
-            }
-            .store(in: &cancellabels)
+struct ReadingPlace: Hashable, Codable {
+    let chapter: String
+    var block: String?
+    var fraction: Double = 0
+    var parents: [String] = []
+    // An explicit answer destination never becomes a separate reading page.
+    var reveal: String? = nil
+    var revealBlock: String? = nil
+    var child: String? = nil
+
+    var viewportAnchor: String? { block ?? child }
+
+    var withoutReveal: ReadingPlace {
+        var copy = self
+        copy.reveal = nil
+        copy.revealBlock = nil
+        return copy
     }
-    
-    func update(expectedVersion: String?, latestExpectedVersion: @escaping () -> String?) {
-        guard session.isActive, !isLoading else { return }
-        isLoading = true
-        NetworkManager.shared.getModel(of: .book, in: session, validate: { (candidate: BookModel) in
-            expectedVersion.map { candidate.version == $0 && latestExpectedVersion() == $0 } ?? true
-        }) { [weak self] (model: BookModel?) in
-            guard let self, self.session.isActive else { return }
-            self.isLoading = false
-            // A manifest refresh may supersede this request while onChange sees isLoading.
-            // Retry only for the newly observed version; a failure at that version is final.
-            if let expectedVersion, let latest = latestExpectedVersion(), latest != expectedVersion {
-                if self.currentVersion != latest || self.needData {
-                    self.update(expectedVersion: latest, latestExpectedVersion: latestExpectedVersion)
-                }
-                return
-            }
-            #if DEBUG
-            self.devLoadFailed = self.session.source == .dev && model == nil
-            #endif
-            if let model { self.model = model }
+
+    func offset(in bounds: CGRect) -> CGFloat {
+        max(0, bounds.minY + bounds.height * CGFloat(fraction) - 8)
+    }
+}
+
+enum BookRoute: Hashable {
+    case page(ReadingPlace, query: String? = nil)
+    case practice(Test)
+}
+
+// Index and renderer share the address of each actual visible field.
+enum BookField: Hashable {
+    case chapterTitle, textTitle, textParagraph(Int), textFooter
+    case listTitle, listItem(Int), listFooter, ruleTitle, rule(Int)
+    case table(Axis, row: Int, column: Int)
+    enum Axis: Hashable { case horizontal, vertical }
+}
+
+struct BookFieldAnchor: Hashable {
+    let node: String
+    let field: BookField
+}
+
+extension ContentModel {
+    var heading: String? { text?.title ?? list?.title ?? (rule == nil ? nil : "Кагыйдә") }
+    var blockLabel: String {
+        heading ?? ((hTable ?? vTable) != nil ? "Таблица" : "Өзек")
+    }
+    // Bookmarks use authored headings only, never the synthesized block label.
+    var bookmarkHeading: String? {
+        [title, text?.title, list?.title].compactMap { $0 }.map { BookSearch.visible($0) }.first {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
+    }
+
+    // A one-block answer sheet already has its native navigation heading.
+    // Use the same omission in the renderer and search index: its internal
+    // heading is redundant, whereas subheadings in a multi-block answer
+    // still provide useful structure.
+    var revealBodyHeadingToSuppress: String? {
+        guard let revealKind else { return nil }
+        if kind == .chapter, revealKind == .answer, let contents, contents.count == 1 {
+            return contents.first?.bookmarkHeading
+        }
+        return bookmarkHeading
+    }
+
+    var bookmarkExcerpt: String? {
+        let headings = [title, text?.title, list?.title].compactMap { $0 }.map { BookSearch.visible($0) }
+        return passages.first {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !headings.contains($0)
+        }
+    }
+
+    var inSequence: Bool {
+        guard kind == .chapter else { return false }
+        switch role {
+        case .lesson, .practice, .reading: return true
+        case .section, .answer, .reference: return false
+        case nil: return contents?.contains { $0.kind == .block } == true
+        }
+    }
+
+    var passages: [String] {
+        searchFields().filter { $0.0 != .ruleTitle }.map { $0.1 }
+    }
+
+    // Only the headings actually suppressed by the sheet should be excluded.
+    func searchFields(suppressHeading: String? = nil) -> [(BookField, String, Int)] {
+        var fields: [(BookField, String, Int)] = []
+        func add(_ field: BookField, _ value: String?, _ rank: Int, verbatim: Bool = false) {
+            guard let value else { return }
+            fields.append((field, BookSearch.visible(value, verbatim: verbatim), rank))
+        }
+        func addHeading(_ field: BookField, _ title: String?) {
+            guard let title, BookSearch.visible(title) != suppressHeading else { return }
+            add(field, title, 2)
+        }
+        addHeading(.textTitle, text?.title)
+        addHeading(.listTitle, list?.title)
+        if let text {
+            for (i, paragraph) in (text.texts ?? []).enumerated() {
+                add(.textParagraph(i), paragraph, 4, verbatim: text.usesArabicLayout)
+            }
+            add(.textFooter, text.footer, 4)
+        }
+        if let list {
+            for (i, item) in (list.texts ?? []).enumerated() { add(.listItem(i), item, 4) }
+            add(.listFooter, list.footer, 4)
+        }
+        if let rule {
+            add(.ruleTitle, "Кагыйдә", 2)
+            for (i, item) in rule.enumerated() { add(.rule(i), item, 3) }
+        }
+        for (row, cell) in (vTable ?? []).enumerated() {
+            add(.table(.vertical, row: row, column: 0), cell.head, 4)
+            for (i, value) in (cell.rows ?? []).enumerated() {
+                add(.table(.vertical, row: row, column: i + 1), value, 4)
+            }
+        }
+        for (column, cell) in (hTable ?? []).enumerated() {
+            add(.table(.horizontal, row: 0, column: column), cell.head, 4)
+            for (i, value) in (cell.rows ?? []).enumerated() {
+                add(.table(.horizontal, row: i + 1, column: column), value, 4)
+            }
+        }
+        return fields
+    }
+}
+
+// Use exactly the visible text for indexing, previews and match ranges.
+enum BookSearch {
+    static func displayed(_ value: String, verbatim: Bool = false) -> AttributedString {
+        verbatim ? AttributedString(value) :
+            ((try? AttributedString(markdown: value, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+                ?? AttributedString(value))
+    }
+
+    static func visible(_ value: String, verbatim: Bool = false) -> String {
+        String(displayed(value, verbatim: verbatim).characters)
+    }
+
+    static func normalize(_ text: String) -> String { SearchNormalization.key(text) }
+
+    // Only explicit teaching signs use the literal fallback; invisible bidi
+    // controls or tatweel alone should not produce a result.
+    static func signQuery(_ query: String) -> String? {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.unicodeScalars.allSatisfy({
+            (0x064B...0x0652).contains($0.value) || $0.value == 0x0670
+        }) else { return nil }
+        return trimmed
+    }
+
+    static func match(_ query: String, in text: String) -> Range<String.Index>? {
+        matches(query, in: text, firstOnly: true).first
+    }
+
+    static func matches(_ query: String, in text: String, firstOnly: Bool = false) -> [Range<String.Index>] {
+        let needle = normalize(query)
+        let sign = needle.isEmpty ? signQuery(query) : nil
+        guard !needle.isEmpty || sign != nil else { return [] }
+        var offsets: [String.Index] = []
+        var folded = ""
+        var pendingWhitespace: String.Index?
+        for i in text.indices {
+            let item = String(text[i])
+            let value = sign == nil ? SearchNormalization.unmarked(item) : item
+            if sign == nil && value.isEmpty { continue }
+            if sign == nil && value.allSatisfy({ $0.isWhitespace }) {
+                if !folded.isEmpty && pendingWhitespace == nil { pendingWhitespace = i }
+                continue
+            }
+            if let whitespace = pendingWhitespace {
+                folded += " "
+                offsets.append(whitespace)
+                pendingWhitespace = nil
+            }
+            folded.append(value)
+            offsets += Array(repeating: i, count: value.utf16.count)
+        }
+        let source = folded as NSString
+        var position = 0
+        var matches: [Range<String.Index>] = []
+        while position < source.length {
+            let range = source.range(of: sign ?? needle, options: .literal,
+                range: NSRange(location: position, length: source.length - position))
+            guard range.location != NSNotFound, range.length > 0,
+                  range.location + range.length <= offsets.count else { break }
+            let start = offsets[range.location]
+            let end = text.index(after: offsets[range.location + range.length - 1])
+            // Several scalar matches may belong to one composed character.
+            if let last = matches.last, start < last.upperBound {
+                matches[matches.count - 1] = last.lowerBound..<max(last.upperBound, end)
+            } else {
+                matches.append(start..<end)
+            }
+            if firstOnly { break }
+            position = range.location + range.length
+        }
+        return matches
+    }
+
+    // The clipping bounds must not split an embedded RTL/LTR isolate pair.
+    static func excerptBounds(in text: String, match: Range<String.Index>) -> Range<String.Index> {
+        let lower = text.index(match.lowerBound, offsetBy: -46, limitedBy: text.startIndex) ?? text.startIndex
+        let upper = text.index(match.upperBound, offsetBy: 90, limitedBy: text.endIndex) ?? text.endIndex
+        var start = lower
+        var end = upper
+        var stack: [String.Index] = []
+        for i in text.indices {
+            guard let scalar = text[i].unicodeScalars.first?.value else { continue }
+            if (0x2066...0x2068).contains(scalar) { stack.append(i) }
+            else if scalar == 0x2069, let opening = stack.popLast() {
+                if opening < start && start <= i { start = opening }
+                if opening < end && end <= i { end = text.index(after: i) }
+            }
+        }
+        return start..<end
+    }
+}
+
+struct BookIndex {
+    let inlineWords: InlineWordIndex
+    struct Hit: Identifiable {
+        let id: String
+        let text: String
+        let rank: Int
+        let order: Int
+        let anchor: BookFieldAnchor
+    }
+    private struct Field {
+        let id: String
+        let text: String
+        let normalized: String
+        let rank: Int
+        let anchor: BookFieldAnchor
+    }
+    private var fields: [Field] = []
+    private var fieldsByNode: [String: [Int]] = [:]
+    private(set) var nodes: [String: ContentModel] = [:]
+    private(set) var parents: [String: [String]] = [:]
+    private(set) var chapters: [String] = []
+    private(set) var roots: [ContentModel] = []
+    // Answer nodes and blocks retain their raw IDs for saved references and search.
+    // Keyed by the stable visible question block or exercise chapter.
+    private(set) var revealAnchors: [String: String] = [:]
+    private var revealsByAnchor: [String: RevealItem] = [:]
+
+    struct RevealItem: Identifiable {
+        let id: String
+        let kind: BookRevealKind
+        let title: String?
+        var heading: String { title ?? kind.label }
+    }
+
+    init(_ book: BookModel) {
+        inlineWords = InlineWordIndex(book.links)
+        visit(book.content, parents: [])
+        roots = book.content.filter { revealAnchors[$0.id] == nil }
+        chapters = chapters.filter { revealContaining($0) == nil }
+    }
+
+    private mutating func visit(_ items: [ContentModel], parents path: [String], insideReveal: Bool = false, sheetHeading: String? = nil) {
+        // Course validation requires one explicit visible sibling owner per reveal.
+        let visibleSiblings = Set(items.filter { $0.revealKind == nil }.map(\.id))
+        for (position, node) in items.enumerated() {
+            if !insideReveal, let kind = node.revealKind, let anchor = node.revealFor,
+               visibleSiblings.contains(anchor), revealsByAnchor[anchor] == nil {
+                revealAnchors[node.id] = anchor
+                revealsByAnchor[anchor] = RevealItem(id: node.id, kind: kind, title: node.bookmarkHeading)
+            }
+            nodes[node.id] = node
+            parents[node.id] = path
+            if node.kind == .chapter {
+                chapters.append(node.id)
+                if let title = node.title { add(BookSearch.visible(title), node.id, field: .chapterTitle, rank: 1) }
+                let isSheet = revealAnchors[node.id] != nil
+                visit(node.contents ?? [], parents: path + [node.id], insideReveal: insideReveal || isSheet,
+                      sheetHeading: isSheet ? node.revealBodyHeadingToSuppress : nil)
+            } else {
+                // A standalone reveal renders its heading in the sheet header.
+                let hiddenHeading = revealAnchors[node.id] != nil ? node.revealBodyHeadingToSuppress : (position == 0 ? sheetHeading : nil)
+                if revealAnchors[node.id] != nil, let hiddenHeading {
+                    add(hiddenHeading, node.id, field: .chapterTitle, rank: 2)
+                }
+                for (field, text, rank) in node.searchFields(suppressHeading: hiddenHeading) {
+                    add(text, node.id, field: field, rank: rank)
+                }
+            }
+        }
+    }
+
+    private mutating func add(_ text: String, _ id: String, field: BookField, rank: Int) {
+        fieldsByNode[id, default: []].append(fields.count)
+        fields.append(Field(id: id, text: text, normalized: BookSearch.normalize(text), rank: rank,
+                            anchor: BookFieldAnchor(node: id, field: field)))
+    }
+
+    func children(of id: String) -> [ContentModel] {
+        (nodes[id]?.contents ?? []).filter { revealAnchors[$0.id] == nil }
+    }
+
+    func revealContaining(_ id: String) -> String? {
+        ([id] + Array((parents[id] ?? []).reversed())).first { revealAnchors[$0] != nil }
+    }
+
+    func reveal(at anchor: String) -> RevealItem? {
+        revealsByAnchor[anchor]
+    }
+
+    func results(_ query: String, scope: String? = nil) -> [Hit] {
+        let needle = BookSearch.normalize(query.trimmingCharacters(in: .whitespacesAndNewlines))
+        let sign = needle.isEmpty ? BookSearch.signQuery(query) : nil
+        guard !needle.isEmpty || sign != nil else { return [] }
+        var best: [String: Hit] = [:]
+        for (i, f) in fields.enumerated() {
+            let haystack = sign == nil ? f.normalized : f.text
+            guard (haystack as NSString).range(of: sign ?? needle, options: .literal).location != NSNotFound else { continue }
+            if let scope {
+                // Include answers attached to this exercise even if the raw answer node
+                // is a sibling. Searching must follow the visible reading hierarchy.
+                let anchor = revealContaining(f.id).flatMap { revealAnchors[$0] } ?? f.id
+                guard anchor == scope || parents[anchor]?.contains(scope) == true else { continue }
+            }
+            let rank = f.normalized == needle && f.rank == 1 ? 0 : f.rank
+            if let other = best[f.id], other.rank <= rank { continue }
+            best[f.id] = Hit(id: f.id, text: f.text, rank: rank, order: i, anchor: f.anchor)
+        }
+        return best.values.sorted { ($0.rank, $0.order) < ($1.rank, $1.order) }
+    }
+
+    func matchAnchor(_ id: String, query: String?) -> BookFieldAnchor? {
+        guard let query else { return nil }
+        let needle = BookSearch.normalize(query)
+        let sign = needle.isEmpty ? BookSearch.signQuery(query) : nil
+        guard !needle.isEmpty || sign != nil else { return nil }
+        return (fieldsByNode[id] ?? []).compactMap { i -> Field? in
+            let field = fields[i]
+            let haystack = sign == nil ? field.normalized : field.text
+            return (haystack as NSString).range(of: sign ?? needle, options: .literal).location == NSNotFound ? nil : field
+        }.min { $0.rank < $1.rank }?.anchor
+    }
+
+    func path(_ id: String) -> String {
+        let ids: [String]
+        if let reveal = revealContaining(id), let anchor = revealAnchors[reveal],
+           let target = place(anchor) {
+            ids = (parents[target.chapter] ?? []) + [target.chapter]
+        } else {
+            ids = parents[id] ?? []
+        }
+        return ids.compactMap { nodes[$0]?.title }.map { BookSearch.visible($0) }.joined(separator: " › ")
+    }
+
+    func place(_ id: String) -> ReadingPlace? {
+        guard let item = nodes[id] else { return nil }
+        if let reveal = revealContaining(id), let anchor = revealAnchors[reveal],
+           var target = place(anchor) {
+            target.reveal = reveal
+            target.revealBlock = item.kind == .block && id != reveal ? id : nil
+            return target
+        }
+        let chapter = item.kind == .chapter ? id : parents[id]?.last
+        guard let chapter else { return nil }
+        return ReadingPlace(chapter: chapter, block: item.kind == .block ? id : nil,
+                            parents: parents[chapter] ?? [])
+    }
+
+    func restored(_ saved: ReadingPlace?) -> ReadingPlace? {
+        guard let saved else { return nil }
+        if let reveal = saved.reveal, let result = place(saved.revealBlock ?? reveal),
+           result.reveal == reveal {
+            return result
+        }
+        if let child = saved.child, children(of: saved.chapter).contains(where: { $0.id == child && $0.kind == .chapter }),
+           var result = place(saved.chapter) {
+            result.child = child
+            result.fraction = min(1, max(0, saved.fraction))
+            return result
+        }
+        if let id = saved.block, var result = place(id) {
+            if result.reveal != nil { return result }
+            if result.block != nil {
+                result.fraction = min(1, max(0, saved.fraction))
+                return result
+            }
+        }
+        for id in [saved.chapter] + Array(saved.parents.reversed()) where nodes[id]?.kind == .chapter {
+            return place(id)
+        }
+        return nil
+    }
+
+    func visiblePlace(chapter: String, top: CGFloat, frames: [String: CGRect]) -> ReadingPlace? {
+        guard top > 1 else { return place(chapter) }
+        let line = top + 8
+        let anchors = Set(children(of: chapter).map(\.id))
+        let ordered = frames.filter { anchors.contains($0.key) && $0.value.height > 0 }
+            .sorted { $0.value.minY < $1.value.minY }
+        guard let entry = ordered.first(where: { $0.value.maxY > line }) ?? ordered.last,
+              parents[entry.key]?.last == chapter,
+              let node = nodes[entry.key], var target = place(chapter) else { return nil }
+        if node.kind == .chapter { target.child = node.id }
+        else { target.block = node.id }
+        target.fraction = Double(max(0, min(1, (line - entry.value.minY) / entry.value.height)))
+        return target
+    }
+
+    func neighbor(_ id: String, step: Int) -> ContentModel? {
+        guard let start = chapters.firstIndex(of: id), abs(step) == 1 else { return nil }
+        var i = start + step
+        while chapters.indices.contains(i) {
+            if let chapter = nodes[chapters[i]], chapter.inSequence { return chapter }
+            i += step
+        }
+        return nil
+    }
+}
+
+@Observable
+final class BookViewModel {
+    let index: BookIndex
+    var path: [BookRoute] = []
+    private(set) var saved: [String]
+    let bookVersion: String
+    @ObservationIgnored private var marksSubscription: AnyCancellable?
+    private(set) var last: ReadingPlace?
+    private let defaults: UserDefaults
+    private let prefix: String
+
+    init(_ book: BookModel, source: String, defaults: UserDefaults = .standard) {
+        let key = "reading." + source + "."
+        let index = BookIndex(book)
+        self.index = index
+        bookVersion = book.version
+        self.defaults = defaults
+        prefix = key
+        saved = defaults.stringArray(forKey: key + "marks") ?? []
+        let position = defaults.data(forKey: key + "place").flatMap {
+            try? JSONDecoder().decode(ReadingPlace.self, from: $0)
+        }
+        last = index.restored(position)
+        // Each window owns navigation; only the persisted marks are shared.
+        // Changes are synchronous for all reader instances in this process.
+        marksSubscription = NotificationCenter.default.publisher(for: Self.marksChanged)
+            .sink { [weak self] _ in self?.reloadMarks() }
+    }
+
+    func remember(_ place: ReadingPlace) {
+        let place = place.withoutReveal
+        if place != last { last = place }
+        if place != storedPlace, let data = try? JSONEncoder().encode(place) {
+            defaults.set(data, forKey: prefix + "place")
+        }
+    }
+
+    private var storedPlace: ReadingPlace? {
+        defaults.data(forKey: prefix + "place").flatMap { try? JSONDecoder().decode(ReadingPlace.self, from: $0) }
+    }
+
+    private static let marksChanged = Notification.Name("ReaderMarksChanged")
+
+    private func reloadMarks() {
+        let latest = defaults.stringArray(forKey: prefix + "marks") ?? []
+        if latest != saved { saved = latest }
+    }
+
+    func toggle(_ id: String) {
+        reloadMarks()
+        if saved.contains(id) { saved.removeAll { $0 == id } }
+        else if index.nodes[id]?.kind == .block { saved.insert(id, at: 0) }
+        else { return }
+        defaults.set(saved, forKey: prefix + "marks")
+        NotificationCenter.default.post(name: Self.marksChanged, object: nil)
+    }
+
+    func step(from chapter: String, step: Int) {
+        guard case let .page(current, _)? = path.last, current.chapter == chapter,
+              let next = index.neighbor(chapter, step: step), let target = index.place(next.id) else { return }
+        if path.count > 1, case let .page(prior, _) = path[path.count - 2],
+           prior.chapter == target.chapter {
+            path.removeLast()
+        } else {
+            path[path.count - 1] = .page(target)
+        }
+    }
+
+    func selectOutline(_ id: String) {
+        guard let target = index.place(id) else { return }
+        if case let .page(current, _)? = path.last, current.chapter == target.chapter {
+            // The chapter is already open. Change its route without extending Back history.
+            path[path.count - 1] = .page(target)
+        } else {
+            path.append(.page(target))
+        }
+    }
+
+    func open(_ id: String, query: String? = nil) {
+        guard let place = index.place(id) else { return }
+        path.append(.page(place, query: query))
     }
 }

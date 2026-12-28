@@ -9,23 +9,18 @@ import SwiftUI
 
 struct DictionaryView: View {
     
-    @EnvironmentObject var appManager: AppManager
-    @StateObject private var vm = DictionaryViewModel()
+    @Environment(AppManager.self) private var appManager
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var vm = DictionaryViewModel()
     
     var body: some View {
-        NavigationView {
-            MainContentView(
-                isLoading: $vm.isLoading,
-                showReloadButton: $vm.needData,
-                contentView: AnyView(
-                    DictionaryContentView(
-                        filteredWords: $vm.filteredWords,
-                        searchQuery: $vm.searchQuery
-                    )
-                )
-            ) {
-                updateIfNeed()
-            }
+        @Bindable var model = vm
+        NavigationStack {
+            DictionaryContentView(
+                filteredWords: vm.filteredWords,
+                searchQuery: $model.searchQuery,
+                isSearching: vm.isSearching
+            )
             .navigationTitle(Text("Сүзлек"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -47,33 +42,28 @@ struct DictionaryView: View {
                 #endif
             }
         }
-        .navigationViewStyle(.stack)
-        .onAppear {
-            updateIfNeed()
+        .onChange(of: appManager.course?.manifest.file(.dictionary)?.sha256, initial: true) { _, _ in
+            vm.setWords(appManager.course?.dictionary.content ?? [])
         }
     }
     
     private var dictionaryNavigationLabel: some View {
         let title = Text("Сүзлек").foregroundColor(.primary)
-        let count = Text(vm.filteredWords.count, format: .number).foregroundColor(.secondary)
+        let count = vm.isSearching
+            ? Text("Эзләү…").foregroundColor(.secondary)
+            : Text(vm.filteredWords.count, format: .number).foregroundColor(.secondary)
 
         return Text("\(title) \(count)")
             .font(.headline)
             .lineLimit(1)
             .minimumScaleFactor(0.75)
-            .accessibilityLabel(Text("Сүзлек. Сүзләр саны"))
-            .accessibilityValue(Text(vm.filteredWords.count, format: .number))
+            .contentTransition(sizeClass == .regular && !vm.isSearching ? .numericText(value: Double(vm.filteredWords.count)) : .identity)
+            .animation(sizeClass == .regular && !vm.isSearching ? AppMotion.fade : nil, value: vm.filteredWords.count)
     }
 
-    private func updateIfNeed() {
-        appManager.updateFileIfNeed(.dictionary, vm.currentVersion, isNoInfo: vm.needData) {
-            vm.update()
-        }
-    }
 }
 
-struct DictionaryView_Previews: PreviewProvider {
-    static var previews: some View {
-        DictionaryView()
-    }
+#Preview {
+    DictionaryView()
+        .environment(AppManager())
 }

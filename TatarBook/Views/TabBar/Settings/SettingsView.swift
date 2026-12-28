@@ -9,44 +9,45 @@ import SwiftUI
 
 struct SettingsView: View {
     
-    @EnvironmentObject var appManager: AppManager
+    @Environment(AppManager.self) private var appManager
     
     private var appVersion: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""
     }
     
     var body: some View {
-        NavigationView {
+        @Bindable var appManager = appManager
+        NavigationStack {
             VStack {
                 Form {
                     Section {
-                        ColorSchemePicker(colorScheme: $appManager.colorScheme)
+                        ColorSchemePicker(scheme: $appManager.scheme)
                     } header: {
                         Text("Кушымтаның төс схемасы")
                             .font(.system(.footnote, design: .rounded))
                     }
                     if UIDevice.current.userInterfaceIdiom == .phone {
                         Section {
-                            TintColorPicker(tintColor: $appManager.tintColor)
+                            TintColorPicker(tint: $appManager.tint)
                         }
                     }
                     #if DEBUG
                     Section {
                         Picker(selection: Binding(
-                            get: { appManager.readingSession.source },
+                            get: { appManager.source },
                             set: { appManager.selectReadingSource($0) }
                         )) {
                             Text("Prod").tag(ReadingDataSource.prod)
                             Text("Dev").tag(ReadingDataSource.dev)
                         } label: {
-                            Text("Китап һәм тест чыганагы")
+                            Text("Мәгълүмат чыганагы")
                                 .font(.system(.body, design: .rounded))
                         }
                         .pickerStyle(.menu)
-                        if appManager.readingSession.source == .dev && appManager.devConfigFailed {
-                            Text("Dev конфигурациясен йөкләп булмады. Китап һәм тест өчен Prod кулланылмады.")
+                        if appManager.updateFailed {
+                            Text("Мәгълүматны яңартып булмады.")
                                 .foregroundStyle(.secondary)
-                            Button("Кабатларга") { appManager.refreshDevReadingConfig() }
+                            Button("Кабатларга") { appManager.updateConfig() }
                         }
                     }
                     #endif
@@ -67,7 +68,7 @@ struct SettingsView: View {
                 A(\(appVersion)) \
                 B(\(appManager.readingVersion(for: .book))) \
                 T(\(appManager.readingVersion(for: .test))) \
-                D(\(appManager.config.files.first(where: { $0.name == FileType.dictionary.rawValue })?.version ?? ""))
+                D(\(appManager.readingVersion(for: .dictionary)))
                 """
                 )
                 .font(.system(.footnote, design: .monospaced))
@@ -78,15 +79,9 @@ struct SettingsView: View {
             .navigationTitle(Text("Көйләнеш"))
             .navigationBarTitleDisplayMode(.inline)
         }
-        .navigationViewStyle(.stack)
-        .onAppear {
-            appManager.updateConfig()
-        }
     }
 }
 
-struct SettingsView_Previews: PreviewProvider {
-    static var previews: some View {
-        SettingsView()
-    }
+#Preview {
+    SettingsView().environment(AppManager())
 }

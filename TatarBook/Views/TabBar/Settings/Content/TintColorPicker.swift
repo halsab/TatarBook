@@ -1,33 +1,20 @@
-//
-//  TintColorPicker.swift
-//  TatarBook
-//
-//  Created by halsab on 02.06.2022.
-//
-
 import SwiftUI
 
 struct TintColorPicker: View {
-    @Binding var tintColor: Color
+    @Binding var tint: AppManager.TintColor
+
     var body: some View {
-        Picker(selection: $tintColor) {
-            ForEach(AppManager.TintColor.allCases) { tintColor in
-                Text(tintColor.rawValue)
-                    .foregroundColor(tintColor.color)
+        Picker(selection: $tint) {
+            ForEach(AppManager.TintColor.allCases) { choice in
+                Text(choice.title)
+                    .foregroundColor(choice.color)
                     .font(.system(.body, design: .rounded))
                     .bold()
-                    .tag(tintColor.color)
+                    .tag(choice)
             }
         } label: {
             Text("Кушымтаның төп төсе")
                 .font(.system(.body, design: .rounded))
         }
-    }
-}
-
-struct TintColorPicker_Previews: PreviewProvider {
-    @State private static var tintColor: Color = .blue
-    static var previews: some View {
-        TintColorPicker(tintColor: $tintColor)
     }
 }

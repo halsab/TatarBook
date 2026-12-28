@@ -1,10 +1,14 @@
 name: Grading and iOS build
 
 on:
+  push:
+    branches: [dev]
   pull_request:
     paths:
       - 'TatarBook/**'
       - 'TatarBook.xcodeproj/**'
+      - 'scripts/test-course.swift'
+      - 'scripts/test-app-lifecycle.swift'
       - 'scripts/test-grading.swift'
       - 'scripts/test-dictionary-reading.swift'
       - '.github/workflows/grading.yml'
@@ -14,30 +18,60 @@ permissions:
 
 jobs:
   grading:
-    runs-on: macos-26
+    # Exercise both architectures across dev pushes and PR validation.
+    runs-on: ${{ github.event_name == 'push' && 'macos-15-intel' || 'macos-26' }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+      - name: Check current dev package and immutable reader snapshot
+        run: |
+          revision=$(git ls-remote --exit-code https://github.com/halsab/Database.git refs/heads/dev | cut -f1)
+          test -n "$revision"
+          mkdir -p "$RUNNER_TEMP/course"
+          for file in manifest book test dictionary; do
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/halsab/Database/$revision/TatarBook/$file.json" -o "$RUNNER_TEMP/course/$file.json"
+          done
+          curl -fsSL --retry 3 "https://raw.githubusercontent.com/halsab/Database/ff1fd3fd1bae558039b7c20acb9e05be4cd4e154/TatarBook/book.json" -o "$RUNNER_TEMP/reader-snapshot.json"
+          xcrun swiftc -swift-version 5 TatarBook/Protocols/Serializable.swift \
+            TatarBook/Helpers/SearchNormalization.swift \
+            $(find TatarBook/Models -name '*.swift') \
+            TatarBook/Services/{DataManager,NetworkManager}.swift TatarBook/Views/TabBar/Book/BookViewModel.swift scripts/test-course.swift \
+            -o "$RUNNER_TEMP/check-course"
+          "$RUNNER_TEMP/check-course" "$RUNNER_TEMP/course" --book-snapshot "$RUNNER_TEMP/reader-snapshot.json"
+      - name: Check app lifecycle and explicit refresh
+        run: |
+          xcrun swiftc -swift-version 5 -D DEBUG TatarBook/Protocols/Serializable.swift \
+            TatarBook/Helpers/SearchNormalization.swift \
+            $(find TatarBook/Models -name '*.swift') \
+            TatarBook/Services/{DataManager,NetworkManager,AppManager}.swift scripts/test-app-lifecycle.swift \
+            -o "$RUNNER_TEMP/check-app-lifecycle"
+          "$RUNNER_TEMP/check-app-lifecycle" "$RUNNER_TEMP/course"
       - name: Run grading regression against the app model
         run: |
           xcrun swiftc -swift-version 5 \
             TatarBook/Protocols/Serializable.swift \
-            TatarBook/Models/TabModels/Test/Question.swift \
-            TatarBook/Models/TabModels/Test/Test.swift \
+            TatarBook/Helpers/SearchNormalization.swift \
+            $(find TatarBook/Models -name '*.swift') \
             TatarBook/Views/TabBar/Test/Content/TestGameViewModel.swift \
             scripts/test-grading.swift -o "$RUNNER_TEMP/tatarbook-grading"
-          "$RUNNER_TEMP/tatarbook-grading"
+          "$RUNNER_TEMP/tatarbook-grading" "$RUNNER_TEMP/course/test.json"
       - name: Run dictionary reading regression against the app model
         run: |
           xcrun swiftc -swift-version 5 \
             TatarBook/Protocols/Serializable.swift \
+            TatarBook/Helpers/SearchNormalization.swift \
             TatarBook/Models/TabModels/Dictionary/Word.swift \
+            TatarBook/Models/TabModels/DictionaryModel.swift \
             scripts/test-dictionary-reading.swift -o "$RUNNER_TEMP/tatarbook-reading"
-          "$RUNNER_TEMP/tatarbook-reading"
+          "$RUNNER_TEMP/tatarbook-reading" "$RUNNER_TEMP/course/dictionary.json"
       - name: Build iOS without signing
+        if: ${{ !cancelled() }}
         run: |
           xcodebuild -project TatarBook.xcodeproj -target TatarBook \
             -configuration Debug -sdk iphonesimulator \
+            CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -project TatarBook.xcodeproj -target TatarBook \
+            -configuration Release -sdk iphonesimulator \
             CODE_SIGNING_ALLOWED=NO build

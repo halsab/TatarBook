@@ -1,44 +1,26 @@
-//
-//  TestSelectionRowView.swift
-//  TatarBook
-//
-//  Created by halsab on 01.06.2022.
-//
-
 import SwiftUI
 
+/// The row is presentation only. The native List, Button, or selection
+/// container supplies interaction and the corresponding system affordance.
 struct TestSelectionRowView: View {
-    
-    @Binding var selectedTests: Set<Test>
     let test: Test
-    
-    private var backgroundColor: Color {
-        isSelected ? Color.accentColor.opacity(0.3) : Color.gray.opacity(0.3)
-    }
-    private var isSelected: Bool {
-        selectedTests.contains(test)
-    }
-    
+
     var body: some View {
-        Button {
-            if selectedTests.contains(test) {
-                selectedTests.remove(test)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(verbatim: test.name)
+                .font(.system(.body, design: .serif))
+                .foregroundStyle(.primary)
+                .multilineTextAlignment(.leading)
+            if test.category == .reading {
+                Text(test.topic.title + " · " + "\(test.questions.count) сорау")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             } else {
-                selectedTests.insert(test)
-            }
-        } label: {
-            HStack(spacing: 0) {
-                Image(systemName: isSelected ? "checkmark.circle" : "circle")
-                    .padding()
-                Text(.init(test.name))
-                    .font(.system(.body, design: .serif))
-                    .foregroundColor(.primary)
-                    .padding([.top, .bottom, .trailing])
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .multilineTextAlignment(.leading)
+                Text("\(test.questions.count) сорау")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             }
         }
-        .background(backgroundColor)
-        .cornerRadius(12)
+        .contentShape(Rectangle())
     }
 }

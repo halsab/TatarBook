@@ -1,24 +1,68 @@
-//
-//  BookContentView.swift
-//  TatarBook
-//
-//  Created by halsab on 02.06.2022.
-//
-
 import SwiftUI
 
 struct BookContentView: View {
-    @Binding var contents: [ContentModel]
+    @State private var reader: BookViewModel? = nil
+    let book: BookModel
+    let source: String
+
+    init(book: BookModel, source: String) {
+        self.book = book
+        self.source = source
+    }
+
     var body: some View {
-        ContentsView(contentTitle: "Иске имля", contents: contents)
-            .navigationTitle(Text("Китап"))
-            .navigationBarTitleDisplayMode(.inline)
+        if let reader {
+            ReaderNavigation(reader: reader)
+        } else {
+            ScaledProgressView()
+                .task {
+                    guard reader == nil else { return }
+                    reader = BookViewModel(book, source: source)
+                }
+        }
     }
 }
 
-struct BookContentView_Previews: PreviewProvider {
-    @State private static var contents: [ContentModel] = []
-    static var previews: some View {
-        BookContentView(contents: $contents)
+private struct ReaderNavigation: View {
+    @Bindable var reader: BookViewModel
+
+    var body: some View {
+        NavigationStack(path: $reader.path) {
+            ScrollView {
+                VStack(spacing: 16) {
+                    BookTitle(text: "Иске имля")
+                    ForEach(reader.index.roots) { node in
+                        NavigationLinkView(node: node)
+                    }
+                }
+                .padding()
+            }
+            .modifier(BookToolbar(current: nil))
+            .navigationDestination(for: BookRoute.self) { route in
+                switch route {
+                case let .page(place, query):
+                    ContentsView(place: place, query: query)
+                        .modifier(BookToolbar(current: place.chapter))
+                        .id(place)
+                case let .practice(test):
+                    TestGameView(tests: [test], mode: .learning)
+                }
+            }
+        }
+        .environment(reader)
+    }
+}
+
+struct BookTitle: View {
+    let text: String
+    var hasLeadingAction = false
+    var body: some View {
+        BookMatchText(value: text)
+            .font(.system(.title, design: .serif))
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, hasLeadingAction ? 28 : 0)
+            .padding()
+            .frame(maxWidth: .infinity)
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(.tint, lineWidth: 1))
     }
 }

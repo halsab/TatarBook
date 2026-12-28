@@ -1,28 +1,31 @@
-//
-//  Question.swift
-//  TatarBook
-//
-//  Created by halsab on 28.03.2022.
-//
-
-import Foundation
-
-struct Question: Serializable {
-    let text: String
-    let wrongAnswers: [String]
-    let correctAnswer: String
-    
-    struct Option: Identifiable {
-        let id: Int
+struct Question: Serializable, Identifiable {
+    struct Option: Serializable, Identifiable {
+        let id: String
         let text: String
         let isCorrect: Bool
+
+        var content: TextContent {
+            let arabic = TextContent.isStandaloneArabic(text)
+            return TextContent(title: nil, texts: [text], footer: nil, style: arabic ? "arabic" : nil)
+        }
     }
 
-    var shuffledOptions: [Option] {
-        let distractors = wrongAnswers.enumerated().map {
-            Option(id: $0.offset, text: $0.element, isCorrect: false)
-        }
-        let key = Option(id: wrongAnswers.count, text: correctAnswer, isCorrect: true)
-        return (distractors + [key]).shuffled()
+    let id: String
+    let context: [ContentModel]?
+    let prompt: [ContentModel]
+    let explanation: [ContentModel]?
+    let options: [Option]
+
+    private enum CodingKeys: String, CodingKey { case id, context, prompt, explanation, options }
+}
+
+extension Question {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try c.decode(String.self, forKey: .id),
+                  context: try c.decodePresent([ContentModel].self, forKey: .context),
+                  prompt: try c.decode([ContentModel].self, forKey: .prompt),
+                  explanation: try c.decodePresent([ContentModel].self, forKey: .explanation),
+                  options: try c.decode([Option].self, forKey: .options))
     }
 }

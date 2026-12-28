@@ -9,39 +9,77 @@ import SwiftUI
 
 struct TextView: View {
     let textContent: TextContent
+    var verbatim = false
+    var scriptAwareLines = false
     var body: some View {
         VStack {
             if let title = textContent.title {
-                Text(.init(title))
+                BookMatchText(value: title)
+                    .bookField(.textTitle)
                     .font(.system(.title3, design: .serif))
+                    .padding(.horizontal, 40)
+                    .frame(minHeight: 40)
                     .bold()
                     .multilineTextAlignment(.center)
                     .padding(.bottom, 8)
             }
             
-            if let texts = textContent.texts {
-                VStack(alignment: .leading) {
+            VStack(alignment: .leading) {
+                if let texts = textContent.texts, !texts.isEmpty {
                     if textContent.usesArabicLayout {
                         ArabicTextBlock(paragraphs: texts)
                     } else {
                         VStack(alignment: .leading, spacing: 8) {
-                            ForEach(texts, id: \.self) { text in
-                                Text(.init(text))
-                                    .font(.system(.body, design: .serif))
+                            ForEach(texts.indices, id: \.self) { index in
+                                paragraph(texts[index], index: index)
                             }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .environment(\.layoutDirection, .leftToRight)
                     }
-                    
-                    if let footer = textContent.footer {
-                        Divider()
-                        Text(.init(footer))
-                            .font(.system(.callout, design: .serif))
-                            .foregroundColor(.gray)
-                    }
+                }
+
+                if let footer = textContent.footer {
+                    if textContent.texts?.isEmpty == false { Divider() }
+                    BookMatchText(value: footer)
+                        .bookField(.textFooter)
+                        .font(.system(.callout, design: .serif))
+                        .foregroundStyle(.secondary)
                 }
             }
         }
     }
+
+    @ViewBuilder
+    private func paragraph(_ value: String, index: Int) -> some View {
+        if scriptAwareLines, value.contains("\n") {
+            let runs = TextContent.scriptRuns(value)
+            if runs.contains(where: \.isArabic) {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(runs.indices, id: \.self) { i in
+                        if runs[i].isArabic {
+                            ArabicTextBlock(paragraphs: [runs[i].text])
+                        } else {
+                            ordinaryParagraph(runs[i].text, index: index)
+                        }
+                    }
+                }
+            } else {
+                ordinaryParagraph(value, index: index)
+            }
+        } else {
+            ordinaryParagraph(value, index: index)
+        }
+    }
+
+    private func ordinaryParagraph(_ value: String, index: Int) -> some View {
+        BookMatchText(value: value, verbatim: verbatim)
+            .bookField(.textParagraph(index))
+            .font(.system(.body, design: .serif))
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
 }
 
 private struct ArabicTextBlock: View {
@@ -50,7 +88,8 @@ private struct ArabicTextBlock: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(paragraphs.indices, id: \.self) { index in
-                Text(verbatim: paragraphs[index])
+                BookMatchText(value: paragraphs[index], verbatim: true, paragraph: index)
+                    .bookField(.textParagraph(index))
                     .font(.system(.title2, design: .serif))
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -61,17 +100,16 @@ private struct ArabicTextBlock: View {
     }
 }
 
-struct TextView_Previews: PreviewProvider {
-    static var previews: some View {
+#Preview("Text and independent footer") {
+    VStack(spacing: 16) {
         TextView(textContent: TextContent(
-            title: "Text Title",
-            texts: [
-            	"Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.",
-                "Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.",
-                "Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum."
-            ],
-            footer: "Text Footer")
-        )
-        .preferredColorScheme(.dark)
+            title: "Текст",
+            texts: ["Мисал өчен җөмлә."],
+            footer: "Искәрмә"
+        ))
+        TextView(textContent: TextContent(title: nil, texts: nil, footer: "Аерым искәрмә"))
+        TextView(textContent: TextContent(title: nil, texts: ["بِسْمِ اللَّهِ"], footer: nil, style: "arabic"))
     }
+    .padding()
+    .preferredColorScheme(.dark)
 }

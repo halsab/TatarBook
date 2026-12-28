@@ -1,288 +1,196 @@
-//
-//  AppManager.swift
-//  TatarBook
-//
-//  Created by halsab on 25.05.2022.
-//
-
+import Observation
+import OSLog
 import SwiftUI
-import Combine
 
-class AppManager: ObservableObject {
-    
-    @Published var config: Config
-    @Published private(set) var readingSession: ReadingDataSession
-    #if DEBUG
-    @Published private(set) var devReadingConfig: Config?
-    @Published private(set) var devConfigFailed = false
-    @Published private(set) var isLoadingDevConfig = false
-    private static let readingSourceKey = "debugBookAndTestSource"
-    #endif
-    @Published var isNeedLoad = true
-    @Published var tintColor: Color = .blue
-    @Published var colorScheme: ColorScheme? = .none
-    
-    private var cancellabels: Set<AnyCancellable> = []
-    
-    private let UD = UserDefaults.standard
-    private let configUpdateTimeInterval: TimeInterval = 86400 // 24 hours in seconds
-    
-    var isNeedUpdateConfig: Bool {
-        Date.now > lastConfigUpdateDate.addingTimeInterval(configUpdateTimeInterval)
+@MainActor
+@Observable
+final class AppManager {
+    private(set) var course: Course?
+    private(set) var source: ReadingDataSource
+    private(set) var isLoading = false
+    private(set) var updateFailure: UpdateFailure?
+    var tint: TintColor {
+        didSet { defaults.set(tint.rawValue, forKey: "storedTintColor") }
     }
-    
-    init() {
-        let productionConfig = DataManager.shared.getLocalFile(type: .config) ?? Config(files: [])
+    var scheme: AppColorScheme {
+        didSet { defaults.set(scheme.rawValue, forKey: "storedColorScheme") }
+    }
+
+    var tintColor: Color { tint.color }
+    var colorScheme: ColorScheme? { scheme.mode }
+    var updateFailed: Bool { updateFailure != nil }
+
+    private let defaults: UserDefaults
+    private let makeLoader: (ReadingDataSource) -> CourseLoader
+    @ObservationIgnored private var started = false
+    @ObservationIgnored private var settingsWindows: Set<UUID> = []
+    @ObservationIgnored private var request: Task<Void, Never>?
+    @ObservationIgnored private var continuesOutsideSettings = false
+    @ObservationIgnored private var loaders: [ReadingDataSource: CourseLoader] = [:]
+    @ObservationIgnored private var generation = UUID()
+    private static let log = Logger(subsystem: "com.tatar.imlyakitap", category: "course")
+
+    init(defaults: UserDefaults = .standard,
+         makeLoader: @escaping (ReadingDataSource) -> CourseLoader = { CourseLoader(source: $0) }) {
+        self.defaults = defaults
+        self.makeLoader = makeLoader
         #if DEBUG
-        let storedSource = UserDefaults.standard.string(forKey: Self.readingSourceKey)
-            .flatMap(ReadingDataSource.init(rawValue:)) ?? .prod
-        readingSession = ReadingDataSession(source: storedSource)
-        devReadingConfig = storedSource == .dev
-            ? DataManager.shared.getLocalFile(type: .config, source: .dev) : nil
+        source = defaults.string(forKey: "course.source").flatMap(ReadingDataSource.init(rawValue:)) ?? .dev
         #else
-        readingSession = ReadingDataSession(source: .prod)
+        source = .prod
         #endif
-        config = productionConfig
-        tintColor = storedTintColor.color
-        colorScheme = storedColorScheme.mode
-        $tintColor
-            .sink(receiveValue: { [unowned self] sinkTintColor in
-                for storedTintColor in TintColor.allCases {
-                    if storedTintColor.color == sinkTintColor {
-                        self.storedTintColor = storedTintColor
-                    }
-                }
-            })
-            .store(in: &cancellabels)
-        $colorScheme
-            .sink(receiveValue: { [unowned self] sinkColorScheme in
-                for storedColorScheme in AppColorScheme.allCases {
-                    if storedColorScheme.mode == sinkColorScheme {
-                        self.storedColorScheme = storedColorScheme
-                    }
-                }
-            })
-            .store(in: &cancellabels)
-        isNeedLoad = isFirstLoad
+        tint = defaults.string(forKey: "storedTintColor").flatMap(TintColor.init(rawValue:)) ?? .blue
+        scheme = defaults.string(forKey: "storedColorScheme").flatMap(AppColorScheme.init(rawValue:)) ?? .system
     }
-}
 
-// MARK: - User Defaults
-
-extension AppManager {
-    enum UDKey: String {
-        case lastConfigUpdateDate
-        case isFirstLoad
-        case storedTintColor
-        case storedColorScheme
-    }
-    
-    var lastConfigUpdateDate: Date {
-        get {
-            return (UD.object(forKey: UDKey.lastConfigUpdateDate.rawValue) as? Date) ?? Date.now
-        }
-        set {
-            UD.set(newValue, forKey: UDKey.lastConfigUpdateDate.rawValue)
-        }
-    }
-    
-    var isFirstLoad: Bool {
-        get {
-            return (UD.object(forKey: UDKey.isFirstLoad.rawValue) as? Bool) ?? true
-        }
-        set {
-            UD.set(newValue, forKey: UDKey.isFirstLoad.rawValue)
-        }
-    }
-    
-    var storedTintColor: TintColor {
-        get {
-            if let data = UD.data(forKey: UDKey.storedTintColor.rawValue),
-               let tintColor = try? JSONDecoder().decode(TintColor.self, from: data) {
-             	return tintColor
-            } else {
-                return .blue
-            }
-        }
-        set {
-            if let data = try? JSONEncoder().encode(newValue) {
-                UD.set(data, forKey: UDKey.storedTintColor.rawValue)
-            }
-        }
-    }
-    
-    var storedColorScheme: AppColorScheme {
-        get {
-            if let data = UD.data(forKey: UDKey.storedColorScheme.rawValue),
-               let colorScheme = try? JSONDecoder().decode(AppColorScheme.self, from: data) {
-                return colorScheme
-            } else {
-                return .system
-            }
-        }
-        set {
-            if let data = try? JSONEncoder().encode(newValue) {
-                UD.set(data, forKey: UDKey.storedColorScheme.rawValue)
-            }
-        }
-    }
-}
-
-// MARK: - Networking
-
-extension AppManager {
-    func loadAndSaveAllFiles(completion: @escaping (Bool) -> Void) {
-        let dispatchGroup = DispatchGroup()
-        var answers: [Bool] = []
-        for fileType in FileType.allCases {
-            dispatchGroup.enter()
-            switch fileType {
-            case .config:
-                NetworkManager.shared.getModel(of: fileType) { (model: Config?) in
-                    answers.append(model != nil)
-                    dispatchGroup.leave()
-                }
-            case .book:
-                NetworkManager.shared.getModel(of: fileType) { (model: BookModel?) in
-                    answers.append(model != nil)
-                    dispatchGroup.leave()
-                }
-            case .test:
-                NetworkManager.shared.getModel(of: fileType) { (model: TestModel?) in
-                    answers.append(model != nil)
-                    dispatchGroup.leave()
-                }
-            case .dictionary:
-                NetworkManager.shared.getModel(of: fileType) { (model: DictionaryModel?) in
-                    answers.append(model != nil)
-                    dispatchGroup.leave()
-                }
-            }
-        }
-        dispatchGroup.notify(queue: .main) {
-            completion(answers.allSatisfy { $0 })
-        }
-    }
-    
-    func updateConfig() {
-        NetworkManager.shared.getModel(of: .config) { [unowned self] (config: Config?) in
-            guard let config = config else { return }
-            lastConfigUpdateDate = Date.now
-            DispatchQueue.main.async {
-                self.config = config
-            }
-        }
-    }
-    
     func readingVersion(for type: FileType) -> String {
-        #if DEBUG
-        if readingSession.source == .dev, (type == .book || type == .test) {
-            return devReadingConfig?.getFileVersion(of: type) ?? ""
-        }
-        #endif
-        return config.getFileVersion(of: type)
+        course?.manifest.file(type)?.version ?? ""
     }
 
-    func updateReadingFileIfNeed(_ type: FileType, session: ReadingDataSession,
-                                 currentVersion: String, isNoInfo: Bool,
-                                 completion: (String?) -> Void) {
-        guard session === readingSession, session.isActive else { return }
-        #if DEBUG
-        if session.source == .dev {
-            let expected = readingVersion(for: type)
-            guard !expected.isEmpty else {
-                refreshDevReadingConfig()
-                return
-            }
-            if currentVersion != expected || isNoInfo { completion(expected) }
-            return
+    // App lifetime, not scene lifetime: returning from the background cannot
+    // initiate a network refresh.
+    func startOnce() {
+        guard !started else { return }
+        started = true
+        beginUpdate(continuesOutsideSettings: true)
+    }
+
+    func setSettingsVisible(_ id: UUID, _ visible: Bool) {
+        if visible {
+            guard settingsWindows.insert(id).inserted else { return }
+            beginUpdate(continuesOutsideSettings: false)
+        } else {
+            guard settingsWindows.remove(id) != nil else { return }
+            if settingsWindows.isEmpty && !continuesOutsideSettings { cancelUpdate() }
         }
-        #endif
-        updateFileIfNeed(type, currentVersion, isNoInfo: isNoInfo) { completion(nil) }
+    }
+
+    func updateConfig() {
+        // Explicit retry is available on the initial loading screen or in Settings.
+        guard course == nil || !settingsWindows.isEmpty else { return }
+        beginUpdate(continuesOutsideSettings: course == nil)
+    }
+
+    private func cancelUpdate() {
+        request?.cancel()
+        generation = UUID()
+        request = nil
+        continuesOutsideSettings = false
+        isLoading = false
+    }
+
+    private func beginUpdate(continuesOutsideSettings: Bool) {
+        guard !isLoading else { return }
+        self.continuesOutsideSettings = continuesOutsideSettings
+        isLoading = true
+        updateFailure = nil
+        let token = generation
+        let loader = loaders[source] ?? makeLoader(source)
+        loaders[source] = loader
+        request = Task { [weak self] in
+            let cached = await loader.cachedCourse()
+            guard let self, self.generation == token, !Task.isCancelled else { return }
+            if let cached, self.course?.manifest != cached.manifest {
+                self.course = cached
+            }
+            do {
+                let next = try await loader.update()
+                guard self.generation == token, !Task.isCancelled else { return }
+                // A cold-start update may finish after reading has begun.
+                // Keep the installed package on disk without replacing the visible
+                // course until the next Settings visit or cold launch.
+                if (self.course == nil || !self.settingsWindows.isEmpty),
+                   self.course?.manifest != next.manifest {
+                    self.course = next
+                }
+            } catch {
+                guard self.generation == token, !Task.isCancelled else { return }
+                if self.course == nil {
+                    let recovered = await loader.cachedCourse()
+                    guard self.generation == token, !Task.isCancelled else { return }
+                    if let recovered { self.course = recovered }
+                }
+                let failure = UpdateFailure(error)
+                self.updateFailure = failure
+                Self.log.error("Course update failed: \(failure.rawValue, privacy: .public)")
+            }
+            self.continuesOutsideSettings = false
+            self.isLoading = false
+            self.request = nil
+        }
     }
 
     #if DEBUG
-    func selectReadingSource(_ source: ReadingDataSource) {
-        dispatchPrecondition(condition: .onQueue(.main))
-        guard readingSession.source != source else { return }
-        readingSession.invalidate()
-        isLoadingDevConfig = false
-        devConfigFailed = false
-        devReadingConfig = source == .dev
-            ? DataManager.shared.getLocalFile(type: .config, source: .dev) : nil
-        readingSession = ReadingDataSession(source: source)
-        UD.set(source.rawValue, forKey: Self.readingSourceKey)
-        if source == .dev { refreshDevReadingConfig() }
-    }
-
-    func refreshDevReadingConfig() {
-        let session = readingSession
-        guard session.source == .dev, !isLoadingDevConfig else { return }
-        isLoadingDevConfig = true
-        NetworkManager.shared.getModel(of: .config, in: session, validate: { (candidate: Config) in
-            [.book, .test].allSatisfy { !candidate.getFileVersion(of: $0).isEmpty }
-        }) { [weak self] (model: Config?) in
-            guard let self, self.readingSession === session else { return }
-            self.isLoadingDevConfig = false
-            self.devConfigFailed = model == nil
-            if let model { self.devReadingConfig = model }
-        }
+    func selectReadingSource(_ next: ReadingDataSource) {
+        guard next != source else { return }
+        started = true
+        cancelUpdate()
+        course = nil
+        source = next
+        defaults.set(next.rawValue, forKey: "course.source")
+        beginUpdate(continuesOutsideSettings: true)
     }
     #endif
 
-    func updateFileIfNeed(_ fileType: FileType, _ currentVersion: String, isNoInfo: Bool, completion: () -> Void) {
-        let configFileVersion = config.getFileVersion(of: fileType)
-        if currentVersion < configFileVersion || isNoInfo {
-            completion()
+    enum UpdateFailure: String {
+        case network, notPublished, server, publication, storage
+
+        init(_ error: Error) {
+            if let error = error as? CourseHTTPError {
+                self = error.status == 404 || error.status == 410 ? .notPublished : .server
+            } else if let error = error as? CourseError {
+                switch error {
+                case .storage: self = .storage
+                default: self = .publication
+                }
+            } else {
+                self = error is URLError ? .network : .publication
+            }
         }
     }
-}
 
-// MARK: Tint Color
-
-extension AppManager {
-    enum TintColor: String, CaseIterable, Identifiable, Codable {
-        case cyan = "Күк зәңгәр"
-        case blue = "Зәңгәр"
-        case indigo = "Шәмәхә"
-        case red = "Кызыл"
-        case monochrome = "Монохром"
-        
+    enum TintColor: String, CaseIterable, Identifiable {
+        case cyan, blue, indigo, red, monochrome
         var id: Self { self }
-        
+
+        var title: String {
+            switch self {
+            case .cyan: return "Күк зәңгәр"
+            case .blue: return "Зәңгәр"
+            case .indigo: return "Шәмәхә"
+            case .red: return "Кызыл"
+            case .monochrome: return "Монохром"
+            }
+        }
+
         var color: Color {
             switch self {
-            case .cyan:
-                return .cyan
-            case .blue:
-                return .blue
-            case .indigo:
-                return .indigo
-            case .red:
-                return .red
-            case .monochrome:
-                return .primary
+            case .cyan: return .cyan
+            case .blue: return .blue
+            case .indigo: return .indigo
+            case .red: return .red
+            case .monochrome: return .primary
             }
         }
     }
-}
 
-extension AppManager {
-    enum AppColorScheme: String, CaseIterable, Identifiable, Codable {
-        case dark = "Караңгы"
-        case light = "Якты"
-        case system = "Системаның"
-        
+    enum AppColorScheme: String, CaseIterable, Identifiable {
+        case dark, light, system
         var id: Self { self }
-        
+
+        var title: String {
+            switch self {
+            case .dark: return "Караңгы"
+            case .light: return "Якты"
+            case .system: return "Системаның"
+            }
+        }
+
         var mode: ColorScheme? {
             switch self {
-            case .dark:
-                return .dark
-            case .light:
-                return .light
-            case .system:
-                return .none
+            case .dark: return .dark
+            case .light: return .light
+            case .system: return nil
             }
         }
     }

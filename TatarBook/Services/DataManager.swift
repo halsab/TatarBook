@@ -1,71 +1,64 @@
-//
-//  DataManager.swift
-//  TatarBook
-//
-//  Created by halsab on 25.05.2022.
-//
-
 import Foundation
+import CryptoKit
 
-protocol DataManagerProtocol {
-    func getLocalFile<Model: Decodable>(type: FileType, source: ReadingDataSource) -> Model?
-    func getObject<Model: Decodable>(from data: Data) -> Model?
-    func saveObject(data: Data, to file: FileType, source: ReadingDataSource) -> Bool
+// One atomic file per source. Keep exact downloaded bytes for validation and reuse.
+struct CourseArchive: Codable {
+    let manifest: Manifest
+    let files: [String: Data]
+
+    static func checksum(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func decode<T: Decodable>(_ type: FileType) throws -> T {
+        guard let entry = manifest.file(type), let data = files[entry.path],
+              Self.checksum(data) == entry.sha256 else { throw CourseError.invalidDownload }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    func validated() throws -> Course {
+        try manifest.validate()
+        let course = Course(manifest: manifest, book: try decode(.book),
+                            tests: try decode(.test), dictionary: try decode(.dictionary))
+        try course.validate()
+        return course
+    }
 }
 
-extension DataManagerProtocol {
-    func getLocalFile<Model: Decodable>(type: FileType) -> Model? {
-        getLocalFile(type: type, source: .prod)
-    }
-}
+struct CourseStore {
+    let file: URL
 
-class DataManager: DataManagerProtocol {
-    
-    static let shared: DataManagerProtocol = DataManager()
-    private init() {}
-    
-    func getObject<Model: Decodable>(from data: Data) -> Model? {
-        do {
-            let model: Model = try JSONDecoder().decode(Model.self, from: data)
-            return model
-        } catch {
-            Logger.log(.error, "Can't decode data to object type '\(Model.Type.self)'. " + error.localizedDescription)
-            return nil
-        }
+    init(source: ReadingDataSource, directory: URL = .applicationSupportDirectory) {
+        file = directory.appendingPathComponent("course-" + source.rawValue + ".plist")
     }
-    
-    func getLocalFile<Model: Decodable>(type: FileType, source: ReadingDataSource) -> Model? {
-        guard let fileURL = try? location(of: type, source: source, create: false) else { return nil }
-        do {
-            let data = try Data(contentsOf: fileURL)
-            return getObject(from: data)
-        } catch {
-            Logger.log(.error, "Can't find data of file '\(type)'. " + error.localizedDescription)
-            return nil
-        }
+
+    func read() throws -> CourseArchive {
+        let archive = try PropertyListDecoder().decode(CourseArchive.self, from: Data(contentsOf: file))
+        excludeFromBackup()
+        return archive
     }
-    
-    func saveObject(data: Data, to file: FileType, source: ReadingDataSource) -> Bool {
+
+    func install(_ archive: CourseArchive) throws -> Course {
+        let course = try archive.validated()
         do {
-            let fileURL = try location(of: file, source: source, create: true)
-            try data.write(to: fileURL, options: .atomic)
-            return true
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let encoder = PropertyListEncoder()
+            encoder.outputFormat = .binary
+            try encoder.encode(archive).write(to: file, options: .atomic)
         } catch {
-            Logger.log(.error, "Can't save data of file '\(file)'. " + error.localizedDescription)
-            return false
+            throw CourseError.storage
         }
+        excludeFromBackup()
+        return course
     }
-    private func location(of type: FileType, source: ReadingDataSource, create: Bool) throws -> URL {
-        guard source.supports(type) else { throw CocoaError(.fileNoSuchFile) }
-        let manager = FileManager.default
-        var root = try manager.url(for: .documentDirectory, in: .userDomainMask,
-                                   appropriateFor: nil, create: false)
-        #if DEBUG
-        if source == .dev {
-            root = root.appendingPathComponent("TatarBook-Dev", isDirectory: true)
-            if create { try manager.createDirectory(at: root, withIntermediateDirectories: true) }
-        }
-        #endif
-        return root.appendingPathComponent(type.rawValue).appendingPathExtension("json")
+
+    // Downloaded course bytes can be recovered from their publication source.
+    // Keep them available offline, outside purgable Caches, without backing
+    // them up alongside user-created reading positions and bookmarks.
+    private func excludeFromBackup() {
+        var url = file
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
     }
 }
