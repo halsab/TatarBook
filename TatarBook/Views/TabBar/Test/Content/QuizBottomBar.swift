@@ -4,6 +4,7 @@ import SwiftUI
 /// scroll's last item gets its real safe-area clearance and the OS supplies
 /// the translucent scroll-edge transition. No artificial glass or tab offset.
 struct QuizBottomBar<Controls: View>: ViewModifier {
+    var visible = true
     @ViewBuilder var controls: () -> Controls
 
     func body(content: Content) -> some View {
@@ -20,11 +21,14 @@ struct QuizBottomBar<Controls: View>: ViewModifier {
         #endif
     }
 
-    private var bar: some View {
-        controls()
-            .controlSize(.large)
-            .padding(.horizontal)
-            .padding(.vertical, 8)
+    @ViewBuilder private var bar: some View {
+        if visible {
+            controls()
+                .font(.callout.weight(.semibold))
+                .controlSize(.regular)
+                .padding(.horizontal)
+                .padding(.vertical, 4)
+        }
     }
 
     private func legacyBar(_ content: Content) -> some View {
@@ -34,30 +38,18 @@ struct QuizBottomBar<Controls: View>: ViewModifier {
     }
 }
 
-struct QuizPrimaryButtonStyle: ViewModifier {
-    func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            content.buttonStyle(.glassProminent)
-        } else {
-            content.buttonStyle(.borderedProminent)
-        }
-        #else
-        content.buttonStyle(.borderedProminent)
-        #endif
-    }
-}
-
-struct QuizSecondaryButtonStyle: ViewModifier {
+// Match the reader's neutral, native controls. The prominent style tints
+// the entire glass surface and is unnecessary for ordinary quiz actions.
+struct QuizButtonStyle: ViewModifier {
     func body(content: Content) -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             content.buttonStyle(.glass)
         } else {
-            content.buttonStyle(.bordered)
+            content.buttonStyle(.bordered).tint(.primary)
         }
         #else
-        content.buttonStyle(.bordered)
+        content.buttonStyle(.bordered).tint(.primary)
         #endif
     }
 }

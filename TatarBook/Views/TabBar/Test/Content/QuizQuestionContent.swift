@@ -25,27 +25,3 @@ struct QuizQuestionContent: View {
             .accessibilityAddTraits(.isHeader)
     }
 }
-
-struct QuizFeedbackView: View {
-    let correct: Bool
-    let correctOption: Question.Option?
-    let explanation: [ContentModel]?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(correct ? "Дөрес!" : "Ялгыш җавап", systemImage: correct ? "checkmark.circle.fill" : "xmark.circle.fill")
-                .font(.headline)
-                .foregroundStyle(correct ? Color.green : Color.red)
-            if !correct, let correctOption {
-                Text("Дөрес җавап")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                TextView(textContent: correctOption.content, verbatim: true, scriptAwareLines: true)
-            }
-            if let explanation {
-                QuizBlocksView(blocks: explanation)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}

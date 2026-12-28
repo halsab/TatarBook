@@ -32,17 +32,9 @@ struct QuizResultView: View {
                         DisclosureGroup {
                             VStack(alignment: .leading, spacing: 16) {
                                 QuizQuestionContent(question: round.question)
-                                if let selected = round.selectedOption {
-                                    Label("Синең җавабың", systemImage: "xmark.circle.fill")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.red)
-                                    TextView(textContent: selected.content, verbatim: true, scriptAwareLines: true)
-                                }
-                                if let correct = round.correctOption {
-                                    Label("Дөрес җавап", systemImage: "checkmark.circle.fill")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.green)
-                                    TextView(textContent: correct.content, verbatim: true, scriptAwareLines: true)
+                                ForEach(round.options.filter { $0.id == round.selectedOptionID || $0.isCorrect }) { option in
+                                    AnswerRowView(option: option, isSelected: option.id == round.selectedOptionID,
+                                                  isRevealed: true, onSelect: {})
                                 }
                                 if let explanation = round.question.explanation {
                                     QuizBlocksView(blocks: explanation)
@@ -66,15 +58,15 @@ struct QuizResultView: View {
                         Text("Хаталарны кабатларга").frame(maxWidth: .infinity)
                     }
                     .buttonBorderShape(.capsule)
-                    .modifier(QuizPrimaryButtonStyle())
+                    .modifier(QuizButtonStyle())
                     Button("Тәмамларга", action: onDone)
-                        .modifier(QuizSecondaryButtonStyle())
+                        .modifier(QuizButtonStyle())
                 } else {
                     Button(action: onDone) {
                         Text("Тәмамларга").frame(maxWidth: .infinity)
                     }
                     .buttonBorderShape(.capsule)
-                    .modifier(QuizPrimaryButtonStyle())
+                    .modifier(QuizButtonStyle())
                 }
             }
         })

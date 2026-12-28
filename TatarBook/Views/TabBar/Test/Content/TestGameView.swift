@@ -7,7 +7,7 @@ struct TestGameView: View {
     let tests: [Test]
     let mode: QuizMode
 
-    private enum ScrollAnchor: Hashable { case top, feedback }
+    private enum ScrollAnchor: Hashable { case top }
 
     var body: some View {
         Group {
@@ -26,22 +26,9 @@ struct TestGameView: View {
         .navigationTitle(vm.hasFinished ? "Нәтиҗә" : (vm.round?.testName ?? "Тест"))
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
+        .modifier(BookNavigationBackground())
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    if vm.needsExitConfirmation { confirmExit = true }
-                    else { dismiss() }
-                } label: {
-                    Label("Ябарга", systemImage: "xmark")
-                }
-                .labelStyle(.iconOnly)
-            }
-        }
-        .confirmationDialog("Тестны тәмамламыйча чыгаргамы?", isPresented: $confirmExit, titleVisibility: .visible) {
-            Button("Чыгарга", role: .destructive) { dismiss() }
-            Button("Дәвам итәргә", role: .cancel) {}
-        } message: {
-            Text("Бу омтылыштагы җаваплар сакланмаячак.")
+            ToolbarItem(placement: .topBarTrailing) { closeButton }
         }
         .onAppear {
             #if DEBUG
@@ -55,6 +42,39 @@ struct TestGameView: View {
         }
         .onDisappear { AppDebugLog.event("quiz", "session closed") }
         #endif
+    }
+
+    @ViewBuilder private var closeButton: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            confirmClose(Button(role: .close) { requestExit() })
+        } else {
+            confirmClose(oldCloseButton)
+        }
+        #else
+        confirmClose(oldCloseButton)
+        #endif
+    }
+
+    private var oldCloseButton: some View {
+        Button("Ябарга", systemImage: "xmark", action: requestExit)
+            .labelStyle(.iconOnly)
+    }
+
+    private func requestExit() {
+        if vm.needsExitConfirmation { confirmExit = true }
+        else { dismiss() }
+    }
+
+    private func confirmClose<V: View>(_ button: V) -> some View {
+        button
+            .accessibilityLabel("Ябарга")
+            .confirmationDialog("Тестны тәмамламыйча чыгаргамы?", isPresented: $confirmExit, titleVisibility: .visible) {
+                Button("Чыгарга", role: .destructive) { dismiss() }
+                Button("Дәвам итәргә", role: .cancel) {}
+            } message: {
+                Text("Бу омтылыштагы җаваплар сакланмаячак.")
+            }
     }
 
     private func questionScreen(_ round: TestGameViewModel.Round) -> some View {
@@ -82,47 +102,50 @@ struct TestGameView: View {
                                     vm.select(optionID: option.id, visit: visit)
                                 }
                             }
-                        }
-                        if vm.hasRevealedAnswer, let selected = round.selectedOption {
-                            QuizFeedbackView(correct: selected.isCorrect, correctOption: round.correctOption, explanation: round.question.explanation)
-                                .id(ScrollAnchor.feedback)
+                            .id(option.id)
                         }
                     }
                     .padding()
                     .id(ScrollAnchor.top)
                 }
                 .modifier(QuizBottomBar {
-                    HStack(spacing: 12) {
-                        if vm.mode == .exam {
+                    VStack(spacing: 4) {
+                        if vm.hasRevealedAnswer, round.selectedOption?.isCorrect == false {
+                            Label("Ялгыш җавап", systemImage: "xmark.circle.fill")
+                                .font(.callout.weight(.semibold))
+                                .foregroundStyle(.red)
+                                .frame(maxWidth: .infinity)
+                        }
+                        HStack(spacing: 12) {
+                            if vm.mode == .exam {
+                                Button {
+                                    withAnimation(AppMotion.change) { vm.previous(visit: visit) }
+                                } label: {
+                                    Label("Алдагы сорау", systemImage: "chevron.backward")
+                                        .labelStyle(.iconOnly)
+                                }
+                                .buttonBorderShape(.capsule)
+                                .modifier(QuizButtonStyle())
+                                .disabled(!vm.canGoBack)
+                            }
                             Button {
-                                withAnimation(AppMotion.change) { vm.previous(visit: visit) }
+                                withAnimation(AppMotion.change) { vm.advance(visit: visit) }
                             } label: {
-                                Label("Алдагы сорау", systemImage: "chevron.backward")
-                                    .labelStyle(.iconOnly)
+                                Text(vm.advanceTitle).frame(maxWidth: .infinity)
                             }
                             .buttonBorderShape(.capsule)
-                            .modifier(QuizSecondaryButtonStyle())
-                            .disabled(!vm.canGoBack)
+                            .modifier(QuizButtonStyle())
+                            .disabled(!vm.canAdvance)
                         }
-                        Button {
-                            withAnimation(AppMotion.change) { vm.advance(visit: visit) }
-                        } label: {
-                            Text(vm.advanceTitle).frame(maxWidth: .infinity)
-                        }
-                        .buttonBorderShape(.capsule)
-                        .modifier(QuizPrimaryButtonStyle())
-                        .disabled(!vm.canAdvance)
                     }
                 })
                 .onChange(of: vm.position) { _, _ in
                     proxy.scrollTo(ScrollAnchor.top, anchor: .top)
                 }
                 .onChange(of: vm.hasRevealedAnswer) { _, revealed in
-                    if revealed {
-                        // Only the result and verified explanation are exposed
-                        // after the explicit check; keep them reachable on
-                        // long questions without displacing the pinned action.
-                        withAnimation(AppMotion.change) { proxy.scrollTo(ScrollAnchor.feedback, anchor: .bottom) }
+                    if revealed, round.selectedOption?.isCorrect == false, let correct = round.correctOption {
+                        // The correct option itself is the feedback; never duplicate the answer.
+                        withAnimation(AppMotion.change) { proxy.scrollTo(correct.id, anchor: .center) }
                     }
                 }
             }
