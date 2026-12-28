@@ -5,7 +5,7 @@ struct LibraryView: View {
 
     var body: some View {
         if let course = app.course, let library = course.library {
-            LibraryShelf(course: course, library: library, source: app.source.rawValue)
+            LibraryShelf(course: course, library: library, source: app.source)
                 .id(app.source.rawValue)
         } else {
             NavigationStack {
@@ -21,7 +21,6 @@ struct LibraryView: View {
 struct LibraryReaderDestination: Identifiable {
     let work: LibraryWork
     let course: Course
-    let library: LibraryModel
     let source: String
     let state: LibraryReadingState
     var id: String { work.id }
@@ -29,19 +28,22 @@ struct LibraryReaderDestination: Identifiable {
 
 private struct LibraryShelf: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(AppManager.self) private var app
     let course: Course
     let library: LibraryModel
-    let source: String
+    let source: ReadingDataSource
     @State private var state: LibraryReadingState
     @State private var reader: LibraryReaderDestination?
     @State private var searchPresented = false
-    @State private var pendingWork: LibraryWork?
+    @State private var pendingWork: LibraryWorkDescriptor?
+    @State private var requestedWork: LibraryWorkDescriptor?
+    @State private var failedWorkID: String?
 
-    init(course: Course, library: LibraryModel, source: String) {
+    init(course: Course, library: LibraryModel, source: ReadingDataSource) {
         self.course = course
         self.library = library
         self.source = source
-        _state = State(initialValue: LibraryReadingState.load(source: source))
+        _state = State(initialValue: LibraryReadingState.load(source: source.rawValue))
     }
 
     private var columns: [GridItem] {
@@ -68,13 +70,14 @@ private struct LibraryShelf: View {
                                     .accessibilityAddTraits(.isHeader)
                                 LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
                                     ForEach(works) { work in
-                                        let progress = state.progress(for: work)
+                                        let progress = state.progress(for: work.id)
                                         Button { open(work) } label: {
-                                            LibraryCover(work: work, progress: progress)
+                                            cover(work, progress: progress)
                                         }
                                         .buttonStyle(.plain)
                                         .accessibilityLabel(work.title + ", " + work.author)
                                         .accessibilityValue(Text(progress, format: .percent.precision(.fractionLength(0))))
+                                        .accessibilityHint(statusHint(for: work))
                                     }
                                 }
                             }
@@ -101,6 +104,15 @@ private struct LibraryShelf: View {
             }
         }
         .onAppear { reloadState() }
+        .onDisappear { requestedWork = nil }
+        .task(id: requestedWork) {
+            guard let request = requestedWork else { return }
+            await load(request)
+        }
+        .onChange(of: course.manifest) { _, _ in
+            requestedWork = nil
+            failedWorkID = nil
+        }
         .sheet(isPresented: $searchPresented, onDismiss: openPending) {
             LibrarySearchSheet(works: library.works) { work in
                 pendingWork = work
@@ -114,11 +126,11 @@ private struct LibraryShelf: View {
         }
     }
 
-    private func continueReading(_ work: LibraryWork) -> some View {
-        let progress = state.progress(for: work)
+    private func continueReading(_ work: LibraryWorkDescriptor) -> some View {
+        let progress = state.progress(for: work.id)
         return Button { open(work) } label: {
             HStack(spacing: 12) {
-                LibraryCover(work: work, progress: nil)
+                cover(work, progress: nil)
                     .frame(width: 72)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 10) {
@@ -142,9 +154,10 @@ private struct LibraryShelf: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Укуны дәвам итәргә: " + work.title)
         .accessibilityValue(Text(progress, format: .percent.precision(.fractionLength(0))))
+        .accessibilityHint(statusHint(for: work))
     }
 
-    private func reloadState() { state = LibraryReadingState.load(source: source) }
+    private func reloadState() { state = LibraryReadingState.load(source: source.rawValue) }
 
     private func openPending() {
         guard let work = pendingWork else { return }
@@ -152,16 +165,53 @@ private struct LibraryShelf: View {
         open(work)
     }
 
-    private func open(_ work: LibraryWork) {
-        guard reader == nil else { return }
-        // Search results can be held while a package changes. Select the
-        // current exact work by stable ID, never a stale model and new graph.
-        guard let current = library.works.first(where: { $0.id == work.id }) else { return }
-        reloadState()
-        reader = LibraryReaderDestination(work: current, course: course, library: library, source: source, state: state)
-        #if DEBUG
-        AppDebugLog.event("library", "reader opened; paragraphs=\(LibraryWorkLayout(current).paragraphs.count)")
-        #endif
+    private func cover(_ work: LibraryWorkDescriptor, progress: Double?) -> some View {
+        LibraryCover(work: work, progress: progress)
+            .overlay {
+                if requestedWork?.id == work.id {
+                    ProgressView()
+                        .controlSize(.regular)
+                        .padding(12)
+                        .background(.regularMaterial, in: Circle())
+                } else if failedWorkID == work.id {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.headline)
+                        .padding(12)
+                        .background(.regularMaterial, in: Circle())
+                }
+            }
+    }
+
+    private func statusHint(for work: LibraryWorkDescriptor) -> String {
+        if requestedWork?.id == work.id { return "Йөкләнә" }
+        if failedWorkID == work.id { return "Йөкләп булмады. Кабатларга" }
+        return ""
+    }
+
+    private func open(_ work: LibraryWorkDescriptor) {
+        guard reader == nil,
+              let current = library.works.first(where: { $0.id == work.id }),
+              current != requestedWork else { return }
+        failedWorkID = nil
+        requestedWork = current
+    }
+
+    private func load(_ request: LibraryWorkDescriptor) async {
+        do {
+            let work = try await app.loadLibraryWork(descriptor: request, course: course, source: source)
+            guard !Task.isCancelled, requestedWork == request,
+                  app.source == source, app.course?.manifest == course.manifest else { return }
+            reloadState()
+            requestedWork = nil
+            reader = LibraryReaderDestination(work: work, course: course, source: source.rawValue, state: state)
+            #if DEBUG
+            AppDebugLog.event("library", "reader opened; paragraphs=\(LibraryWorkLayout(work).paragraphs.count)")
+            #endif
+        } catch {
+            guard !Task.isCancelled, requestedWork == request, app.source == source else { return }
+            requestedWork = nil
+            failedWorkID = request.id
+        }
     }
 }
 
@@ -176,11 +226,11 @@ private extension LibraryWork.Level {
 }
 
 private struct LibrarySearchSheet: View {
-    let works: [LibraryWork]
-    let select: (LibraryWork) -> Void
+    let works: [LibraryWorkDescriptor]
+    let select: (LibraryWorkDescriptor) -> Void
     @State private var query = ""
 
-    private var filtered: [LibraryWork] {
+    private var filtered: [LibraryWorkDescriptor] {
         let terms = SearchNormalization.key(query).split(separator: " ")
         guard !terms.isEmpty else { return works }
         return works.filter { work in

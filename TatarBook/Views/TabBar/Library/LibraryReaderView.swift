@@ -109,7 +109,7 @@ struct LibraryReaderView: View {
         _preferences = State(initialValue: destination.state.preferences)
         _tracking = State(initialValue: LibraryReaderTracking(work: destination.work,
             saved: destination.state.positions[destination.work.id]))
-        words = InlineWordIndex(destination.library.links)
+        words = InlineWordIndex(destination.work.links)
     }
 
     var body: some View {
