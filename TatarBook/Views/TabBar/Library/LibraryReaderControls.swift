@@ -1,165 +1,75 @@
 import SwiftUI
 
-/// A single system button style and control size for all reader icons.
-/// An overlay is necessary because showing or hiding a native toolbar changes
-/// the scroll view's safe area and thus its rendered pages.
-private struct ReaderIconButton<Icon: View>: View {
-    @Environment(AppManager.self) private var app
-    let title: String
-    let accent: Bool
-    let action: () -> Void
-    @ViewBuilder var icon: () -> Icon
-
-    var body: some View {
-        let button = Button(action: action) {
-            Label {
-                Text(title)
-            } icon: {
-                // All controls share the same intrinsic icon area, derived
-                // from the actual glyphs at the system text style. This also
-                // equalizes Latin/Arabic text icons with SF Symbols without
-                // inventing a fixed point-sized button or touch target.
-                ZStack {
-                    Image(systemName: "xmark").hidden()
-                    Image(systemName: "list.bullet").hidden()
-                    Image(systemName: "gearshape").hidden()
-                    Text(verbatim: "A").hidden()
-                    Text(verbatim: "ع").hidden()
-                    icon()
-                }
-                .font(.title3.weight(.medium))
-                .foregroundStyle(accent ? app.tintColor : .primary)
-            }
-        }
-        .labelStyle(.iconOnly)
-        .controlSize(.large)
-        .buttonBorderShape(.circle)
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            button.buttonStyle(.glass).buttonSizing(.fitted).tint(.primary)
-        } else {
-            button.buttonStyle(.bordered).tint(.primary)
-        }
-        #else
-        button.buttonStyle(.bordered).tint(.primary)
-        #endif
-    }
-}
-
-private struct ReaderGlassPill: ViewModifier {
-    func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            content.glassEffect(.regular, in: .capsule)
-        } else {
-            content.background(.ultraThinMaterial, in: Capsule())
-        }
-        #else
-        content.background(.ultraThinMaterial, in: Capsule())
-        #endif
-    }
-}
-
-struct LibraryReaderHeader: View {
-    let title: String
-    let onClose: () -> Void
-
-    var body: some View {
-        HStack {
-            // Reserve equal intrinsic native icon space for a centered title.
-            closeButton.hidden().accessibilityHidden(true)
-            Spacer(minLength: 8)
-            Text(verbatim: title)
-                .font(.headline)
-                .lineLimit(1)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .modifier(ReaderGlassPill())
-            Spacer(minLength: 8)
-            closeButton
-        }
-    }
-
-    private var closeButton: some View {
-        ReaderIconButton(title: "Ябарга", accent: true, action: onClose) {
-            Image(systemName: "xmark")
-        }
-    }
-}
-
-struct LibraryReaderControls: View {
+/// Native toolbar content. No standalone button styles or control sizes:
+/// SwiftUI gives these items exactly the same metrics and glass grouping
+/// behavior as the close and outline items in the other app sections.
+struct LibraryReaderToolbar: ToolbarContent {
     let script: LibraryScript
     let pages: LibraryPageCount?
     let hasOutline: Bool
+    let onClose: () -> Void
     let onScript: () -> Void
     let onOutline: () -> Void
     let onSettings: () -> Void
-    @Namespace private var toolGroup
 
-    var body: some View {
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            BookSheetCloseButton(onClose: onClose)
+        }
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            GlassEffectContainer(spacing: 6) { controls }
+            ToolbarItem(placement: .bottomBar) { scriptButton }
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+            ToolbarItem(placement: .bottomBar) { pageLabel }
+                .sharedBackgroundVisibility(.visible)
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+            ToolbarItemGroup(placement: .bottomBar) {
+                if hasOutline { outlineButton }
+                settingsButton
+            }
         } else {
-            controls
+            standardBottomItems
         }
         #else
-        controls
+        standardBottomItems
         #endif
     }
 
-    private var controls: some View {
-        HStack(spacing: 6) {
-            scriptButton.frame(maxWidth: .infinity, alignment: .leading)
-            if let pages {
-                Text("\(pages.total) биттән \(pages.current)")
-                    .font(.callout.weight(.medium).monospacedDigit())
-                    .lineLimit(1)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .modifier(ReaderGlassPill())
-                    .accessibilityLabel("\(pages.total) биттән \(pages.current)")
-            }
-            groupedTools.frame(maxWidth: .infinity, alignment: .trailing)
+    private var standardBottomItems: some ToolbarContent {
+        ToolbarItemGroup(placement: .bottomBar) {
+            scriptButton
+            Spacer()
+            pageLabel
+            Spacer()
+            if hasOutline { outlineButton }
+            settingsButton
         }
     }
 
     private var scriptButton: some View {
-        ReaderIconButton(title: script == .arabic ? "Кирилл язуы" : "Иске имля",
-                         accent: true, action: onScript) {
-            Text(verbatim: script == .arabic ? "A" : "ع")
+        Button(action: onScript) {
+            Label {
+                Text(script == .arabic ? "Кирилл язуы" : "Иске имля")
+            } icon: {
+                Text(verbatim: script == .arabic ? "A" : "ع")
+            }
+            .labelStyle(.iconOnly)
         }
+    }
+
+    private var pageLabel: some View {
+        Text(pages.map { "\($0.total) биттән \($0.current)" } ?? " ")
+            .font(.callout.monospacedDigit())
+            .lineLimit(1)
+            .accessibilityLabel(pages.map { "\($0.total) биттән \($0.current)" } ?? "")
     }
 
     private var outlineButton: some View {
-        ReaderIconButton(title: "Эчтәлек", accent: true, action: onOutline) {
-            Image(systemName: "list.bullet")
-        }
+        Button("Эчтәлек", systemImage: "list.bullet", action: onOutline)
     }
 
     private var settingsButton: some View {
-        ReaderIconButton(title: "Көйләү", accent: true, action: onSettings) {
-            Image(systemName: "gearshape")
-        }
-    }
-
-    @ViewBuilder private var groupedTools: some View {
-        if hasOutline {
-            #if compiler(>=6.2)
-            if #available(iOS 26.0, *) {
-                HStack(spacing: 0) {
-                    outlineButton.glassEffectUnion(id: "reader-tools", namespace: toolGroup)
-                    settingsButton.glassEffectUnion(id: "reader-tools", namespace: toolGroup)
-                }
-            } else {
-                HStack(spacing: 6) { outlineButton; settingsButton }
-            }
-            #else
-            HStack(spacing: 6) { outlineButton; settingsButton }
-            #endif
-        } else {
-            settingsButton
-        }
+        Button("Көйләү", systemImage: "gearshape", action: onSettings)
     }
 }
 
