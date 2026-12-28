@@ -159,11 +159,18 @@ struct Course {
         }
         for test in tests.content {
             try register(test.id, .test)
-            guard Self.visible(test.name), !test.questions.isEmpty else { throw CourseError.invalidContent }
+            guard Self.visible(test.name), test.hasValidCatalog, !test.questions.isEmpty else { throw CourseError.invalidContent }
             for question in test.questions {
                 try register(question.id, .question)
+                // Quiz sections use exactly the same ordinary block model, validation
+                // and global identity space as the textbook; never render reveals.
+                for blocks in [question.context, Optional(question.prompt), question.explanation].compactMap({ $0 }) {
+                    guard !blocks.isEmpty, blocks.allSatisfy({ $0.kind == .block && $0.revealKind == nil && $0.revealFor == nil })
+                    else { throw CourseError.invalidContent }
+                    try visit(blocks)
+                }
                 let options = question.options
-                guard Self.visible(question.text), options.count >= 2,
+                guard options.count >= 2,
                       options.allSatisfy({ Self.validID($0.id) && Self.visible($0.text) }),
                       Set(options.map { Self.displayKey($0.text) }).count == options.count,
                       Set(options.map(\.id)).count == options.count,
@@ -180,5 +187,24 @@ struct Course {
                 else { throw CourseError.invalidContent }
             }
         }
+    }
+}
+
+extension Course {
+    /// Stable optional relationships, independent of the order or title of a chapter.
+    func tests(linkedTo sourceID: String) -> [Test] {
+        let links = book.links.filter { $0.from == sourceID }
+        let testIDs = Set(links.filter { $0.kind == .test }.map(\.to))
+        let questionIDs = Set(links.filter { $0.kind == .question }.map(\.to))
+        return tests.content.filter { testIDs.contains($0.id) || $0.questions.contains { questionIDs.contains($0.id) } }
+    }
+
+    func relatedSourceIDs(for test: Test) -> Set<String> {
+        let questionIDs = Set(test.questions.map(\.id))
+        return Set(book.links.compactMap { link in
+            if (link.kind == .test && link.to == test.id) ||
+                (link.kind == .question && questionIDs.contains(link.to)) { return link.from }
+            return nil
+        })
     }
 }

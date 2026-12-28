@@ -1,41 +1,44 @@
-//
-//  TestView.swift
-//  TatarBook
-//
-//  Created by halsab on 28.03.2022.
-//
-
 import SwiftUI
 
+enum TestRoute: Hashable {
+    case category(Test.Category)
+    case mixed
+    case session([Test], QuizMode)
+}
+
 struct TestView: View {
-    
+
     @Environment(AppManager.self) private var appManager
-    @State private var selectedTestIDs: Set<Test.ID> = []
-    @State private var activeTests: [Test] = []
-    @State private var isPlaying = false
+    @State private var mode: QuizMode = .learning
+    @State private var path: [TestRoute] = []
+
+    private var tests: [Test] { appManager.course?.tests.content ?? [] }
+
     var body: some View {
-        NavigationStack {
-            TestContentView(
-                tests: appManager.course?.tests.content ?? [],
-                selectedTestIDs: $selectedTestIDs,
-                onStart: { selection in
-                    activeTests = selection
-                    isPlaying = true
-                }
-            )
-            .navigationDestination(isPresented: $isPlaying) {
-                TestGameView(tests: activeTests)
-            }
-            .navigationTitle(Text("Тест"))
+        NavigationStack(path: $path) {
+            TestContentView(tests: tests, mode: $mode)
+            .navigationTitle("Тест")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: TestRoute.self) { route in
+                switch route {
+                case let .category(category):
+                    TestCategoryView(tests: tests.filter { $0.category == category }, category: category, mode: $mode)
+                case .mixed:
+                    MixedTestSelectionView(tests: tests, mode: $mode, onStart: start)
+                case let .session(selected, mode):
+                    TestGameView(tests: selected, mode: mode)
+                }
+            }
         }
-        .onChange(of: appManager.course?.manifest.file(.test)?.sha256) { _, _ in
-            selectedTestIDs.formIntersection((appManager.course?.tests.content ?? []).map(\.id))
-        }
+    }
+
+    private func start(_ selection: [Test]) {
+        guard !selection.isEmpty else { return }
+        // Value snapshot: refreshing the package can't mutate a running attempt.
+        path.append(.session(selection, mode))
     }
 }
 
 #Preview {
-    TestView()
-        .environment(AppManager())
+    TestView().environment(AppManager())
 }

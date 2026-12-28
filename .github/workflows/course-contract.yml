@@ -8,6 +8,8 @@ on:
       - 'TatarBook/Protocols/Serializable.swift'
       - 'TatarBook/Helpers/SearchNormalization.swift'
       - 'scripts/test-contract.swift'
+      - 'scripts/test-grading.swift'
+      - 'TatarBook/Views/TabBar/Test/Content/TestGameViewModel.swift'
       - '.github/workflows/course-contract.yml'
   pull_request:
     paths:
@@ -15,6 +17,8 @@ on:
       - 'TatarBook/Protocols/Serializable.swift'
       - 'TatarBook/Helpers/SearchNormalization.swift'
       - 'scripts/test-contract.swift'
+      - 'scripts/test-grading.swift'
+      - 'TatarBook/Views/TabBar/Test/Content/TestGameViewModel.swift'
       - '.github/workflows/course-contract.yml'
 
 permissions:
@@ -45,3 +49,11 @@ jobs:
             $(find TatarBook/Models -name '*.swift') scripts/test-contract.swift \
             -o "$RUNNER_TEMP/test-contract"
           "$RUNNER_TEMP/test-contract" "$RUNNER_TEMP/contract-fixtures.json" "$RUNNER_TEMP/course-contract"
+      - name: Run both quiz modes against the published package
+        run: |
+          swiftc -swift-version 5 TatarBook/Protocols/Serializable.swift \
+            TatarBook/Helpers/SearchNormalization.swift \
+            $(find TatarBook/Models -name '*.swift') \
+            TatarBook/Views/TabBar/Test/Content/TestGameViewModel.swift \
+            scripts/test-grading.swift -o "$RUNNER_TEMP/test-quiz"
+          "$RUNNER_TEMP/test-quiz" "$RUNNER_TEMP/course-contract/test.json"

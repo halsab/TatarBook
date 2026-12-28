@@ -60,6 +60,13 @@ struct CourseContractRegression {
                       list.usesOrderedList == (id == "list-style-ordered"),
                       !list.usesArabicLayout else { throw FixtureError.mismatch("List style changed \(id)") }
             }
+            if id == "quiz-context-and-explanation-valid" {
+                let question = course.tests.content[0].questions[0]
+                guard question.context?.first?.text?.usesArabicLayout == true,
+                      question.explanation?.first?.list?.usesOrderedList == true else {
+                    throw FixtureError.mismatch("Quiz shared block styles changed")
+                }
+            }
             // Omitted optionals must round trip as valid wire data, not null.
             let encoder = JSONEncoder()
             let roundTrip = try decoder.decode(BookModel.self, from: encoder.encode(course.book))
@@ -85,6 +92,13 @@ struct CourseContractRegression {
             try actualManifest.validate()
             let actual = try decode(manifest: actualManifest, book: read("book.json"),
                 tests: read("test.json"), dictionary: read("dictionary.json"))
+            for link in actual.book.links where link.kind == .test {
+                guard let test = actual.tests.content.first(where: { $0.id == link.to }),
+                      actual.tests(linkedTo: link.from).contains(test),
+                      actual.relatedSourceIDs(for: test).contains(link.from) else {
+                    throw FixtureError.mismatch("Stable test link lost: \(link.from) -> \(link.to)")
+                }
+            }
             print("PASS: candidate \(actual.manifest.version), \(actual.book.content.count) roots, \(actual.tests.content.count) tests, \(actual.dictionary.content.count) words")
         }
     }

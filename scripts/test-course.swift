@@ -561,8 +561,12 @@ struct CourseRegression {
         let wrong = Question.Option(id: "contract-a2", text: "Different answer", isCorrect: false)
         func quiz(_ options: [Question.Option]) -> TestModel {
             TestModel(version: course.tests.version,
-                content: [Test(id: "contract-test", name: "Test", questions: [
-                    Question(id: "contract-question", text: "Question", options: options)])])
+                content: [Test(id: "contract-test", name: "Test", category: .rules, topic: .alphabet, level: nil, questions: [
+                    Question(id: "contract-question", context: nil, prompt: [
+                        ContentModel(role: nil, id: "contract-prompt", kind: .block, title: nil,
+                            text: .init(title: nil, texts: ["Question"], footer: nil),
+                            list: nil, vTable: nil, hTable: nil, rule: nil, contents: nil)
+                    ], explanation: nil, options: options)])])
         }
         try validate(book, tests: quiz([correct, wrong]))
         for display in ["Answer", " Answer ", "An\u{200C}swer", " \u{200F} "] {
@@ -789,10 +793,10 @@ struct CourseRegression {
         try checkRevealValidation(course)
         try checkStrictContent(course)
         // Snapshot expectations are deliberately opt-in; new content is not a regression.
-        if CommandLine.arguments.dropFirst(2).contains("--snapshot") {
-            checkSnapshotReader(course.book)
-            precondition(course.book.content.count == 7 && course.dictionary.content.count == 6019)
-            precondition(course.tests.content.flatMap(\.questions).count == 308)
+        if let snapshot = CommandLine.arguments.firstIndex(of: "--book-snapshot"),
+           CommandLine.arguments.indices.contains(snapshot + 1) {
+            let data = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[snapshot + 1]))
+            checkSnapshotReader(try JSONDecoder().decode(BookModel.self, from: data))
         }
         let saved = try loader.store.read()
         try await checkLoaderUpdates(saved, directory: tmp)
