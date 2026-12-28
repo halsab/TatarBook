@@ -15,9 +15,20 @@ private struct ReaderIconButton<Icon: View>: View {
             Label {
                 Text(title)
             } icon: {
-                icon()
-                    .font(.title3.weight(.medium))
-                    .foregroundStyle(accent ? app.tintColor : .primary)
+                // All controls share the same intrinsic icon area, derived
+                // from the actual glyphs at the system text style. This also
+                // equalizes Latin/Arabic text icons with SF Symbols without
+                // inventing a fixed point-sized button or touch target.
+                ZStack {
+                    Image(systemName: "xmark").hidden()
+                    Image(systemName: "list.bullet").hidden()
+                    Image(systemName: "gearshape").hidden()
+                    Text(verbatim: "A").hidden()
+                    Text(verbatim: "ع").hidden()
+                    icon()
+                }
+                .font(.title3.weight(.medium))
+                .foregroundStyle(accent ? app.tintColor : .primary)
             }
         }
         .labelStyle(.iconOnly)
@@ -101,7 +112,7 @@ struct LibraryReaderControls: View {
         HStack(spacing: 6) {
             scriptButton.frame(maxWidth: .infinity, alignment: .leading)
             if let pages {
-                Text("\(pages.current) / \(pages.total)")
+                Text("\(pages.total) биттән \(pages.current)")
                     .font(.callout.weight(.medium).monospacedDigit())
                     .lineLimit(1)
                     .padding(.horizontal, 12)
