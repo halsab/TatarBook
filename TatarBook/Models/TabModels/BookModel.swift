@@ -169,4 +169,27 @@ struct InlineWordIndex {
     }
 
     func reference(for url: URL) -> InlineWordReference? { byURL[url] }
+
+    // Foundation-only so the exact link-run composition can be exercised
+    // by the same Linux contract test as the data model.
+    func attributedParagraph(_ value: String, blockID: String, paragraph: Int,
+                             style: AttributeContainer = AttributeContainer()) -> AttributedString? {
+        let references = references(blockID: blockID, paragraph: paragraph)
+        guard !references.isEmpty else { return nil }
+        let ranges = InlineWordTokens.ranges(in: value)
+        var attributed = AttributedString(value)
+        var linked = false
+        for reference in references {
+            guard let range = InlineWordTokens.exactRange(surface: reference.surface,
+                    token: reference.anchor.token, in: value, ranges: ranges),
+                  let start = AttributedString.Index(range.lowerBound, within: attributed),
+                  let end = AttributedString.Index(range.upperBound, within: attributed)
+            else { continue }
+            var attributes = style
+            attributes.link = reference.url
+            attributed[start..<end].mergeAttributes(attributes)
+            linked = true
+        }
+        return linked ? attributed : nil
+    }
 }

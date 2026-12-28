@@ -144,24 +144,11 @@ struct BookMatchText: View {
 
     private func linkedText() -> AttributedString? {
         guard verbatim, let node, let paragraph, let words else { return nil }
-        let references = words.index.references(blockID: node, paragraph: paragraph)
-        guard !references.isEmpty else { return nil }
-        let ranges = InlineWordTokens.ranges(in: value)
-        var attributed = AttributedString(value)
-        var linked = false
-        for reference in references {
-            guard let range = InlineWordTokens.exactRange(surface: reference.surface,
-                    token: reference.anchor.token, in: value, ranges: ranges),
-                  let start = AttributedString.Index(range.lowerBound, within: attributed),
-                  let end = AttributedString.Index(range.upperBound, within: attributed)
-            else { continue }
-            // Native link runs preserve Arabic shaping and multiline layout;
-            // this is the same text, not an array of buttons or a rewritten string.
-            attributed[start..<end].link = reference.url
-            attributed[start..<end].foregroundColor = words.color
-            linked = true
-        }
-        return linked ? attributed : nil
+        var style = AttributeContainer()
+        style.foregroundColor = words.color
+        // Native link runs preserve Arabic shaping and multiline layout;
+        // never turn individual words into separate SwiftUI buttons.
+        return words.index.attributedParagraph(value, blockID: node, paragraph: paragraph, style: style)
     }
 
     private func markedText(query: String, attributed: AttributedString) -> Text? {
