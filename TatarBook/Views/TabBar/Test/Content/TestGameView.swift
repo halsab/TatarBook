@@ -132,23 +132,21 @@ struct TestGameView: View {
                         }
                         HStack(spacing: 12) {
                             if vm.mode == .exam {
-                                Button {
+                                AppActionButton {
                                     withAnimation(AppMotion.change) { vm.previous(visit: visit) }
                                 } label: {
                                     Label("Алдагы сорау", systemImage: "chevron.backward")
                                         .labelStyle(.iconOnly)
                                 }
                                 .buttonBorderShape(.capsule)
-                                .modifier(NeutralActionButtonStyle())
                                 .disabled(!vm.canGoBack)
                             }
-                            Button {
+                            AppActionButton {
                                 withAnimation(AppMotion.change) { vm.advance(visit: visit) }
                             } label: {
                                 Text(vm.advanceTitle).frame(maxWidth: .infinity)
                             }
                             .buttonBorderShape(.capsule)
-                            .modifier(NeutralActionButtonStyle())
                             .disabled(!vm.canAdvance)
                         }
                     }

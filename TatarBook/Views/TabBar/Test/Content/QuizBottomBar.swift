@@ -37,19 +37,3 @@ struct QuizBottomBar<Controls: View>: ViewModifier {
         }
     }
 }
-
-// Shared neutral native action controls. Avoid the prominent glass variant
-// and override the global accent with semantic primary, not a custom fill.
-struct NeutralActionButtonStyle: ViewModifier {
-    func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            content.buttonStyle(.glass).tint(.primary)
-        } else {
-            content.buttonStyle(.bordered).tint(.primary)
-        }
-        #else
-        content.buttonStyle(.bordered).tint(.primary)
-        #endif
-    }
-}

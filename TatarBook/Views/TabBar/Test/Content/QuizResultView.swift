@@ -55,20 +55,15 @@ struct QuizResultView: View {
         .modifier(QuizBottomBar {
             VStack(spacing: 8) {
                 if !mistakes.isEmpty {
-                    Button(action: onRetry) {
+                    AppActionButton(action: onRetry) {
                         Text("Хаталарны кабатларга").frame(maxWidth: .infinity)
                     }
                     .buttonBorderShape(.capsule)
-                    .modifier(NeutralActionButtonStyle())
-                    Button("Тәмамларга", action: onDone)
-                        .modifier(NeutralActionButtonStyle())
-                } else {
-                    Button(action: onDone) {
-                        Text("Тәмамларга").frame(maxWidth: .infinity)
-                    }
-                    .buttonBorderShape(.capsule)
-                    .modifier(NeutralActionButtonStyle())
                 }
+                AppActionButton(action: onDone) {
+                    Text("Тәмамларга").frame(maxWidth: .infinity)
+                }
+                .buttonBorderShape(.capsule)
             }
         })
     }

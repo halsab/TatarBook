@@ -190,6 +190,7 @@ struct ContentsView: View {
 }
 
 private struct LessonPracticeSection: View {
+    @Environment(AppManager.self) private var app
     let tests: [Test]
     let start: (Test) -> Void
 
@@ -198,12 +199,10 @@ private struct LessonPracticeSection: View {
             Text("Күнегүләр")
                 .font(.headline)
             ForEach(tests) { test in
-                Button { start(test) } label: {
-                    TestSelectionRowView(test: test)
-                        .frame(minHeight: 44)
+                AppActionButton { start(test) } label: {
+                    TestSelectionRowView(test: test, titleColor: app.tintColor)
                 }
                 .buttonBorderShape(.capsule)
-                .modifier(NeutralActionButtonStyle())
                 .accessibilityIdentifier("lesson.practice." + test.id)
             }
         }
@@ -288,7 +287,7 @@ private struct LessonToolbar: ViewModifier {
             if #available(iOS 26.0, *) {
                 content
                     .safeAreaBar(edge: .bottom, spacing: 0) {
-                        controls.buttonStyle(.glass)
+                        controls
                     }
                     .scrollEdgeEffectStyle(.soft, for: .bottom)
             } else {
@@ -305,7 +304,6 @@ private struct LessonToolbar: ViewModifier {
     private func legacyBar(_ content: Content) -> some View {
         content.safeAreaInset(edge: .bottom, spacing: 0) {
             controls
-                .buttonStyle(.bordered)
                 .background(.ultraThinMaterial)
         }
     }
@@ -324,14 +322,13 @@ private struct LessonToolbar: ViewModifier {
 
     private var previousButton: some View {
         let previous = reader.index.neighbor(chapter.id, step: -1)
-        return Button {
+        return AppActionButton {
             reader.step(from: chapter.id, step: -1)
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "chevron.backward")
                 Text("Артка")
             }
-            .frame(minHeight: 24)
         }
         .buttonBorderShape(.capsule)
         .disabled(previous == nil)
@@ -341,14 +338,13 @@ private struct LessonToolbar: ViewModifier {
 
     private var nextButton: some View {
         let next = reader.index.neighbor(chapter.id, step: 1)
-        return Button {
+        return AppActionButton {
             reader.step(from: chapter.id, step: 1)
         } label: {
             HStack(spacing: 6) {
                 Text("Алга")
                 Image(systemName: "chevron.forward")
             }
-            .frame(minHeight: 24)
         }
         .buttonBorderShape(.capsule)
         .disabled(next == nil)

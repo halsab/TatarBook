@@ -5,14 +5,12 @@ struct NavigationLinkView: View {
     let node: ContentModel
 
     var body: some View {
-        Button { reader.open(node.id) } label: {
+        AppActionButton { reader.open(node.id) } label: {
             Text(.init(node.title ?? ""))
                 .font(.system(.title3, design: .serif))
                 .bold()
                 .frame(maxWidth: .infinity)
-                .padding(8)
         }
-        .buttonStyle(.bordered)
     }
 }
 

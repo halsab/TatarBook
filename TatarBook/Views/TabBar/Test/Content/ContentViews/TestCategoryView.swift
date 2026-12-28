@@ -40,7 +40,7 @@ struct TestCategoryView: View {
 
     private var list: some View {
         rows.modifier(QuizBottomBar(visible: isSelecting) {
-            Button {
+            AppActionButton {
                 let snapshot = selected
                 guard !snapshot.isEmpty else { return }
                 stopSelecting()
@@ -50,7 +50,6 @@ struct TestCategoryView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonBorderShape(.capsule)
-            .modifier(NeutralActionButtonStyle())
             .disabled(selected.isEmpty)
         })
     }
