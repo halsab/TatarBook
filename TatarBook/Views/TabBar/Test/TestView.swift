@@ -35,6 +35,7 @@ struct TestView: View {
                     }
                     .pickerStyle(.segmented)
                 }
+                .padding(.bottom)
             })
             .navigationDestination(for: TestRoute.self) { route in
                 switch route {
