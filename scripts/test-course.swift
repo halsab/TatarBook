@@ -28,6 +28,7 @@ struct CourseRegression {
         defer { defaults.removePersistentDomain(forName: suite) }
         let reader = BookViewModel(book, source: "Dev", defaults: defaults)
         let index = reader.index
+        let search = try! BookSearchIndex(index)
         precondition(index.chapters.count == 77 && index.nodes.count == 346)
         let route = index.chapters.filter { index.nodes[$0]!.inSequence }
         precondition(route.count == 57 && route.first == "l006" && route.last == "l100")
@@ -101,15 +102,15 @@ struct CourseRegression {
                 precondition(index.place(id)?.withoutReveal == index.place(anchor))
             }
         }
-        precondition(index.results("ХӘРЕФНЕ ТАНУ", scope: "l008").first?.id == "l008")
-        precondition(index.results("ХӘРЕФНЕ ТАНУ", scope: "l013").isEmpty)
-        precondition(index.results("камыш", scope: "l102").contains { $0.id == "l082" })
-        precondition(!index.results("камыш", scope: "l008").contains { $0.id == "l082" })
+        precondition((try! search.results("ХӘРЕФНЕ ТАНУ", scope: "l008")).first?.id == "l008")
+        precondition((try! search.results("ХӘРЕФНЕ ТАНУ", scope: "l013")).isEmpty)
+        precondition((try! search.results("камыш", scope: "l102")).contains { $0.id == "l082" })
+        precondition(!(try! search.results("камыш", scope: "l008")).contains { $0.id == "l082" })
         // A sibling answer belongs to its corresponding practice page, not another section.
         let answer = index.nodes["b0048"]!
         let answerQuery = answer.passages.first { index.matchAnchor(answer.id, query: $0) != nil }!
-        precondition(index.results(answerQuery, scope: "l011").contains { $0.id == "b0048" })
-        precondition(!index.results(answerQuery, scope: "l008").contains { $0.id == "b0048" })
+        precondition((try! search.results(answerQuery, scope: "l011")).contains { $0.id == "b0048" })
+        precondition(!(try! search.results(answerQuery, scope: "l008")).contains { $0.id == "b0048" })
         reader.toggle("b0048")
         reader.open("b0048")
         precondition(reader.path.last == .page(index.place("b0048")!))
@@ -118,7 +119,7 @@ struct CourseRegression {
         precondition(reader.path.last == .page(index.place("b0048")!, query: answerQuery))
         reader.path.removeAll()
         reader.toggle("b0048")
-        precondition(index.results("ХӘРЕФНЕ ТАНУ").first?.id == "l008")
+        precondition((try! search.results("ХӘРЕФНЕ ТАНУ")).first?.id == "l008")
         reader.open("l008")
         reader.selectOutline("b0030")
         reader.selectOutline("b0032")
@@ -128,7 +129,7 @@ struct CourseRegression {
                                         ("l009", "b0036", "Җавапны чагыштыр"),
                                         ("l014", "b0050", "Җавапны чагыштыр"),
                                         ("l039", "b0119", "Нәтиҗәне чагыштыр")] {
-            let hits = index.results(title)
+            let hits = try! search.results(title)
             precondition(hits.contains { $0.id == chapter })
             precondition(!hits.contains { $0.id == child })
         }
@@ -136,14 +137,14 @@ struct CourseRegression {
         precondition(index.matchAnchor("b0087", query: "Таблицада башка вак тамгалар")?.field == .table(.vertical, row: 2, column: 2))
         for (query, block) in [("Муса", "b0076"), ("قامش", "b0206"), ("Бә: аста бер", "b0031"),
                                 ("ت", "b0031"), ("тоташу һәм ара", "b0032")] {
-            let hits = index.results(query)
+            let hits = try! search.results(query)
             precondition(hits.contains { $0.id == block }, query)
             precondition(hits.allSatisfy { BookSearch.match(query, in: $0.text) != nil })
         }
         let marked = "⁧عِلْم⁩"
         let range = BookSearch.match("علم", in: marked)!
         precondition(String(marked[range]) == "عِلْم")
-        precondition(index.results("  ").isEmpty)
+        precondition((try! search.results("  ")).isEmpty)
         precondition(index.neighbor(route.first!, step: -1) == nil)
         precondition(reader.last == nil && reader.saved.isEmpty)
         reader.toggle("b0076")
@@ -175,9 +176,9 @@ struct CourseRegression {
         reader.remember(index.place("b0048")!)
         precondition(reader.last == index.place("l011"))
         // Regressions specifically observed in this immutable published snapshot.
-        precondition(index.results("муттәсыйлә» 26-ты").contains { $0.id == "b0025" })
-        precondition(!index.results("**").contains { $0.id == "b0025" })
-        precondition(index.results("اويرهتهسى").contains { $0.id == "b0228" })
+        precondition((try! search.results("муттәсыйлә» 26-ты")).contains { $0.id == "b0025" })
+        precondition(!(try! search.results("**")).contains { $0.id == "b0025" })
+        precondition((try! search.results("اويرهتهسى")).contains { $0.id == "b0228" })
         reader.path.removeAll()
         reader.open("l021")
         reader.open("l017")
@@ -260,6 +261,7 @@ struct CourseRegression {
         ]}
         """
         let index = BookIndex(try! JSONDecoder().decode(BookModel.self, from: Data(json.utf8)))
+        let search = try! BookSearchIndex(index)
         precondition(index.nodes["questions"]?.list?.usesOrderedList == true)
         precondition(index.nodes["answers"]?.list?.usesOrderedList == true)
         precondition(index.nodes["bullet"]?.list?.usesOrderedList == false)
@@ -269,7 +271,7 @@ struct CourseRegression {
         precondition(index.reveal(at: "questions")?.heading == "Җавапны чагыштыр")
         precondition(index.nodes["single"]?.revealBodyHeadingToSuppress == "Сан һәм исем")
         precondition(index.matchAnchor("answers", query: "Сан һәм исем") == nil)
-        precondition(index.results("Сан һәм исем").isEmpty)
+        precondition((try! search.results("Сан һәм исем")).isEmpty)
         precondition(index.matchAnchor("single", query: "Җавапны чагыштыр")?.field == .chapterTitle)
         precondition(index.matchAnchor("answers", query: "Икенче чишелеш")?.field == .listItem(1))
         precondition(index.matchAnchor("questions", query: "Беренче сорау")?.field == .listItem(0))
@@ -313,6 +315,7 @@ struct CourseRegression {
         defer { defaults.removePersistentDomain(forName: suite) }
         let reader = BookViewModel(book, source: "Dev", defaults: defaults)
         let index = reader.index
+        let search = try! BookSearchIndex(index)
         precondition(index.children(of: "l1").map(\.id) == ["b1", "b3", "b5", "b7"])
         precondition(index.revealAnchors == ["b2":"b1", "b4":"b3", "b6":"b5", "l3":"l2"])
         precondition(index.reveal(at: "b1")?.kind == .translation)
@@ -320,15 +323,15 @@ struct CourseRegression {
         precondition(index.reveal(at: "b5")?.kind == .hint)
         precondition(index.reveal(at: "b6") == nil)
         precondition(index.place("b2")?.reveal == "b2")
-        precondition(index.results("Белем", scope: "l1").contains { $0.id == "b2" })
-        precondition(index.results("Белем", scope: "l2").isEmpty)
-        precondition(index.results("Чишелеш", scope: "l2").contains { $0.id == "b9" })
+        precondition((try! search.results("Белем", scope: "l1")).contains { $0.id == "b2" })
+        precondition((try! search.results("Белем", scope: "l2")).isEmpty)
+        precondition((try! search.results("Чишелеш", scope: "l2")).contains { $0.id == "b9" })
         precondition(index.path("b9").contains("Күнегү"))
-        precondition(index.results("  ").isEmpty)
+        precondition((try! search.results("  ")).isEmpty)
         let marked = "⁧عِلْم⁩"
         let range = BookSearch.match("علم", in: marked)!
         precondition(String(marked[range]) == "عِلْم")
-        precondition(index.results("علم").contains { $0.id == "b1" })
+        precondition((try! search.results("علم")).contains { $0.id == "b1" })
         precondition(index.restored(ReadingPlace(chapter: "l3", block: "b9")) == index.place("b9"))
         var place = index.place("b3")!
         place.fraction = 0.41
@@ -365,9 +368,10 @@ struct CourseRegression {
             .replacingOccurrences(of: "Икенче күнегү", with: "Яңартылган күнегү")
         let changedBook = try! JSONDecoder().decode(BookModel.self, from: Data(changedJSON.utf8))
         let updated = BookViewModel(changedBook, source: "Dev", defaults: defaults)
+        let updatedSearch = try! BookSearchIndex(updated.index)
         precondition(updated.path.isEmpty)
         precondition(updated.last == place && updated.saved == ["b1"])
-        precondition(updated.index.results("Яңартылган").contains { $0.id == "b3" })
+        precondition((try! updatedSearch.results("Яңартылган")).contains { $0.id == "b3" })
         let unspecified = json.replacingOccurrences(of: ",\"revealFor\":\"b5\"", with: "")
         let unspecifiedBook = try! JSONDecoder().decode(BookModel.self, from: Data(unspecified.utf8))
         let unspecifiedIndex = BookIndex(unspecifiedBook)
@@ -427,6 +431,7 @@ struct CourseRegression {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let first = BookViewModel(book, source: "Dev", defaults: defaults)
+        let firstSearch = try! BookSearchIndex(first.index)
         let second = BookViewModel(book, source: "Dev", defaults: defaults)
         let prod = BookViewModel(book, source: "Prod", defaults: defaults)
 
@@ -454,11 +459,11 @@ struct CourseRegression {
         let relaunched = BookViewModel(book, source: "Dev", defaults: defaults)
         precondition(relaunched.last == row && second.last == nil)
 
-        precondition(first.index.results("bold phrase").first?.id == "block1")
-        precondition(first.index.results("**").isEmpty)
-        precondition(first.index.results("اويرهتهسى").first?.id == "block1")
-        precondition(first.index.results("\u{0651}").first?.id == "block1")
-        precondition(first.index.results("\u{200F}").isEmpty)
+        precondition((try! firstSearch.results("bold phrase")).first?.id == "block1")
+        precondition((try! firstSearch.results("**")).isEmpty)
+        precondition((try! firstSearch.results("اويرهتهسى")).first?.id == "block1")
+        precondition((try! firstSearch.results("\u{0651}")).first?.id == "block1")
+        precondition((try! firstSearch.results("\u{200F}")).isEmpty)
         precondition(BookSearch.visible("**Bold** phrase") == "Bold phrase")
         precondition(BookSearch.visible("**Bold** phrase", verbatim: true) == "**Bold** phrase")
         precondition(SearchNormalization.key("  ا وير \u{200C} ") == "ا وير")
@@ -481,17 +486,18 @@ struct CourseRegression {
         first.path.removeLast()
         first.open("block2")
         precondition(first.path == visiblePath + [.page(first.index.place("block2")!)])
-        precondition(first.index.results("Old search value", scope: "parent").first?.id == "block2")
+        precondition((try! firstSearch.results("Old search value", scope: "parent")).first?.id == "block2")
         let grownJSON = json.replacingOccurrences(of: "1.0.0", with: "1.0.1")
             .replacingOccurrences(of: "Old search value", with: "New search value")
             .replacingOccurrences(of: #"["New search value"]"#, with: #"["New search value","Extra authored paragraph"]"#)
         let grown = try decoder.decode(BookModel.self, from: Data(grownJSON.utf8))
         let updated = BookViewModel(grown, source: "Dev", defaults: defaults)
+        let updatedSearch = try! BookSearchIndex(updated.index)
         precondition(second.last == nil && updated.last == row)
         precondition(updated.bookVersion == "1.0.1" && updated.path.isEmpty)
-        precondition(updated.index.results("Old search value", scope: "parent").isEmpty)
-        precondition(updated.index.results("New search value", scope: "parent").first?.id == "block2")
-        precondition(updated.index.results("Extra authored paragraph", scope: "parent").first?.id == "block2")
+        precondition((try! updatedSearch.results("Old search value", scope: "parent")).isEmpty)
+        precondition((try! updatedSearch.results("New search value", scope: "parent")).first?.id == "block2")
+        precondition((try! updatedSearch.results("Extra authored paragraph", scope: "parent")).first?.id == "block2")
         precondition(updated.index.matchAnchor("block2", query: "Extra authored paragraph")?.field == .textParagraph(1))
         precondition(updated.last == row && updated.saved == ["block2"])
         // Reopening another window at the same revision cannot erase shared progress.
@@ -536,7 +542,7 @@ struct CourseRegression {
         let footnoteOnly = #"{"id":"contract-fixture-block","kind":"block","text":{"footer":"Footnote only"}}"#
         let footnoteBook = try decodeBook(footnoteOnly)
         try validate(footnoteBook)
-        precondition(BookIndex(footnoteBook).results("Footnote only").first?.id == blockID)
+        precondition((try! BookSearchIndex(BookIndex(footnoteBook)).results("Footnote only")).first?.id == blockID)
 
         let blankBodies = [
             #"{"text":{}}"#, #"{"rule":[]}"#, #"{"vTable":[]}"#, #"{"hTable":[]}"#,
@@ -731,7 +737,6 @@ struct CourseRegression {
             }
         }
         await cancelGate.waitUntilEntered()
-        cancelled.cancel()
         await cancelGate.resume()
         do {
             _ = try await cancelled.value
@@ -772,6 +777,59 @@ struct CourseRegression {
         print("PASS: transient cache, atomic storage failure, bounded branch retry, corruption, cancellation and reentrant update")
     }
 
+    static func checkDeferredSearch(_ course: Course) async throws {
+        let store = BookSearchStore()
+        let key = BookSearchKey(source: "Dev", sha256: course.manifest.file(.book)!.sha256)
+        let window = BookReaderStorage()
+        let reader = window.reader(for: key, book: course.book)
+        let navigation = reader.index
+        precondition(window.reader(for: key, book: course.book) === reader)
+        let revisedKey = BookSearchKey(source: "Dev", sha256: key.sha256 + "changed")
+        precondition(window.reader(for: revisedKey, book: course.book) !== reader)
+        precondition(!navigation.roots.isEmpty && !navigation.nodes.isEmpty)
+        let preparedBefore = await store.isPrepared(for: key)
+        precondition(!preparedBefore)
+        let countBefore = await store.buildCount
+        precondition(countBefore == 0)
+        let empty = try await store.search("  ", scope: nil, key: key, navigation: navigation)
+        let preparedAfterEmpty = await store.isPrepared(for: key)
+        precondition(empty.isEmpty && !preparedAfterEmpty)
+
+        let query = BookSearch.visible(navigation.roots[0].title!)
+        let expected = try BookSearchIndex(navigation).results(query)
+        let hits = try await store.search(query, scope: nil, key: key, navigation: navigation)
+        precondition(hits.map(\.id) == expected.map(\.id))
+        precondition(hits.first?.excerpt.match == BookSearchExcerpt(expected[0].text, query: query).match)
+        let countAfterFirst = await store.buildCount
+        precondition(countAfterFirst == 1)
+        let scoped = try await store.search(query, scope: navigation.roots[0].id, key: key, navigation: navigation)
+        let expectedScoped = try BookSearchIndex(navigation).results(query, scope: navigation.roots[0].id)
+        precondition(scoped.map(\.id) == expectedScoped.map(\.id))
+        let countAfterScoped = await store.buildCount
+        precondition(countAfterScoped == 1) // same book SHA regardless of other package versions
+
+        let otherSource = BookSearchKey(source: "Prod", sha256: key.sha256)
+        let cancelled = Task {
+            // Enter the actual actor method already cancelled, independent of scheduler speed.
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await store.search(query, scope: nil, key: otherSource, navigation: navigation)
+        }
+        do { _ = try await cancelled.value; preconditionFailure("Cancelled search completed") }
+        catch is CancellationError {}
+        let countAfterCancel = await store.buildCount
+        precondition(countAfterCancel == 1)
+        let otherPrepared = await store.isPrepared(for: otherSource)
+        precondition(!otherPrepared)
+        _ = try await store.search(query, scope: nil, key: otherSource, navigation: navigation)
+        let countAfterSource = await store.buildCount
+        precondition(countAfterSource == 2)
+        let newRevision = BookSearchKey(source: "Prod", sha256: key.sha256 + "changed")
+        _ = try await store.search(query, scope: nil, key: newRevision, navigation: navigation)
+        let countAfterRevision = await store.buildCount
+        precondition(countAfterRevision == 3)
+        print("PASS: lightweight navigation ready before search, lazy cancellable index, SHA/source reuse and scoped results")
+    }
+
     static func main() async throws {
         let root = URL(fileURLWithPath: CommandLine.arguments[1])
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -789,6 +847,7 @@ struct CourseRegression {
         let offline = await restarted.cachedCourse()
         precondition(offline?.manifest == course.manifest)
         checkReaderInvariants(course.book)
+        try await checkDeferredSearch(course)
         checkSyntheticReader()
         checkOrderedQuestionAnswerPresentation()
         try checkReaderUpdates()

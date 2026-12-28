@@ -17,21 +17,22 @@ struct NavigationLinkView: View {
 struct BookmarksPage: View {
     @Environment(BookViewModel.self) private var reader: BookViewModel
     let select: (String) -> Void
+    @State private var previews: [String: BookBookmarkRow] = [:]
 
     var body: some View {
         List {
             ForEach(reader.saved, id: \.self) { id in
-                if let item = reader.index.nodes[id] {
+                if reader.index.nodes[id] != nil {
                     Button { select(id) } label: {
                         VStack(alignment: .leading, spacing: 5) {
-                            let path = reader.index.path(id)
-                            if !path.isEmpty {
+                            if previews[id] == nil { ProgressView() }
+                            if let path = previews[id]?.path, !path.isEmpty {
                                 Text(verbatim: path).font(.caption).foregroundStyle(.secondary)
                             }
-                            if let title = item.bookmarkHeading {
+                            if let title = previews[id]?.title {
                                 Text(verbatim: title).font(.system(.headline, design: .serif))
                             }
-                            if let text = item.bookmarkExcerpt {
+                            if let text = previews[id]?.excerpt {
                                 Text(verbatim: text).font(.system(.body, design: .serif)).lineLimit(2)
                             }
                         }
@@ -40,6 +41,7 @@ struct BookmarksPage: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .disabled(previews[id] == nil)
                 } else {
                     Label("Бу өзек китапта юк", systemImage: "bookmark.slash").foregroundStyle(.secondary)
                 }
@@ -59,6 +61,12 @@ struct BookmarksPage: View {
             }
             .animation(AppMotion.fade, value: reader.saved.isEmpty)
         }
+        .task(id: reader.saved) {
+            let ids = reader.saved
+            guard let rows = try? await BookSearchStore.shared.bookmarks(ids, navigation: reader.index),
+                  !Task.isCancelled, ids == reader.saved else { return }
+            previews = rows
+        }
         .navigationTitle("Кыстыргычлар")
         .navigationBarTitleDisplayMode(.inline)
         .modifier(BookNavigationBackground())
@@ -70,7 +78,7 @@ struct BookSearchPage: View {
     let scope: String?
     let select: (String, String) -> Void
     @State private var input = ""
-    @State private var hits: [BookIndex.Hit] = []
+    @State private var hits: [BookSearchRow] = []
     @State private var applied: SearchRequest?
 
     private struct SearchRequest: Equatable {
@@ -101,24 +109,20 @@ struct BookSearchPage: View {
         List(request == applied ? hits : []) { hit in
             Button { select(hit.id, request.query) } label: {
                 VStack(alignment: .leading, spacing: 6) {
-                    let path = reader.index.path(hit.id)
-                    if !path.isEmpty {
-                        Text(verbatim: path).font(.caption).foregroundStyle(.secondary)
+                    if !hit.path.isEmpty {
+                        Text(verbatim: hit.path).font(.caption).foregroundStyle(.secondary)
                     }
-                    if reader.index.revealContaining(hit.id) == nil,
-                       let title = reader.index.nodes[hit.id]?.heading, title != hit.text {
+                    if let title = hit.title {
                         Text(verbatim: title).font(.headline)
                     }
-                    if let revealID = reader.index.revealContaining(hit.id),
-                       let reveal = reader.index.nodes[revealID],
-                       let kind = reveal.revealKind {
+                    if let kind = hit.reveal {
                         Label(kind.label, systemImage: kind.symbol)
                             .font(.system(.body, design: .serif))
                             .foregroundStyle(.secondary)
                     }
                     // Preserve the exact match context, including results inside an
                     // answer sheet where several blocks share the same visible path.
-                    Text(excerpt(hit.text))
+                    Text(excerpt(hit.excerpt))
                         .font(.system(.body, design: .serif))
                 }
                 .multilineTextAlignment(.leading)
@@ -159,21 +163,25 @@ struct BookSearchPage: View {
             guard pending != applied else { return }
             if !pending.query.isEmpty { try? await Task.sleep(for: .milliseconds(130)) }
             guard !Task.isCancelled, pending == request else { return }
-            hits = reader.index.results(pending.query, scope: pending.scope)
+            guard !pending.query.isEmpty else {
+                hits = []
+                applied = pending
+                return
+            }
+            guard let rows = try? await BookSearchStore.shared.search(pending.query, scope: pending.scope,
+                        key: reader.searchKey, navigation: reader.index),
+                  !Task.isCancelled, pending == request else { return }
+            hits = rows
             applied = pending
         }
     }
 
-    private func excerpt(_ text: String) -> AttributedString {
-        guard let range = BookSearch.match(request.query, in: text) else { return AttributedString(text) }
-        let bounds = BookSearch.excerptBounds(in: text, match: range)
-        let before = text[bounds.lowerBound..<range.lowerBound]
-        let after = text[range.upperBound..<bounds.upperBound]
-        var result = AttributedString((bounds.lowerBound != text.startIndex ? "…" : "") + String(before))
-        var match = AttributedString(String(text[range]))
+    private func excerpt(_ excerpt: BookSearchExcerpt) -> AttributedString {
+        var result = AttributedString(excerpt.before)
+        var match = AttributedString(excerpt.match)
         match.backgroundColor = Color.yellow.opacity(0.38)
         result += match
-        result += AttributedString(String(after) + (bounds.upperBound != text.endIndex ? "…" : ""))
+        result += AttributedString(excerpt.after)
         return result
     }
 }

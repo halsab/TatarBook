@@ -1,25 +1,10 @@
 import SwiftUI
 
 struct BookContentView: View {
-    @State private var reader: BookViewModel? = nil
-    let book: BookModel
-    let source: String
-
-    init(book: BookModel, source: String) {
-        self.book = book
-        self.source = source
-    }
+    let reader: BookViewModel
 
     var body: some View {
-        if let reader {
-            ReaderNavigation(reader: reader)
-        } else {
-            ScaledProgressView()
-                .task {
-                    guard reader == nil else { return }
-                    reader = BookViewModel(book, source: source)
-                }
-        }
+        ReaderNavigation(reader: reader)
     }
 }
 
@@ -37,6 +22,7 @@ private struct ReaderNavigation: View {
                 }
                 .padding()
             }
+            .onAppear { AppLog.reader.info("book root menu appeared roots=\(reader.index.roots.count)") }
             .modifier(BookToolbar(current: nil))
             .navigationDestination(for: BookRoute.self) { route in
                 switch route {

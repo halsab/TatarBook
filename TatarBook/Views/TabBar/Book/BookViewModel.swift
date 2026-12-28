@@ -33,14 +33,14 @@ enum BookRoute: Hashable {
 }
 
 // Index and renderer share the address of each actual visible field.
-enum BookField: Hashable {
+enum BookField: Hashable, Sendable {
     case chapterTitle, textTitle, textParagraph(Int), textFooter
     case listTitle, listItem(Int), listFooter, ruleTitle, rule(Int)
     case table(Axis, row: Int, column: Int)
-    enum Axis: Hashable { case horizontal, vertical }
+    enum Axis: Hashable, Sendable { case horizontal, vertical }
 }
 
-struct BookFieldAnchor: Hashable {
+struct BookFieldAnchor: Hashable, Sendable {
     let node: String
     let field: BookField
 }
@@ -224,24 +224,11 @@ enum BookSearch {
     }
 }
 
-struct BookIndex {
+/// Fast navigation and reveal graph. No book-wide Markdown or search work.
+struct BookIndex: Sendable {
     let inlineWords: InlineWordIndex
-    struct Hit: Identifiable {
-        let id: String
-        let text: String
-        let rank: Int
-        let order: Int
-        let anchor: BookFieldAnchor
-    }
-    private struct Field {
-        let id: String
-        let text: String
-        let normalized: String
-        let rank: Int
-        let anchor: BookFieldAnchor
-    }
-    private var fields: [Field] = []
-    private var fieldsByNode: [String: [Int]] = [:]
+    private(set) var orderedNodeIDs: [String] = []
+    private var suppressedHeadings: [String: String] = [:]
     private(set) var nodes: [String: ContentModel] = [:]
     private(set) var parents: [String: [String]] = [:]
     private(set) var chapters: [String] = []
@@ -251,15 +238,15 @@ struct BookIndex {
     private(set) var revealAnchors: [String: String] = [:]
     private var revealsByAnchor: [String: RevealItem] = [:]
 
-    struct RevealItem: Identifiable {
+    struct RevealItem: Identifiable, Sendable {
         let id: String
         let kind: BookRevealKind
         let title: String?
         var heading: String { title ?? kind.label }
     }
 
-    init(_ book: BookModel) {
-        inlineWords = InlineWordIndex(book.links)
+    init(_ book: BookModel, inlineWords: InlineWordIndex? = nil) {
+        self.inlineWords = inlineWords ?? InlineWordIndex(book.links)
         visit(book.content, parents: [])
         roots = book.content.filter { revealAnchors[$0.id] == nil }
         chapters = chapters.filter { revealContaining($0) == nil }
@@ -275,30 +262,33 @@ struct BookIndex {
                 revealsByAnchor[anchor] = RevealItem(id: node.id, kind: kind, title: node.bookmarkHeading)
             }
             nodes[node.id] = node
+            orderedNodeIDs.append(node.id)
             parents[node.id] = path
             if node.kind == .chapter {
                 chapters.append(node.id)
-                if let title = node.title { add(BookSearch.visible(title), node.id, field: .chapterTitle, rank: 1) }
                 let isSheet = revealAnchors[node.id] != nil
                 visit(node.contents ?? [], parents: path + [node.id], insideReveal: insideReveal || isSheet,
                       sheetHeading: isSheet ? node.revealBodyHeadingToSuppress : nil)
             } else {
                 // A standalone reveal renders its heading in the sheet header.
                 let hiddenHeading = revealAnchors[node.id] != nil ? node.revealBodyHeadingToSuppress : (position == 0 ? sheetHeading : nil)
-                if revealAnchors[node.id] != nil, let hiddenHeading {
-                    add(hiddenHeading, node.id, field: .chapterTitle, rank: 2)
-                }
-                for (field, text, rank) in node.searchFields(suppressHeading: hiddenHeading) {
-                    add(text, node.id, field: field, rank: rank)
-                }
+                suppressedHeadings[node.id] = hiddenHeading
             }
         }
     }
 
-    private mutating func add(_ text: String, _ id: String, field: BookField, rank: Int) {
-        fieldsByNode[id, default: []].append(fields.count)
-        fields.append(Field(id: id, text: text, normalized: BookSearch.normalize(text), rank: rank,
-                            anchor: BookFieldAnchor(node: id, field: field)))
+    // Shared with targeted highlight restoration. Only the background search
+    // index traverses these for every node; ordinary navigation never does.
+    func visibleFields(of id: String) -> [(BookField, String, Int)] {
+        guard let node = nodes[id] else { return [] }
+        if node.kind == .chapter {
+            return node.title.map { [(.chapterTitle, BookSearch.visible($0), 1)] } ?? []
+        }
+        let hidden = suppressedHeadings[id]
+        var fields: [(BookField, String, Int)] = []
+        if revealAnchors[id] != nil, let hidden { fields.append((.chapterTitle, hidden, 2)) }
+        fields += node.searchFields(suppressHeading: hidden)
+        return fields
     }
 
     func children(of id: String) -> [ContentModel] {
@@ -313,37 +303,15 @@ struct BookIndex {
         revealsByAnchor[anchor]
     }
 
-    func results(_ query: String, scope: String? = nil) -> [Hit] {
-        let needle = BookSearch.normalize(query.trimmingCharacters(in: .whitespacesAndNewlines))
-        let sign = needle.isEmpty ? BookSearch.signQuery(query) : nil
-        guard !needle.isEmpty || sign != nil else { return [] }
-        var best: [String: Hit] = [:]
-        for (i, f) in fields.enumerated() {
-            let haystack = sign == nil ? f.normalized : f.text
-            guard (haystack as NSString).range(of: sign ?? needle, options: .literal).location != NSNotFound else { continue }
-            if let scope {
-                // Include answers attached to this exercise even if the raw answer node
-                // is a sibling. Searching must follow the visible reading hierarchy.
-                let anchor = revealContaining(f.id).flatMap { revealAnchors[$0] } ?? f.id
-                guard anchor == scope || parents[anchor]?.contains(scope) == true else { continue }
-            }
-            let rank = f.normalized == needle && f.rank == 1 ? 0 : f.rank
-            if let other = best[f.id], other.rank <= rank { continue }
-            best[f.id] = Hit(id: f.id, text: f.text, rank: rank, order: i, anchor: f.anchor)
-        }
-        return best.values.sorted { ($0.rank, $0.order) < ($1.rank, $1.order) }
-    }
-
     func matchAnchor(_ id: String, query: String?) -> BookFieldAnchor? {
         guard let query else { return nil }
         let needle = BookSearch.normalize(query)
         let sign = needle.isEmpty ? BookSearch.signQuery(query) : nil
         guard !needle.isEmpty || sign != nil else { return nil }
-        return (fieldsByNode[id] ?? []).compactMap { i -> Field? in
-            let field = fields[i]
-            let haystack = sign == nil ? field.normalized : field.text
-            return (haystack as NSString).range(of: sign ?? needle, options: .literal).location == NSNotFound ? nil : field
-        }.min { $0.rank < $1.rank }?.anchor
+        return visibleFields(of: id).filter { field in
+            let haystack = sign == nil ? BookSearch.normalize(field.1) : field.1
+            return (haystack as NSString).range(of: sign ?? needle, options: .literal).location != NSNotFound
+        }.min { $0.2 < $1.2 }.map { BookFieldAnchor(node: id, field: $0.0) }
     }
 
     func path(_ id: String) -> String {
@@ -422,22 +390,183 @@ struct BookIndex {
     }
 }
 
+/// Parsed fields and folded strings belong exclusively to an immutable
+/// search snapshot, prepared only when the user enters a searchable query.
+struct BookSearchIndex: Sendable {
+    struct Hit: Identifiable, Sendable {
+        let id: String
+        let text: String
+        let rank: Int
+        let order: Int
+        let anchor: BookFieldAnchor
+    }
+    private struct Field: Sendable {
+        let text: String
+        let normalized: String
+        let rank: Int
+        let anchor: BookFieldAnchor
+    }
+    private let navigation: BookIndex
+    private let fields: [Field]
+
+    init(_ navigation: BookIndex) throws {
+        var built: [Field] = []
+        for id in navigation.orderedNodeIDs {
+            try Task.checkCancellation()
+            for (field, text, rank) in navigation.visibleFields(of: id) {
+                try Task.checkCancellation()
+                built.append(Field(text: text, normalized: BookSearch.normalize(text), rank: rank,
+                                   anchor: BookFieldAnchor(node: id, field: field)))
+            }
+        }
+        self.navigation = navigation
+        self.fields = built
+    }
+
+    func results(_ query: String, scope: String? = nil) throws -> [Hit] {
+        let needle = BookSearch.normalize(query.trimmingCharacters(in: .whitespacesAndNewlines))
+        let sign = needle.isEmpty ? BookSearch.signQuery(query) : nil
+        guard !needle.isEmpty || sign != nil else { return [] }
+        var best: [String: Hit] = [:]
+        for (i, f) in fields.enumerated() {
+            try Task.checkCancellation()
+            let id = f.anchor.node
+            let haystack = sign == nil ? f.normalized : f.text
+            guard (haystack as NSString).range(of: sign ?? needle, options: .literal).location != NSNotFound else { continue }
+            if let scope {
+                let anchor = navigation.revealContaining(id).flatMap { navigation.revealAnchors[$0] } ?? id
+                guard anchor == scope || navigation.parents[anchor]?.contains(scope) == true else { continue }
+            }
+            let rank = f.normalized == needle && f.rank == 1 ? 0 : f.rank
+            if let other = best[id], other.rank <= rank { continue }
+            best[id] = Hit(id: id, text: f.text, rank: rank, order: i, anchor: f.anchor)
+        }
+        return best.values.sorted { ($0.rank, $0.order) < ($1.rank, $1.order) }
+    }
+}
+
+/// Separate UI presentation from search CPU work. Only the final color is
+/// applied by SwiftUI; clipping and exact Unicode ranges are prepared here.
+struct BookSearchExcerpt: Equatable, Sendable {
+    let before: String
+    let match: String
+    let after: String
+
+    init(_ text: String, query: String) {
+        guard let range = BookSearch.match(query, in: text) else {
+            before = text; match = ""; after = ""; return
+        }
+        let bounds = BookSearch.excerptBounds(in: text, match: range)
+        before = (bounds.lowerBound != text.startIndex ? "…" : "") + String(text[bounds.lowerBound..<range.lowerBound])
+        match = String(text[range])
+        after = String(text[range.upperBound..<bounds.upperBound]) + (bounds.upperBound != text.endIndex ? "…" : "")
+    }
+}
+
+struct BookSearchRow: Identifiable, Sendable {
+    let id: String
+    let path: String
+    let title: String?
+    let reveal: BookRevealKind?
+    let excerpt: BookSearchExcerpt
+}
+
+struct BookBookmarkRow: Sendable {
+    let path: String
+    let title: String?
+    let excerpt: String?
+}
+
+struct BookSearchKey: Hashable, Sendable {
+    let source: String
+    let sha256: String
+}
+
+/// A bounded, process-local cache. The requesting task owns cancellation,
+/// including while waiting for this actor or scanning a large search result.
+/// No search work is scheduled for a reader that never searches.
+actor BookSearchStore {
+    static let shared = BookSearchStore()
+    private var cached: (key: BookSearchKey, index: BookSearchIndex)?
+    private(set) var buildCount = 0
+
+    func isPrepared(for key: BookSearchKey) -> Bool { cached?.key == key }
+
+    func search(_ query: String, scope: String?, key: BookSearchKey, navigation: BookIndex) throws -> [BookSearchRow] {
+        try Task.checkCancellation()
+        guard !BookSearch.normalize(query).isEmpty || BookSearch.signQuery(query) != nil else { return [] }
+        let index: BookSearchIndex
+        if let cached, cached.key == key {
+            index = cached.index
+        } else {
+            let start = AppLog.startTime()
+            index = try BookSearchIndex(navigation)
+            try Task.checkCancellation()
+            cached = (key, index)
+            buildCount += 1
+            AppLog.reader.info("book search index ready nodes=\(navigation.orderedNodeIDs.count) duration=\(AppLog.elapsed(since: start))")
+        }
+        let start = AppLog.startTime()
+        let hits = try index.results(query, scope: scope)
+        let rows = try hits.map { hit in
+            try Task.checkCancellation()
+            let reveal = navigation.revealContaining(hit.id)
+            let heading = reveal == nil ? navigation.nodes[hit.id]?.heading : nil
+            return BookSearchRow(id: hit.id, path: navigation.path(hit.id),
+                                 title: heading == hit.text ? nil : heading,
+                                 reveal: reveal.flatMap { navigation.nodes[$0]?.revealKind },
+                                 excerpt: BookSearchExcerpt(hit.text, query: query))
+        }
+        AppLog.reader.debug("book search ready matches=\(rows.count) duration=\(AppLog.elapsed(since: start))")
+        return rows
+    }
+
+    func bookmarks(_ ids: [String], navigation: BookIndex) throws -> [String: BookBookmarkRow] {
+        var rows: [String: BookBookmarkRow] = [:]
+        for id in ids {
+            try Task.checkCancellation()
+            if let item = navigation.nodes[id] {
+                rows[id] = BookBookmarkRow(path: navigation.path(id), title: item.bookmarkHeading,
+                                           excerpt: item.bookmarkExcerpt)
+            }
+        }
+        return rows
+    }
+}
+
+/// Retain the per-window navigation instance for the same verified book.
+/// SwiftUI may reconstruct input views for unrelated course updates; only a
+/// genuinely different source or book digest should recreate this graph.
+final class BookReaderStorage {
+    private var current: BookViewModel?
+
+    func reader(for key: BookSearchKey, book: BookModel, inlineWords: InlineWordIndex? = nil) -> BookViewModel {
+        if let current, current.searchKey == key { return current }
+        let renewed = BookViewModel(book, source: key.source, sha256: key.sha256, inlineWords: inlineWords)
+        current = renewed
+        return renewed
+    }
+}
+
 @Observable
 final class BookViewModel {
     let index: BookIndex
     var path: [BookRoute] = []
     private(set) var saved: [String]
     let bookVersion: String
+    let searchKey: BookSearchKey
     @ObservationIgnored private var marksSubscription: AnyCancellable?
     private(set) var last: ReadingPlace?
     private let defaults: UserDefaults
     private let prefix: String
 
-    init(_ book: BookModel, source: String, defaults: UserDefaults = .standard) {
+    init(_ book: BookModel, source: String, sha256: String? = nil, inlineWords: InlineWordIndex? = nil, defaults: UserDefaults = .standard) {
+        let start = AppLog.startTime()
         let key = "reading." + source + "."
-        let index = BookIndex(book)
+        let index = BookIndex(book, inlineWords: inlineWords)
         self.index = index
         bookVersion = book.version
+        searchKey = BookSearchKey(source: source, sha256: sha256 ?? book.version)
         self.defaults = defaults
         prefix = key
         saved = defaults.stringArray(forKey: key + "marks") ?? []
@@ -449,6 +578,7 @@ final class BookViewModel {
         // Changes are synchronous for all reader instances in this process.
         marksSubscription = NotificationCenter.default.publisher(for: Self.marksChanged)
             .sink { [weak self] _ in self?.reloadMarks() }
+        AppLog.reader.info("book navigation ready roots=\(index.roots.count) nodes=\(index.nodes.count) duration=\(AppLog.elapsed(since: start))")
     }
 
     func remember(_ place: ReadingPlace) {

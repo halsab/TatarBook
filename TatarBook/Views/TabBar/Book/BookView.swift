@@ -2,11 +2,13 @@ import SwiftUI
 
 struct BookView: View {
     @Environment(AppManager.self) private var app
+    @State private var readers = BookReaderStorage()
 
     var body: some View {
-        if let course = app.course {
-            BookContentView(book: course.book, source: app.source.rawValue)
-                .id(app.source.rawValue + ":" + course.book.version)
+        if let course = app.course, let file = course.manifest.file(.book) {
+            let key = BookSearchKey(source: app.source.rawValue, sha256: file.sha256)
+            BookContentView(reader: readers.reader(for: key, book: course.book))
+                .id(key)
         } else {
             ScaledProgressView()
         }
