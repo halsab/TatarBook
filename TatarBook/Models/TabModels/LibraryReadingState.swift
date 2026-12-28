@@ -129,7 +129,10 @@ struct LibraryWorkLayout {
                 fraction: position.headingID != nil && heading == nil ? 0 : position.fraction,
                 atEnd: position.atEnd, headingID: heading)
         }
-        return paragraphs.first.map { LibraryReadingPosition(paragraphID: $0.id) }
+        return paragraphs.first.map { first in
+            let leadingHeading = rows.first.flatMap { $0.leadingParagraphID == first.id ? $0.id : nil }
+            return LibraryReadingPosition(paragraphID: first.id, headingID: leadingHeading)
+        }
     }
 
     func progress(_ position: LibraryReadingPosition?) -> Double {

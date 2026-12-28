@@ -24,6 +24,8 @@ struct LibraryReadingRegression {
         precondition(layout.firstParagraph(in: "s1") == "p1" && layout.firstParagraph(in: "s2") == "p2" && layout.firstParagraph(in: "s3") == "p3")
         precondition(layout.sectionID(for: "p2") == "s2" && LibraryWorkLayout(flat).outline.isEmpty)
         precondition(layout.rows.map(\.id) == ["s1", "p1", "s2", "p2", "s3", "p3"])
+        precondition(layout.restored(nil)?.rowID == "s1" && layout.restored(nil)?.paragraphID == "p1")
+        precondition(layout.progress(layout.restored(nil)) == 0)
         precondition(LibraryWorkLayout(flat).rows.map(\.id) == ["p4"])
         let heading = layout.position(in: "s2")!
         precondition(heading.paragraphID == "p2" && heading.headingID == "s2" && heading.rowID == "s2")
