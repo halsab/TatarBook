@@ -108,6 +108,62 @@ struct LoaderRegression {
         check(await cancellation.calls == ["manifest.json"], "cancellation retried")
         check(await cancelLoader.cachedCourse() == nil, "cancelled data installed")
 
+        if let library = loaded.library, let entry = manifest.file(.library) {
+            // Old production/cache has no library descriptor. Installing a new
+            // course downloads only its new library file, reusing verified core bytes.
+            let core = manifest.files.filter { $0.name != .library }
+            let parts = manifest.version.split(separator: ".").compactMap { Int($0) }
+            precondition(parts.count == 3 && parts[2] > 0)
+            let previous = Manifest(schemaVersion: 1, version: "\(parts[0]).\(parts[1]).\(parts[2] - 1)", files: core)
+            let oldArchive = CourseArchive(manifest: previous, files: archive.files.filter { $0.key != entry.path })
+            check(try oldArchive.validated().library == nil, "old optional library absent incorrectly rejected")
+            let partialTransport = Transport(archive)
+            let partial = loader("library-addition", partialTransport)
+            _ = try partial.store.install(oldArchive)
+            let added = try await partial.update()
+            check(added.library == library, "library addition was not published")
+            check(await partialTransport.calls == ["manifest.json", entry.path], "core payload redownloaded on library addition")
+            check(try partial.store.read().validated().library == library, "library not persisted atomically")
+
+            let brokenLibrary = Transport(archive, failures: [entry.path: [.corrupt, .corrupt]])
+            let broken = loader("library-corrupt", brokenLibrary)
+            _ = try broken.store.install(oldArchive)
+            do { _ = try await broken.update(); preconditionFailure("accepted corrupt library") }
+            catch CourseError.invalidDownload {}
+            check(await broken.cachedCourse()?.manifest == previous, "corrupt library replaced usable core cache")
+            check(try broken.store.read().validated().library == nil, "corrupt library partially installed")
+
+            let missingLibrary = Transport(archive, failures: [entry.path: [.http(404)]])
+            let missing = loader("library-missing", missingLibrary)
+            _ = try missing.store.install(oldArchive)
+            do { _ = try await missing.update(); preconditionFailure("accepted missing library") }
+            catch let e as CourseHTTPError { check(e.status == 404, "wrong library HTTP error") }
+            check(await missing.cachedCourse()?.manifest == previous, "missing library damaged installed core cache")
+
+            // A library-only update retains all three independently hashed core files.
+            let libraryParts = library.version.split(separator: ".").compactMap { Int($0) }
+            let nextLibrary = LibraryModel(version: "\(libraryParts[0]).\(libraryParts[1]).\(libraryParts[2] + 1)", works: library.works, links: library.links)
+            let nextBytes = try JSONEncoder().encode(nextLibrary)
+            let nextVersion = "\(parts[0]).\(parts[1]).\(parts[2] + 1)"
+            let updatedEntry = Manifest.File(name: .library, path: entry.path, version: nextLibrary.version, sha256: CourseArchive.checksum(nextBytes))
+            let nextManifest = Manifest(schemaVersion: 1, version: nextVersion, files: manifest.files.map { $0.name == .library ? updatedEntry : $0 })
+            var nextFiles = archive.files
+            nextFiles[entry.path] = nextBytes
+            let changedTransport = Transport(CourseArchive(manifest: nextManifest, files: nextFiles))
+            let changed = loader("library-only", changedTransport)
+            _ = try changed.store.install(archive)
+            check(try await changed.update().library == nextLibrary, "independent library update failed")
+            check(await changedTransport.calls == ["manifest.json", entry.path], "unchanged core payload downloaded")
+            let removedManifest = Manifest(schemaVersion: 1, version: nextVersion, files: core)
+            let removed = Transport(CourseArchive(manifest: removedManifest, files: oldArchive.files))
+            let noDrop = loader("library-drop", removed)
+            _ = try noDrop.store.install(archive)
+            do { _ = try await noDrop.update(); preconditionFailure("accepted dropped library descriptor") }
+            catch CourseError.staleVersion {}
+            check(await noDrop.cachedCourse()?.library == library, "descriptor removal lost library")
+            print("PASS: optional library addition, independent update, hash reuse and atomic rejection")
+        }
+
         if CommandLine.arguments.contains("--live") {
             // Actual production URLSession cold installation; no injected fetch.
             let live = CourseLoader(source: .prod, directory: tmp.appendingPathComponent("live"))
