@@ -3,77 +3,119 @@ import SwiftUI
 struct TestGameView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var vm = TestGameViewModel()
+    @State private var confirmExit = false
     let tests: [Test]
+    let mode: QuizMode
 
-    private enum ScrollAnchor: Hashable { case top }
+    private enum ScrollAnchor: Hashable { case top, feedback }
 
     var body: some View {
-        @Bindable var model = vm
-        ScrollViewReader { proxy in
-            ScrollView {
-                if let round = vm.round {
-                    VStack(spacing: 16) {
-                        ProgressView(value: Double(round.number), total: Double(vm.questionsCount)) {
-                            Text("\(round.number)/\(vm.questionsCount)")
-                                .contentTransition(.numericText(value: Double(round.number)))
-                        }
-                        .progressViewStyle(TestProgressStyle())
-                        .accessibilityLabel("Сорау")
-                        .accessibilityValue(Text("\(round.number)/\(vm.questionsCount)"))
+        Group {
+            if vm.hasFinished {
+                QuizResultView(score: vm.score, total: vm.questionsCount, mistakes: vm.mistakes,
+                               onRetry: vm.retryMistakes, onDone: { dismiss() })
+            } else if let round = vm.round {
+                questionScreen(round)
+            } else {
+                ContentUnavailableView("Әлегә сораулар юк", systemImage: "list.number")
+            }
+        }
+        // An attempt is a focused task, not another tab. The system bar is
+        // restored automatically on pop; all exit paths pass the same check.
+        .toolbar(.hidden, for: .tabBar)
+        .navigationTitle(vm.hasFinished ? "Нәтиҗә" : (vm.round?.testName ?? "Тест"))
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    if vm.needsExitConfirmation { confirmExit = true }
+                    else { dismiss() }
+                } label: {
+                    Label("Ябарга", systemImage: "xmark")
+                }
+                .labelStyle(.iconOnly)
+            }
+        }
+        .confirmationDialog("Тестны тәмамламыйча чыгаргамы?", isPresented: $confirmExit, titleVisibility: .visible) {
+            Button("Чыгарга", role: .destructive) { dismiss() }
+            Button("Дәвам итәргә", role: .cancel) {}
+        } message: {
+            Text("Бу омтылыштагы җаваплар сакланмаячак.")
+        }
+        .onAppear { vm.start(tests: tests, mode: mode) }
+    }
 
-                        VStack(spacing: 16) {
-                            Text(verbatim: round.question.text)
-                                .font(.system(.headline, design: .serif))
-                                .multilineTextAlignment(.center)
-                                .accessibilityAddTraits(.isHeader)
+    private func questionScreen(_ round: TestGameViewModel.Round) -> some View {
+        let visit = vm.visitID
+        return VStack(spacing: 0) {
+            ProgressView(value: Double(vm.number), total: Double(vm.questionsCount)) {
+                Text("\(vm.number)/\(vm.questionsCount)")
+                    .contentTransition(.numericText(value: Double(vm.number)))
+            }
+            .progressViewStyle(TestProgressStyle())
+            .accessibilityLabel("Сорау")
+            .accessibilityValue(Text("\(vm.number)/\(vm.questionsCount)"))
+            .padding(.horizontal)
+            .padding(.vertical, 8)
 
-                            ForEach(round.options) { option in
-                                AnswerRowView(
-                                    answer: option.text,
-                                    isSelected: round.selectedOptionID == option.id,
-                                    isCorrect: option.isCorrect,
-                                    isRevealed: round.selectedOptionID != nil
-                                ) {
-                                    withAnimation(AppMotion.change) {
-                                        vm.select(optionID: option.id, roundID: round.id)
-                                    }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        QuizQuestionContent(question: round.question)
+                        ForEach(round.options) { option in
+                            AnswerRowView(option: option,
+                                          isSelected: round.selectedOptionID == option.id,
+                                          isRevealed: vm.hasRevealedAnswer) {
+                                withAnimation(AppMotion.change) {
+                                    vm.select(optionID: option.id, visit: visit)
                                 }
                             }
-
-                            if round.selectedOptionID != nil && !vm.hasFinished {
-                                Button {
-                                    withAnimation(AppMotion.change) {
-                                        vm.nextQuestion(roundID: round.id)
-                                    }
-                                } label: {
-                                    Text(round.number == vm.questionsCount ? "Тәмамларга" : "Киләсе сорау")
-                                        .frame(maxWidth: .infinity, minHeight: 44)
-                                }
-                                .buttonStyle(.borderedProminent)
-                            }
                         }
-                        .id(round.id)
+                        if vm.hasRevealedAnswer, let selected = round.selectedOption {
+                            QuizFeedbackView(correct: selected.isCorrect, correctOption: round.correctOption, explanation: round.question.explanation)
+                                .id(ScrollAnchor.feedback)
+                        }
                     }
                     .padding()
                     .id(ScrollAnchor.top)
-                } else {
-                    ContentUnavailableView("Әлегә сораулар юк", systemImage: "list.number")
+                }
+                .modifier(QuizBottomBar {
+                    HStack(spacing: 12) {
+                        if vm.mode == .exam {
+                            Button {
+                                withAnimation(AppMotion.change) { vm.previous(visit: visit) }
+                            } label: {
+                                Label("Алдагы сорау", systemImage: "chevron.backward")
+                                    .labelStyle(.iconOnly)
+                            }
+                            .buttonBorderShape(.capsule)
+                            .modifier(QuizSecondaryButtonStyle())
+                            .disabled(!vm.canGoBack)
+                        }
+                        Button {
+                            withAnimation(AppMotion.change) { vm.advance(visit: visit) }
+                        } label: {
+                            Text(vm.advanceTitle).frame(maxWidth: .infinity)
+                        }
+                        .buttonBorderShape(.capsule)
+                        .modifier(QuizPrimaryButtonStyle())
+                        .disabled(!vm.canAdvance)
+                    }
+                })
+                .onChange(of: vm.position) { _, _ in
+                    proxy.scrollTo(ScrollAnchor.top, anchor: .top)
+                }
+                .onChange(of: vm.hasRevealedAnswer) { _, revealed in
+                    if revealed {
+                        // Only the result and verified explanation are exposed
+                        // after the explicit check; keep them reachable on
+                        // long questions without displacing the pinned action.
+                        withAnimation(AppMotion.change) { proxy.scrollTo(ScrollAnchor.feedback, anchor: .bottom) }
+                    }
                 }
             }
-            .onChange(of: vm.round?.id) { _, id in
-                guard id != nil else { return }
-                // Keep the bar's identity stable so its value can animate,
-                // while returning to the start of each new question.
-                proxy.scrollTo(ScrollAnchor.top, anchor: .top)
-            }
         }
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear { vm.start(tests: tests) }
-        .alert("Тест тәмам!", isPresented: $model.gameOver, actions: {
-            Button("Яхшы", role: .cancel) { dismiss() }
-        }, message: {
-            Text("Дөрес җаваплар: \(vm.score)\nБарлыгы сораулар: \(vm.questionsCount)")
-        })
     }
 }
 
@@ -108,9 +150,7 @@ private struct TestProgressStyle: ProgressViewStyle {
     }
 }
 
-#Preview {
-    TestGameView(tests: [])
-}
+#Preview { TestGameView(tests: [], mode: .learning) }
 
 #Preview("Progress") {
     VStack(spacing: 16) {
