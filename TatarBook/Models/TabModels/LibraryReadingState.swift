@@ -302,10 +302,27 @@ struct LibraryReadingClearance: Equatable {
     }
 
     init(viewport: CGRect, safeHost: CGRect, innerTop: CGFloat = 0, innerBottom: CGFloat = 0) {
-        // The safe frame can already exclude the bar insets. Use whichever
-        // native measurement reports the obstruction; don't add it twice.
-        self.init(top: Double(max(safeHost.minY - viewport.minY, innerTop)),
+        // The outer reader frame is already inside the device safe area.
+        // Prefer the actual native content edge in the same coordinate
+        // space: an inner inset can include status-bar space already
+        // excluded from the outer viewport. Only use it when the host
+        // actually extends to the reader's top edge.
+        let topObstruction = safeHost.minY - viewport.minY
+        self.init(top: Double(topObstruction > 0.5 ? topObstruction : innerTop),
                   bottom: Double(max(viewport.maxY - safeHost.maxY, innerBottom)))
+    }
+
+    /// The ScrollView can already contribute part of the top obstruction as
+    /// a native content inset. Reserve only the remainder and a small reading
+    /// margin; never stack a full duplicate safe-area padding on top.
+    func topPadding(nativeInset: Double) -> Double {
+        top + 8 - nativeInset
+    }
+
+    /// Keep the already-approved physical bottom clearance even if the
+    /// system changes its own inset while the controls animate.
+    func bottomPadding(nativeInset: Double, baselineInset: Double) -> Double {
+        bottom + 16 + baselineInset - nativeInset
     }
 
     var hasBothBars: Bool { top > 0 && bottom > 0 }
@@ -426,11 +443,15 @@ struct LibraryViewport: Equatable {
     var visibleHeight = 0.0
     var visibleWidth = 0.0
     var readingClearance = LibraryReadingClearance.zero
+    var nativeTopInset = 0.0
+    var nativeBottomInset = 0.0
 
     /// A fixed unobstructed reading band, even when the bars are hidden.
+    /// Row extents use the scroll content's coordinates (without its native
+    /// inset); `top` is measured from the real, inset-inclusive scroll start.
     var effectiveHeight: Double { max(0, visibleHeight - readingClearance.top - readingClearance.bottom) }
-    var readingTop: Double { top + readingClearance.top }
-    var readingBottom: Double { top + visibleHeight - readingClearance.bottom }
+    var readingTop: Double { top + readingClearance.top - nativeTopInset }
+    var readingBottom: Double { top + visibleHeight - readingClearance.bottom - nativeTopInset }
 
     var atEnd: Bool { visibleHeight > 0 && top >= maxTop - LibraryPageCount.layoutTolerance }
 
@@ -444,7 +465,9 @@ struct LibraryViewport: Equatable {
     func pageCount(firstContentTop: Double = 0, lastContentBottom: Double?) -> LibraryPageCount {
         // Only meaningful text counts: neither leading clearance nor trailing
         // scroll padding creates a phantom page.
-        let origin = max(0, firstContentTop)
+        // A native inset can exceed the required clearance; compensating
+        // padding then places the first row before the raw content origin.
+        let origin = firstContentTop
         let meaningfulOffset = lastContentBottom.map { max(0, $0 - origin - effectiveHeight) } ?? maxTop
         return LibraryPageCount(top: max(0, readingTop - origin), maximumOffset: min(maxTop, meaningfulOffset),
                                 viewportHeight: effectiveHeight)
@@ -479,14 +502,14 @@ struct LibraryViewport: Equatable {
 
     func fitsInViewport(in measured: LibraryMeasuredRows, lastRowID: String) -> Bool {
         guard effectiveHeight > 0, measured.hasEveryRow, let final = measured.extent(for: lastRowID) else { return false }
-        return final.top + final.height <= visibleHeight - readingClearance.bottom + LibraryPageCount.layoutTolerance
+        return final.top + final.height + nativeTopInset <= visibleHeight - readingClearance.bottom + LibraryPageCount.layoutTolerance
     }
 
     func target(_ position: LibraryReadingPosition, extent: LibraryParagraphExtent, isFirstRow: Bool = false) -> Double {
         // A first-row address at the beginning is the actual scroll limit,
         // not an offset that would skip the clearance above that row.
         if isFirstRow, position.fraction == 0 { return 0 }
-        return max(0, extent.top + extent.height * position.fraction - readingClearance.top - 8)
+        return max(0, extent.top + extent.height * position.fraction + nativeTopInset - readingClearance.top - 8)
     }
 }
 
