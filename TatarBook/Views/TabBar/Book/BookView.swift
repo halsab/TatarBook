@@ -17,12 +17,20 @@ struct BookView: View {
 
 // Keep the native floating controls and the system's variable scroll-edge blur.
 struct BookNavigationBackground: ViewModifier {
-    func body(content: Content) -> some View {
+    var includesBottomBar = false
+
+    @ViewBuilder func body(content: Content) -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            content
-                .toolbarBackground(.automatic, for: .navigationBar)
-                .scrollEdgeEffectStyle(.soft, for: .top)
+            if includesBottomBar {
+                content
+                    .toolbarBackground(.automatic, for: .navigationBar, .bottomBar)
+                    .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+            } else {
+                content
+                    .toolbarBackground(.automatic, for: .navigationBar)
+                    .scrollEdgeEffectStyle(.soft, for: .top)
+            }
         } else {
             legacyBackground(content)
         }
@@ -31,10 +39,16 @@ struct BookNavigationBackground: ViewModifier {
         #endif
     }
 
-    private func legacyBackground(_ content: Content) -> some View {
-        content
-            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
+    @ViewBuilder private func legacyBackground(_ content: Content) -> some View {
+        if includesBottomBar {
+            content
+                .toolbarBackground(.ultraThinMaterial, for: .navigationBar, .bottomBar)
+                .toolbarBackground(.visible, for: .navigationBar, .bottomBar)
+        } else {
+            content
+                .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+        }
     }
 }
 
