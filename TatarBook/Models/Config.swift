@@ -120,6 +120,7 @@ struct Course {
 
         var ids: [String: CourseLink.Kind] = [:]
         var paragraphs: [String: [String]] = [:]
+        var arabicTextBlocks = Set<String>()
         var revealOwners = Set<String>()
         func register(_ id: String, _ kind: CourseLink.Kind) throws {
             guard Self.validID(id), ids[id] == nil else { throw CourseError.invalidContent }
@@ -156,6 +157,9 @@ struct Course {
                           node.hTable.map(Self.validTable) != false, node.vTable.map(Self.validTable) != false else { throw CourseError.invalidContent }
                     try register(node.id, .block)
                     paragraphs[node.id] = node.text?.texts
+                    if node.text?.usesArabicLayout == true, !insideReveal, !isReveal {
+                        arabicTextBlocks.insert(node.id)
+                    }
                 }
             }
         }
@@ -192,7 +196,16 @@ struct Course {
         for link in book.links {
             guard ids[link.from] != nil, link.from != link.to, ids[link.to] == link.kind,
                   seen.insert(link).inserted else { throw CourseError.invalidContent }
-            if let surface = link.surface {
+            if let anchor = link.anchor {
+                guard link.kind == .word, let surface = link.surface,
+                      arabicTextBlocks.contains(link.from),
+                      let texts = paragraphs[link.from], texts.indices.contains(anchor.paragraph)
+                else { throw CourseError.invalidContent }
+                let paragraph = texts[anchor.paragraph]
+                guard InlineWordTokens.exactRange(surface: surface, token: anchor.token, in: paragraph,
+                                                  ranges: InlineWordTokens.ranges(in: paragraph)) != nil
+                else { throw CourseError.invalidContent }
+            } else if let surface = link.surface {
                 guard link.kind == .word, Self.visible(surface),
                       paragraphs[link.from]?.contains(where: { $0.contains(surface) }) == true
                 else { throw CourseError.invalidContent }
