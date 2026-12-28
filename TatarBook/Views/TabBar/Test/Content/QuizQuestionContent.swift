@@ -9,7 +9,7 @@ struct QuizWordScope {
 
     init(course: Course, color: Color) {
         self.course = course
-        presentation = InlineWordPresentation(index: InlineWordIndex(course.book.links), color: color)
+        presentation = InlineWordPresentation(index: course.inlineWords, color: color)
     }
 }
 

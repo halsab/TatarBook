@@ -7,7 +7,7 @@ struct BookView: View {
     var body: some View {
         if let course = app.course, let file = course.manifest.file(.book) {
             let key = BookSearchKey(source: app.source.rawValue, sha256: file.sha256)
-            BookContentView(reader: readers.reader(for: key, book: course.book))
+            BookContentView(reader: readers.reader(for: key, book: course.book, inlineWords: course.inlineWords))
                 .id(key)
         } else {
             ScaledProgressView()
