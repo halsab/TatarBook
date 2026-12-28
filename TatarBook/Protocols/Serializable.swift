@@ -1,4 +1,4 @@
-protocol Serializable: Codable, Hashable {}
+protocol Serializable: Codable, Hashable, Sendable {}
 
 // An optional wire field may be omitted, but an explicitly supplied value must
 // have its declared type. In particular, JSON null is not an omitted field.

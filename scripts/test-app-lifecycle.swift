@@ -69,11 +69,16 @@ struct AppLifecycleRegression {
             defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: directory)
         }
-        defaults.set("Prod", forKey: "course.source")
+        // Old debug preferences must never select the retired branch.
+        defaults.set("Dev", forKey: "course.source")
         let transport = Transport(base)
         let loader = CourseLoader(source: .prod, directory: directory, fetch: { try await transport.fetch($0) })
         _ = try loader.store.install(base)
-        let app = AppManager(defaults: defaults, makeLoader: { _ in loader })
+        let app = AppManager(defaults: defaults, makeLoader: { source in
+            precondition(source == .prod && source.endpoint.absoluteString.contains("/main/TatarBook/"))
+            return loader
+        })
+        precondition(app.source == .prod && app.source.endpoint.absoluteString.contains("/main/TatarBook/"))
         let settings = UUID()
 
         // A held cold-start network request cannot block the cached reader.
@@ -168,26 +173,14 @@ struct AppLifecycleRegression {
         try await wait { !initial.isLoading }
         precondition(initial.course?.manifest == base.manifest && !initial.updateFailed)
 
-        #if DEBUG
-        // Switching while an earlier source is suspended must never reveal the
-        // previous source's content or its error, even if it completes later.
-        let prodTransport = Transport(base)
-        let devTransport = Transport(next)
-        let prod = CourseLoader(source: .prod, directory: directory.appendingPathComponent("prod"),
-            fetch: { try await prodTransport.fetch($0) })
-        let dev = CourseLoader(source: .dev, directory: directory.appendingPathComponent("dev"),
-            fetch: { try await devTransport.fetch($0) })
-        defaults.set("Prod", forKey: "course.source")
-        let switching = AppManager(defaults: defaults, makeLoader: { $0 == .prod ? prod : dev })
-        await prodTransport.prepare(archive: base, hold: true, failure: CourseHTTPError(status: 410))
-        switching.startOnce()
-        try await wait { await prodTransport.continuation != nil }
-        switching.selectReadingSource(.dev)
-        try await wait { !switching.isLoading }
-        precondition(switching.source == .dev && switching.course?.manifest == next.manifest)
-        await prodTransport.resume()
-        precondition(switching.source == .dev && switching.updateFailure == nil)
-        #endif
+        // Reopening Settings with an obsolete debug preference still uses
+        // main; there is no runtime branch switching or foreground refresh.
+        defaults.set("Dev", forKey: "course.source")
+        let oldPreference = AppManager(defaults: defaults, makeLoader: { source in
+            precondition(source == .prod)
+            return restartedLoader
+        })
+        precondition(oldPreference.source.endpoint.absoluteString.contains("/main/TatarBook/"))
 
         print("PASS: immediate cold cache, staged background update, offline restart, Settings refresh and cancellation, first-load retry and HTTP error categories")
     }

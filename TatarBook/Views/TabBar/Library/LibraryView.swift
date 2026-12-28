@@ -21,6 +21,7 @@ struct LibraryView: View {
 /// The modal receives the exact installed work, links and dictionary snapshot.
 struct LibraryReaderDestination: Identifiable {
     let work: LibraryWork
+    let prepared: LibraryPreparedWork
     let course: Course
     let source: String
     let state: LibraryReadingState
@@ -33,16 +34,25 @@ private struct LibraryShelf: View {
     let course: Course
     let library: LibraryModel
     let source: ReadingDataSource
-    @State private var state: LibraryReadingState
+    @State private var state = LibraryReadingState()
+    @State private var stateData: Data?
+    @State private var stateLoaded = false
+    @State private var preparedCache: PreparedCache?
     @State private var reader: LibraryReaderDestination?
     @State private var requestedWork: LibraryWorkDescriptor?
     @State private var failedWorkID: String?
+
+    // One bounded, source-local cache accelerates reopening the last work.
+    // The verified immutable descriptor hash is the cache key.
+    private struct PreparedCache {
+        let hash: String
+        let prepared: LibraryPreparedWork
+    }
 
     init(course: Course, library: LibraryModel, source: ReadingDataSource) {
         self.course = course
         self.library = library
         self.source = source
-        _state = State(initialValue: LibraryReadingState.load(source: source.rawValue))
     }
 
     private var columns: [GridItem] {
@@ -142,7 +152,13 @@ private struct LibraryShelf: View {
         .accessibilityHint(statusHint(for: work))
     }
 
-    private func reloadState() { state = LibraryReadingState.load(source: source.rawValue) }
+    private func reloadState() {
+        let data = LibraryReadingState.storedData(source: source.rawValue)
+        guard !stateLoaded || data != stateData else { return }
+        state = LibraryReadingState.decode(data)
+        stateData = data
+        stateLoaded = true
+    }
 
     private func cover(_ work: LibraryWorkDescriptor, progress: Double?) -> some View {
         LibraryCover(work: work, progress: progress)
@@ -180,10 +196,23 @@ private struct LibraryShelf: View {
             let work = try await app.loadLibraryWork(descriptor: request, course: course, source: source)
             guard !Task.isCancelled, requestedWork == request,
                   app.source == source, app.course?.manifest == course.manifest else { return }
+            let prepared: LibraryPreparedWork
+            if let cached = preparedCache, cached.hash == request.sha256 {
+                prepared = cached.prepared
+                AppLog.library.debug("reader preparation cache hit")
+            } else {
+                let started = AppLog.startTime()
+                prepared = try await LibraryPreparedWork.prepareAsync(work)
+                AppLog.library.info("reader preparation elapsed=\(AppLog.elapsed(since: started)) paragraphs=\(prepared.layout.paragraphs.count)")
+            }
+            guard !Task.isCancelled, requestedWork == request,
+                  app.source == source, app.course?.manifest == course.manifest else { return }
+            preparedCache = PreparedCache(hash: request.sha256, prepared: prepared)
             reloadState()
             requestedWork = nil
-            reader = LibraryReaderDestination(work: work, course: course, source: source.rawValue, state: state)
-            AppLog.library.info("reader opened; paragraphs=\(LibraryWorkLayout(work).paragraphs.count)")
+            reader = LibraryReaderDestination(work: work, prepared: prepared, course: course,
+                                              source: source.rawValue, state: state)
+            AppLog.library.info("reader opened; paragraphs=\(prepared.layout.paragraphs.count)")
         } catch {
             guard !Task.isCancelled, requestedWork == request, app.source == source else { return }
             requestedWork = nil

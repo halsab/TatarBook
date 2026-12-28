@@ -212,6 +212,62 @@ struct LibraryWorkLayout {
     }
 }
 
+/// A work is prepared once outside SwiftUI view construction. All fields are
+/// immutable value snapshots (including AttributedString and link indexes);
+/// the frozen object is safe to hand from the preparation task to the UI.
+final class LibraryPreparedWork: @unchecked Sendable {
+    struct Paragraph {
+        let arabic: String
+        let cyrillic: String
+        let linkedArabic: AttributedString?
+
+        func text(for script: LibraryScript) -> String {
+            script == .arabic ? arabic : cyrillic
+        }
+    }
+
+    let layout: LibraryWorkLayout
+    let words: InlineWordIndex
+    let paragraphs: [String: Paragraph]
+
+    private init(layout: LibraryWorkLayout, words: InlineWordIndex, paragraphs: [String: Paragraph]) {
+        self.layout = layout
+        self.words = words
+        self.paragraphs = paragraphs
+    }
+
+    static func prepare(_ work: LibraryWork, isCancelled: () -> Bool = { false }) -> LibraryPreparedWork? {
+        guard !isCancelled() else { return nil }
+        let layout = LibraryWorkLayout(work)
+        let words = InlineWordIndex(work.links)
+        var paragraphs: [String: Paragraph] = [:]
+        paragraphs.reserveCapacity(layout.paragraphs.count)
+        for paragraph in layout.paragraphs {
+            guard !isCancelled() else { return nil }
+            let arabic = paragraph.displayText(script: .arabic, kind: work.kind)
+            let cyrillic = paragraph.displayText(script: .cyrillic, kind: work.kind)
+            let linked = words.attributedParagraph(arabic, blockID: paragraph.id, paragraph: 0)
+            paragraphs[paragraph.id] = Paragraph(arabic: arabic, cyrillic: cyrillic, linkedArabic: linked)
+        }
+        guard !isCancelled() else { return nil }
+        return LibraryPreparedWork(layout: layout, words: words, paragraphs: paragraphs)
+    }
+
+    static func prepareAsync(_ work: LibraryWork) async throws -> LibraryPreparedWork {
+        try Task.checkCancellation()
+        let task = Task.detached(priority: .userInitiated) {
+            prepare(work, isCancelled: { Task.isCancelled })
+        }
+        return try await withTaskCancellationHandler {
+            let prepared = await task.value
+            try Task.checkCancellation()
+            guard let prepared else { throw CancellationError() }
+            return prepared
+        } onCancel: { task.cancel() }
+    }
+
+}
+
 /// The native navigation host can move or change size when its bars hide.
 /// Keep the reader positioned in the device viewport captured outside that
 /// host, in both dimensions, regardless of its changing local origin.
@@ -292,6 +348,78 @@ struct LibraryParagraphExtent: Equatable {
     var leadingParagraphID: String? = nil
 }
 
+/// The measured layout is frozen on a geometry preference change, never
+/// sorted or scanned afresh for every scroll-offset notification.
+struct LibraryMeasuredRows {
+    private struct Entry {
+        let id: String
+        let extent: LibraryParagraphExtent
+        var bottom: Double { extent.top + extent.height }
+    }
+
+    let revision: Int
+    let hasEveryRow: Bool
+    private let extents: [String: LibraryParagraphExtent]
+    private let ordered: [Entry]
+    private let monotonicBottom: Bool
+
+    init(extents: [String: LibraryParagraphExtent], revision: Int, rowIDs: [String]? = nil) {
+        self.revision = revision
+        self.extents = extents
+        func valid(_ id: String, _ extent: LibraryParagraphExtent) -> Entry? {
+            guard extent.revision == revision, extent.height > 0 else { return nil }
+            return Entry(id: id, extent: extent)
+        }
+        var entries: [Entry]
+        if let rowIDs {
+            // The actual VStack is already in source order. Normally no sort.
+            entries = rowIDs.compactMap { id in extents[id].flatMap { valid(id, $0) } }
+            hasEveryRow = entries.count == rowIDs.count
+        } else {
+            entries = extents.compactMap { valid($0.key, $0.value) }
+            hasEveryRow = false
+        }
+        if !zip(entries, entries.dropFirst()).allSatisfy({ pair in pair.0.extent.top <= pair.1.extent.top }) {
+            entries.sort { $0.extent.top < $1.extent.top }
+        }
+        ordered = entries
+        monotonicBottom = zip(entries, entries.dropFirst()).allSatisfy { pair in pair.0.bottom <= pair.1.bottom }
+    }
+
+    func extent(for id: String) -> LibraryParagraphExtent? {
+        guard let extent = extents[id], extent.revision == revision, extent.height > 0 else { return nil }
+        return extent
+    }
+
+    func address(line: Double, visibleBottom: Double, atEnd: Bool) -> LibraryReadingPosition? {
+        let entry: Entry?
+        if monotonicBottom {
+            // First row whose bottom is strictly after the reading line.
+            // Non-overlapping source rows give monotonic bottom coordinates.
+            var low = 0, high = ordered.count
+            while low < high {
+                let mid = low + (high - low) / 2
+                if ordered[mid].bottom <= line { low = mid + 1 }
+                else { high = mid }
+            }
+            if ordered.indices.contains(low), ordered[low].extent.top <= visibleBottom {
+                entry = ordered[low]
+            } else if atEnd, low > 0 {
+                entry = ordered[low - 1]
+            } else { entry = nil }
+        } else {
+            // A transient overlap during layout is unusual but must have the
+            // same semantics as the previous sorted linear scan.
+            entry = ordered.first { $0.bottom > line && $0.extent.top <= visibleBottom }
+                ?? (atEnd ? ordered.last { $0.bottom <= line } : nil)
+        }
+        guard let entry else { return nil }
+        return LibraryReadingPosition(paragraphID: entry.extent.leadingParagraphID ?? entry.id,
+            fraction: (line - entry.extent.top) / entry.extent.height, atEnd: atEnd,
+            headingID: entry.extent.leadingParagraphID == nil ? nil : entry.id)
+    }
+}
+
 struct LibraryViewport: Equatable {
     var top = 0.0
     var maxTop = 0.0
@@ -325,32 +453,33 @@ struct LibraryViewport: Equatable {
     /// The lazy stack may report an estimated zero scroll range before all
     /// rows are laid out. A real end also requires the measured final row.
     func reachedEnd(in extents: [String: LibraryParagraphExtent], revision: Int, lastRowID: String) -> Bool {
-        guard effectiveHeight > 0, let final = extents[lastRowID], final.revision == revision,
-              final.height > 0 else { return false }
-        return final.top + final.height <= readingBottom + LibraryPageCount.layoutTolerance
+        reachedEnd(in: LibraryMeasuredRows(extents: extents, revision: revision), lastRowID: lastRowID)
     }
 
     func fitsInViewport(in extents: [String: LibraryParagraphExtent], revision: Int, rowIDs: [String]) -> Bool {
-        guard effectiveHeight > 0, let lastID = rowIDs.last, let final = extents[lastID],
-              rowIDs.allSatisfy({ extents[$0]?.revision == revision && (extents[$0]?.height ?? 0) > 0 })
-        else { return false }
-        return final.top + final.height <= visibleHeight - readingClearance.bottom + LibraryPageCount.layoutTolerance
+        guard let lastID = rowIDs.last else { return false }
+        return fitsInViewport(in: LibraryMeasuredRows(extents: extents, revision: revision, rowIDs: rowIDs),
+                              lastRowID: lastID)
     }
 
     func address(in extents: [String: LibraryParagraphExtent], revision: Int, lastRowID: String? = nil) -> LibraryReadingPosition? {
+        address(in: LibraryMeasuredRows(extents: extents, revision: revision), lastRowID: lastRowID)
+    }
+
+    func address(in measured: LibraryMeasuredRows, lastRowID: String? = nil) -> LibraryReadingPosition? {
         guard effectiveHeight > 0 else { return nil }
-        let atEnd = lastRowID.map { reachedEnd(in: extents, revision: revision, lastRowID: $0) } ?? self.atEnd
-        let visible = extents.filter { $0.value.revision == revision && $0.value.height > 0 }
-            .sorted { $0.value.top < $1.value.top }
-        let line = readingTop + 8
-        // Lazy layout may report prefetched rows while the visible rows have
-        // not appeared yet. Never save a row outside the measured viewport.
-        guard let entry = visible.first(where: {
-            $0.value.top + $0.value.height > line && $0.value.top <= readingBottom
-        }) ?? (atEnd ? visible.last(where: { $0.value.top + $0.value.height <= line }) : nil) else { return nil }
-        return LibraryReadingPosition(paragraphID: entry.value.leadingParagraphID ?? entry.key,
-                                      fraction: (line - entry.value.top) / entry.value.height, atEnd: atEnd,
-                                      headingID: entry.value.leadingParagraphID == nil ? nil : entry.key)
+        let end = lastRowID.map { reachedEnd(in: measured, lastRowID: $0) } ?? atEnd
+        return measured.address(line: readingTop + 8, visibleBottom: readingBottom, atEnd: end)
+    }
+
+    func reachedEnd(in measured: LibraryMeasuredRows, lastRowID: String) -> Bool {
+        guard effectiveHeight > 0, let final = measured.extent(for: lastRowID) else { return false }
+        return final.top + final.height <= readingBottom + LibraryPageCount.layoutTolerance
+    }
+
+    func fitsInViewport(in measured: LibraryMeasuredRows, lastRowID: String) -> Bool {
+        guard effectiveHeight > 0, measured.hasEveryRow, let final = measured.extent(for: lastRowID) else { return false }
+        return final.top + final.height <= visibleHeight - readingClearance.bottom + LibraryPageCount.layoutTolerance
     }
 
     func target(_ position: LibraryReadingPosition, extent: LibraryParagraphExtent, isFirstRow: Bool = false) -> Double {
@@ -363,7 +492,7 @@ struct LibraryViewport: Equatable {
 
 /// Reading preferences and last positions are private and separate from the
 /// downloaded package. Source-specific keys also prevent Dev/Prod mixups.
-struct LibraryReadingState: Codable {
+struct LibraryReadingState: Codable, Equatable {
     private(set) var lastWorkID: String?
     private(set) var positions: [String: LibraryReadingPosition] = [:]
     private var progressByWork: [String: Double] = [:]
@@ -372,6 +501,8 @@ struct LibraryReadingState: Codable {
     func position(for work: LibraryWork) -> LibraryReadingPosition? {
         LibraryWorkLayout(work).restored(positions[work.id])
     }
+
+    func position(for workID: String) -> LibraryReadingPosition? { positions[workID] }
 
     /// The shelf never opens or decodes a work to calculate its progress.
     func progress(for workID: String) -> Double { progressByWork[workID] ?? 0 }
@@ -382,10 +513,17 @@ struct LibraryReadingState: Codable {
         progressByWork[workID] = progress.isFinite ? min(1, max(0, progress)) : 0
     }
 
-    static func load(source: String, defaults: UserDefaults = .standard) -> Self {
-        guard let data = defaults.data(forKey: "library.reading." + source),
-              let state = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
+    static func storedData(source: String, defaults: UserDefaults = .standard) -> Data? {
+        defaults.data(forKey: "library.reading." + source)
+    }
+
+    static func decode(_ data: Data?) -> Self {
+        guard let data, let state = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
         return state
+    }
+
+    static func load(source: String, defaults: UserDefaults = .standard) -> Self {
+        decode(storedData(source: source, defaults: defaults))
     }
 
     func save(source: String, defaults: UserDefaults = .standard) {
@@ -393,11 +531,15 @@ struct LibraryReadingState: Codable {
     }
 
     /// Update one work without overwriting positions saved by another window.
+    @discardableResult
     static func persist(source: String, workID: String, position: LibraryReadingPosition, progress: Double,
-                        preferences: LibraryReadingPreferences, defaults: UserDefaults = .standard) {
-        var latest = load(source: source, defaults: defaults)
+                        preferences: LibraryReadingPreferences, defaults: UserDefaults = .standard) -> Bool {
+        let previous = load(source: source, defaults: defaults)
+        var latest = previous
         latest.preferences = preferences
         latest.remember(workID: workID, position: position, progress: progress)
+        guard latest != previous else { return false }
         latest.save(source: source, defaults: defaults)
+        return true
     }
 }

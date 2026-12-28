@@ -67,6 +67,31 @@ enum AppLog: String, CaseIterable {
     })
     #endif
 
+    /// Native interval tokens stay empty in non-OSLog or Release builds.
+    struct Interval {
+        #if DEBUG && canImport(OSLog)
+        fileprivate let name: StaticString
+        fileprivate let signposter: OSSignposter
+        fileprivate let state: OSSignpostIntervalState
+        #endif
+    }
+
+    @inline(__always) func beginInterval(_ name: StaticString) -> Interval {
+        #if DEBUG && canImport(OSLog)
+        let signposter = OSSignposter(logger: Self.loggers[self]!)
+        let state = signposter.beginInterval(name, id: signposter.makeSignpostID())
+        return Interval(name: name, signposter: signposter, state: state)
+        #else
+        return Interval()
+        #endif
+    }
+
+    @inline(__always) func endInterval(_ interval: Interval) {
+        #if DEBUG && canImport(OSLog)
+        interval.signposter.endInterval(interval.name, interval.state)
+        #endif
+    }
+
     /// Do not read the clock for diagnostics in Release.
     @inline(__always) static func startTime() -> ContinuousClock.Instant? {
         #if DEBUG
@@ -85,6 +110,15 @@ enum AppLog: String, CaseIterable {
     static func fileName(_ path: String) -> String {
         if path == "manifest.json" || FileType.allCases.contains(where: { path == $0.rawValue + ".json" }) {
             return path
+        }
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        if parts.count == 3, parts[0] == "content",
+           let type = FileType(rawValue: String(parts[1])),
+           parts[2].hasSuffix(".json") {
+            let hash = parts[2].dropLast(5)
+            if hash.utf8.count == 64 && hash.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) {
+                return type.rawValue + ".json"
+            }
         }
         return path.hasPrefix("library/works/") ? "library work" : "<file>"
     }
