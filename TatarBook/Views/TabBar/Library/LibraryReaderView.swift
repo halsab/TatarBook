@@ -14,19 +14,19 @@ private struct LibraryParagraphFrames: PreferenceKey {
 private final class LibraryReaderTracking {
     let layout: LibraryWorkLayout
     private(set) var pages: LibraryPageCount?
-    private(set) var visibleHeight: Double = 0
+    @ObservationIgnored private(set) var visibleHeight: Double = 0
     @ObservationIgnored private(set) var position: LibraryReadingPosition?
-    @ObservationIgnored var extents: [String: LibraryParagraphExtent] = [:]
+    @ObservationIgnored private(set) var extents: [String: LibraryParagraphExtent] = [:]
+    @ObservationIgnored private var measuredRows: LibraryMeasuredRows?
     @ObservationIgnored var viewport = LibraryViewport()
     @ObservationIgnored var pending: LibraryReadingPosition?
     @ObservationIgnored var requestedY: Double?
     @ObservationIgnored var userScrolling = false
     @ObservationIgnored var restoreArmed = false
 
-    init(work: LibraryWork, saved: LibraryReadingPosition?) {
-        let resolved = LibraryWorkLayout(work)
-        let address = resolved.restored(saved)
-        layout = resolved
+    init(layout: LibraryWorkLayout, saved: LibraryReadingPosition?) {
+        self.layout = layout
+        let address = layout.restored(saved)
         position = address
         pending = address
     }
@@ -37,6 +37,7 @@ private final class LibraryReaderTracking {
         pages = nil
         requestedY = nil
         extents = [:]
+        measuredRows = nil
         userScrolling = false
         restoreArmed = false
     }
@@ -46,25 +47,30 @@ private final class LibraryReaderTracking {
         if abs(visibleHeight - value.visibleHeight) > 0.5 { visibleHeight = value.visibleHeight }
     }
 
+    func setExtents(_ values: [String: LibraryParagraphExtent], revision: Int) {
+        extents = values
+        measuredRows = LibraryMeasuredRows(extents: values, revision: revision, rowIDs: layout.rowIDs)
+    }
+
     func refreshPages(revision: Int) {
-        guard viewport.visibleHeight > 0, let firstID = layout.rowIDs.first,
-              let lastID = layout.rowIDs.last, let first = extents[firstID],
-              let last = extents[lastID], first.revision == revision,
-              last.revision == revision else { return }
-        pages = viewport.pageCount(firstContentTop: first.top, lastContentBottom: last.top + last.height)
+        guard viewport.visibleHeight > 0, let measuredRows, measuredRows.revision == revision,
+              let firstID = layout.rowIDs.first, let lastID = layout.rowIDs.last,
+              let first = measuredRows.extent(for: firstID), let last = measuredRows.extent(for: lastID) else { return }
+        let next = viewport.pageCount(firstContentTop: first.top, lastContentBottom: last.top + last.height)
+        if pages != next { pages = next }
     }
 
     func updateAddress(revision: Int) {
-        guard let lastRowID = layout.rows.last?.id,
-              let address = viewport.address(in: extents, revision: revision, lastRowID: lastRowID) else { return }
+        guard let measuredRows, measuredRows.revision == revision,
+              let lastRowID = layout.rowIDs.last,
+              let address = viewport.address(in: measuredRows, lastRowID: lastRowID) else { return }
         position = address
     }
 
     func reconcileMeasuredPosition(revision: Int) {
-        let singlePage = viewport.fitsInViewport(in: extents, revision: revision, rowIDs: layout.rowIDs)
-        let measuredEnd = layout.rows.last.map {
-            viewport.reachedEnd(in: extents, revision: revision, lastRowID: $0.id)
-        } ?? false
+        guard let measuredRows, measuredRows.revision == revision, let lastRowID = layout.rowIDs.last else { return }
+        let singlePage = viewport.fitsInViewport(in: measuredRows, lastRowID: lastRowID)
+        let measuredEnd = viewport.reachedEnd(in: measuredRows, lastRowID: lastRowID)
         // Geometry preferences can arrive just after the scroll phase becomes idle.
         if userScrolling || singlePage || measuredEnd { updateAddress(revision: revision) }
     }
@@ -99,10 +105,17 @@ struct LibraryReaderView: View {
     @State private var measuredViewportSize: CGSize?
     @State private var activeSheet: ReaderSheet?
     @State private var pendingPageTap: Task<Void, Never>?
+    @State private var pendingPersistence: Task<Void, Never>?
+    @State private var lastPersisted: PersistenceSnapshot?
     @State private var pendingSection: String?
     @Namespace private var contentSpace
-    private let words: InlineWordIndex
     private let pageMargin: CGFloat = 24
+
+    private struct PersistenceSnapshot: Equatable {
+        let position: LibraryReadingPosition
+        let progress: Double
+        let preferences: LibraryReadingPreferences
+    }
 
     private enum ReaderSheet: Identifiable {
         case outline, settings, word(WordLookupDestination)
@@ -118,9 +131,8 @@ struct LibraryReaderView: View {
     init(destination: LibraryReaderDestination) {
         self.destination = destination
         _preferences = State(initialValue: destination.state.preferences)
-        _tracking = State(initialValue: LibraryReaderTracking(work: destination.work,
-            saved: destination.state.positions[destination.work.id]))
-        words = InlineWordIndex(destination.work.links)
+        _tracking = State(initialValue: LibraryReaderTracking(layout: destination.prepared.layout,
+            saved: destination.state.position(for: destination.work.id)))
     }
 
     var body: some View {
@@ -156,7 +168,7 @@ struct LibraryReaderView: View {
                 .toolbar {
                     LibraryReaderToolbar(script: preferences.script, pages: tracking.pages,
                                          hasOutline: !tracking.layout.outline.isEmpty,
-                                         onClose: persist,
+                                         onClose: { persist(immediately: true) },
                                          onScript: switchScript,
                                          onOutline: { activeSheet = .outline },
                                          onSettings: { activeSheet = .settings })
@@ -180,8 +192,8 @@ struct LibraryReaderView: View {
                 }
             }
         }
-        .onChange(of: phase) { _, value in if value != .active { persist() } }
-        .onDisappear { pendingPageTap?.cancel(); persist() }
+        .onChange(of: phase) { _, value in if value != .active { persist(immediately: true) } }
+        .onDisappear { pendingPageTap?.cancel(); persist(immediately: true) }
     }
 
     private func captureClearance(_ value: LibraryReadingClearance, for size: CGSize) {
@@ -200,21 +212,11 @@ struct LibraryReaderView: View {
             // Exact page totals require the actual rendered height; LazyVStack
             // estimates offscreen row heights. A fully laid out, downloaded work
             // keeps the count accurate even for short and mixed-length rows.
-            VStack(alignment: .leading, spacing: paragraphSpacing) {
-                ForEach(tracking.layout.rows) { row in
-                    sourceRow(row)
-                        .id(row.id)
-                        .background {
-                            GeometryReader { geometry in
-                                let frame = geometry.frame(in: .named(contentSpace))
-                                Color.clear.preference(key: LibraryParagraphFrames.self,
-                                    value: [row.id: LibraryParagraphExtent(top: Double(frame.minY), height: Double(frame.height),
-                                                revision: revision, leadingParagraphID: row.leadingParagraphID)])
-                            }
-                        }
-                }
-            }
-            .scrollTargetLayout()
+            LibraryReaderTextRows(prepared: destination.prepared, kind: destination.work.kind,
+                                  script: preferences.script, size: preferences.textSize,
+                                  linkColor: app.tint == .monochrome ? .blue : app.tintColor,
+                                  revision: revision, contentSpace: contentSpace)
+                .equatable()
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.horizontal, pageMargin)
@@ -232,7 +234,7 @@ struct LibraryReaderView: View {
         .contentMargins(.vertical, 0, for: .scrollContent)
         .scrollPosition($scroll)
         .onPreferenceChange(LibraryParagraphFrames.self) { values in
-            tracking.extents = values
+            tracking.setExtents(values, revision: revision)
             tracking.refreshPages(revision: revision)
             if let pending = tracking.pending, let target = tracking.requestedY,
                let extent = values[pending.rowID], extent.revision == revision,
@@ -297,41 +299,6 @@ struct LibraryReaderView: View {
                 scroll.scrollTo(id: pending.rowID, anchor: .top)
             }
         }
-    }
-
-    private var paragraphSpacing: CGFloat {
-        // A full line of separation for stanzas; a quieter paragraph interval
-        // for continuous prose. Both scale with the active script.
-        CGFloat(preferences.textSize) * (destination.work.kind == .poem ? 0.9 : 0.65)
-    }
-
-    @ViewBuilder private func sourceRow(_ row: LibraryWorkLayout.Row) -> some View {
-        switch row {
-        case let .heading(_, title, _):
-            Text(verbatim: title)
-                .font(.system(size: CGFloat(preferences.textSize), design: .serif).weight(.semibold))
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .accessibilityAddTraits(.isHeader)
-        case let .paragraph(paragraph):
-            paragraphText(paragraph)
-        }
-    }
-
-    private func paragraphText(_ paragraph: LibraryParagraph) -> some View {
-        let arabic = preferences.script == .arabic
-        let linked = arabic && !words.references(blockID: paragraph.id, paragraph: 0).isEmpty
-        return BookMatchText(value: paragraph.displayText(script: preferences.script, kind: destination.work.kind),
-                             verbatim: true, paragraph: arabic ? 0 : nil)
-            .font(.system(size: CGFloat(preferences.textSize), design: .serif))
-            .lineSpacing(CGFloat(preferences.textSize) * (arabic ? 0.32 : 0.22))
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .environment(\.layoutDirection, arabic ? .rightToLeft : .leftToRight)
-            .environment(\.bookFieldNode, arabic ? paragraph.id : nil)
-            .environment(\.inlineWordPresentation, linked ? InlineWordPresentation(index: words,
-                color: app.tint == .monochrome ? .blue : app.tintColor) : nil)
     }
 
     private func applyRestore() {
@@ -408,17 +375,108 @@ struct LibraryReaderView: View {
         guard url.scheme == InlineWordReference.scheme else { return .systemAction }
         pendingPageTap?.cancel()
         guard preferences.script == .arabic, activeSheet == nil,
-              let reference = words.reference(for: url),
-              tracking.layout.paragraphs.contains(where: { $0.id == reference.blockID }),
+              let reference = destination.prepared.words.reference(for: url),
+              destination.prepared.paragraphs[reference.blockID] != nil,
               let entries = destination.course.words(for: reference) else { return .discarded }
         activeSheet = .word(WordLookupDestination(reference: reference, words: entries))
         return .handled
     }
 
-    private func persist() {
+    private func persist(immediately: Bool = false) {
         if tracking.userScrolling { tracking.updateAddress(revision: revision) }
         guard let position = tracking.position else { return }
+        let snapshot = PersistenceSnapshot(position: position,
+            progress: tracking.layout.progress(position), preferences: preferences)
+        pendingPersistence?.cancel()
+        guard snapshot != lastPersisted else { return }
+        if immediately {
+            write(snapshot)
+        } else {
+            // Rapid font changes or short scroll pauses coalesce to one write.
+            pendingPersistence = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(300))
+                guard !Task.isCancelled else { return }
+                write(snapshot)
+            }
+        }
+    }
+
+    private func write(_ snapshot: PersistenceSnapshot) {
+        guard snapshot != lastPersisted else { return }
         LibraryReadingState.persist(source: destination.source, workID: destination.work.id,
-                                     position: position, progress: tracking.layout.progress(position), preferences: preferences)
+            position: snapshot.position, progress: snapshot.progress, preferences: snapshot.preferences)
+        lastPersisted = snapshot
+    }
+}
+
+/// Frozen text layout inputs are isolated from the changing page counter and
+/// scroll-offset observation. A real script/font/accent/reflow still updates
+/// the rows; a scroll event or chrome toggle does not rebuild their text.
+private struct LibraryReaderTextRows: View, Equatable {
+    let prepared: LibraryPreparedWork
+    let kind: LibraryWork.Kind
+    let script: LibraryScript
+    let size: Int
+    let linkColor: Color
+    let revision: Int
+    let contentSpace: Namespace.ID
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.prepared === rhs.prepared && lhs.kind == rhs.kind && lhs.script == rhs.script &&
+        lhs.size == rhs.size && lhs.linkColor == rhs.linkColor && lhs.revision == rhs.revision &&
+        lhs.contentSpace == rhs.contentSpace
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: CGFloat(size) * (kind == .poem ? 0.9 : 0.65)) {
+            ForEach(prepared.layout.rows) { row in
+                sourceRow(row)
+                    .id(row.id)
+                    .background {
+                        GeometryReader { geometry in
+                            let frame = geometry.frame(in: .named(contentSpace))
+                            Color.clear.preference(key: LibraryParagraphFrames.self,
+                                value: [row.id: LibraryParagraphExtent(top: Double(frame.minY), height: Double(frame.height),
+                                            revision: revision, leadingParagraphID: row.leadingParagraphID)])
+                        }
+                    }
+            }
+        }
+        .scrollTargetLayout()
+    }
+
+    @ViewBuilder private func sourceRow(_ row: LibraryWorkLayout.Row) -> some View {
+        switch row {
+        case let .heading(_, title, _):
+            Text(verbatim: title)
+                .font(.system(size: CGFloat(size), design: .serif).weight(.semibold))
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .accessibilityAddTraits(.isHeader)
+        case let .paragraph(paragraph):
+            paragraphText(paragraph)
+        }
+    }
+
+    private func paragraphText(_ paragraph: LibraryParagraph) -> some View {
+        let cached = prepared.paragraphs[paragraph.id]
+        let arabic = script == .arabic
+        let text: Text
+        if arabic, var linked = cached?.linkedArabic {
+            // Exactly the same native link runs as BookMatchText; only
+            // theme-dependent foreground color is applied at render time.
+            let linkRanges = linked.runs.filter { $0.link != nil }.map(\.range)
+            for range in linkRanges { linked[range].foregroundColor = linkColor }
+            text = Text(linked).underline(false)
+        } else {
+            text = Text(verbatim: cached?.text(for: script) ?? paragraph.displayText(script: script, kind: kind))
+        }
+        return text
+            .font(.system(size: CGFloat(size), design: .serif))
+            .lineSpacing(CGFloat(size) * (arabic ? 0.32 : 0.22))
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .environment(\.layoutDirection, arabic ? .rightToLeft : .leftToRight)
     }
 }
