@@ -35,3 +35,15 @@ struct LibraryParagraph: Serializable, Identifiable {
     var id: String { original.id }
     var arabic: String { original.text?.texts?.first ?? "" }
 }
+
+extension LibrarySection {
+    private enum CodingKeys: String, CodingKey { case id, title, paragraphs, sections }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try values.decode(String.self, forKey: .id),
+                  title: try values.decodePresent(String.self, forKey: .title),
+                  paragraphs: try values.decode([LibraryParagraph].self, forKey: .paragraphs),
+                  sections: try values.decodePresent([LibrarySection].self, forKey: .sections))
+    }
+}
