@@ -1,0 +1,168 @@
+import Foundation
+
+/// An address in the source, independent of screen size, script and font.
+struct LibraryReadingPosition: Codable, Equatable {
+    let paragraphID: String
+    let fraction: Double
+    let atEnd: Bool
+
+    init(paragraphID: String, fraction: Double = 0, atEnd: Bool = false) {
+        self.paragraphID = paragraphID
+        self.fraction = fraction.isFinite ? min(1, max(0, fraction)) : 0
+        self.atEnd = atEnd
+    }
+}
+
+enum LibraryScript: String, Codable { case arabic, cyrillic }
+
+struct LibraryReadingPreferences: Codable, Equatable {
+    static let minimumSize = 16
+    static let maximumSize = 36
+    static let defaultSize = 22
+
+    var script: LibraryScript = .arabic
+    private(set) var textSize = defaultSize
+
+    mutating func setTextSize(_ size: Int) {
+        textSize = min(Self.maximumSize, max(Self.minimumSize, size))
+    }
+}
+
+/// The same stable paragraph sequence drives reading, progress and the real
+/// section outline. Source headings are metadata; no synthetic chapters.
+struct LibraryWorkLayout {
+    struct OutlineEntry: Identifiable {
+        let id: String
+        let title: String
+        let firstParagraphID: String
+        let children: [OutlineEntry]
+    }
+
+    let paragraphs: [LibraryParagraph]
+    let outline: [OutlineEntry]
+    private let index: [String: Int]
+    private let sectionForParagraph: [String: String]
+    private let weights: [Double]
+    private let total: Double
+
+    init(_ work: LibraryWork) {
+        var ordered: [LibraryParagraph] = []
+        var sections: [String: String] = [:]
+        func walk(_ nodes: [LibrarySection], parent: String? = nil) -> [OutlineEntry] {
+            var entries: [OutlineEntry] = []
+            for node in nodes {
+                let start = ordered.count
+                let sectionID = node.title == nil ? parent : node.id
+                ordered.append(contentsOf: node.paragraphs)
+                if let sectionID {
+                    for paragraph in node.paragraphs { sections[paragraph.id] = sectionID }
+                }
+                let nested = walk(node.sections ?? [], parent: sectionID)
+                if let title = node.title, ordered.indices.contains(start) {
+                    entries.append(OutlineEntry(id: node.id, title: title,
+                        firstParagraphID: ordered[start].id, children: nested))
+                } else {
+                    entries.append(contentsOf: nested)
+                }
+            }
+            return entries
+        }
+        outline = walk(work.sections)
+        paragraphs = ordered
+        index = Dictionary(uniqueKeysWithValues: ordered.enumerated().map { ($0.element.id, $0.offset) })
+        sectionForParagraph = sections
+        // Original source length is independent of literal Cyrillic, reflow
+        // and font. Weighting by paragraph length avoids equal-step progress
+        // for a one-line verse and a multi-page paragraph.
+        var prefix = [0.0]
+        for paragraph in ordered { prefix.append(prefix.last! + Double(max(1, paragraph.arabic.count))) }
+        weights = prefix
+        total = prefix.last ?? 0
+    }
+
+    func restored(_ position: LibraryReadingPosition?) -> LibraryReadingPosition? {
+        if let position, index[position.paragraphID] != nil {
+            return LibraryReadingPosition(paragraphID: position.paragraphID,
+                fraction: position.fraction, atEnd: position.atEnd)
+        }
+        return paragraphs.first.map { LibraryReadingPosition(paragraphID: $0.id) }
+    }
+
+    func progress(_ position: LibraryReadingPosition?) -> Double {
+        guard let position = restored(position), let i = index[position.paragraphID], total > 0 else { return 0 }
+        if position.atEnd { return 1 }
+        return min(1, max(0, (weights[i] + (weights[i + 1] - weights[i]) * position.fraction) / total))
+    }
+
+    func sectionID(for paragraphID: String) -> String? { sectionForParagraph[paragraphID] }
+
+    func firstParagraph(in sectionID: String) -> String? {
+        func find(_ entries: [OutlineEntry]) -> String? {
+            for entry in entries {
+                if entry.id == sectionID { return entry.firstParagraphID }
+                if let result = find(entry.children) { return result }
+            }
+            return nil
+        }
+        return find(outline)
+    }
+}
+
+/// The geometry measurement is transient; only the source position is saved.
+struct LibraryParagraphExtent: Equatable {
+    let top: Double
+    let height: Double
+    let revision: Int
+}
+
+struct LibraryViewport: Equatable {
+    var top = 0.0
+    var maxTop = 0.0
+
+    var atEnd: Bool { top >= maxTop - 1 }
+
+    func address(in extents: [String: LibraryParagraphExtent], revision: Int) -> LibraryReadingPosition? {
+        let visible = extents.filter { $0.value.revision == revision && $0.value.height > 0 }
+            .sorted { $0.value.top < $1.value.top }
+        let line = top + 8
+        guard let entry = visible.first(where: { $0.value.top + $0.value.height > line }) ?? visible.last else { return nil }
+        return LibraryReadingPosition(paragraphID: entry.key, fraction: (line - entry.value.top) / entry.value.height,
+                                      atEnd: atEnd)
+    }
+
+    func target(_ position: LibraryReadingPosition, extent: LibraryParagraphExtent) -> Double {
+        max(0, extent.top + extent.height * position.fraction - 8)
+    }
+}
+
+/// Reading preferences and last positions are private and separate from the
+/// downloaded package. Source-specific keys also prevent Dev/Prod mixups.
+struct LibraryReadingState: Codable {
+    private(set) var lastWorkID: String?
+    private(set) var positions: [String: LibraryReadingPosition] = [:]
+    var preferences = LibraryReadingPreferences()
+
+    func position(for work: LibraryWork) -> LibraryReadingPosition? {
+        LibraryWorkLayout(work).restored(positions[work.id])
+    }
+
+    func progress(for work: LibraryWork) -> Double {
+        LibraryWorkLayout(work).progress(positions[work.id])
+    }
+
+    mutating func remember(workID: String, position: LibraryReadingPosition) {
+        lastWorkID = workID
+        positions[workID] = position
+    }
+
+    static func load(source: String, defaults: UserDefaults = .standard) -> Self {
+        guard let data = defaults.data(forKey: "library.reading." + source),
+              var state = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
+        state.preferences.setTextSize(state.preferences.textSize)
+        return state
+    }
+
+    func save(source: String, defaults: UserDefaults = .standard) {
+        if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: "library.reading." + source) }
+    }
+}
