@@ -4,6 +4,7 @@ import SwiftUI
 /// Keep that intrinsic sizing across native styles and allow long labels to wrap.
 struct AppActionButton<Label: View>: View {
     @Environment(AppManager.self) private var app: AppManager?
+    @Environment(\.isEnabled) private var isEnabled
     let action: () -> Void
     @ViewBuilder var label: () -> Label
 
@@ -24,7 +25,7 @@ struct AppActionButton<Label: View>: View {
         Button(action: action) {
             label()
                 .font(.callout.weight(.semibold))
-                .foregroundStyle(app?.tintColor ?? Color.accentColor)
+                .foregroundStyle(isEnabled ? (app?.tintColor ?? Color.accentColor) : Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(minWidth: 44, minHeight: 44)
         }
