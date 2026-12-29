@@ -14,6 +14,7 @@ private struct LibraryParagraphFrames: PreferenceKey {
 private final class LibraryReaderTracking {
     let layout: LibraryWorkLayout
     private(set) var pages: LibraryPageCount?
+    private(set) var atEnd = false
     @ObservationIgnored private(set) var visibleHeight: Double = 0
     @ObservationIgnored private(set) var position: LibraryReadingPosition?
     @ObservationIgnored private(set) var extents: [String: LibraryParagraphExtent] = [:]
@@ -35,6 +36,7 @@ private final class LibraryReaderTracking {
         position = layout.restored(address)
         pending = position
         pages = nil
+        atEnd = false
         requestedY = nil
         extents = [:]
         measuredRows = nil
@@ -65,6 +67,7 @@ private final class LibraryReaderTracking {
               let lastRowID = layout.rowIDs.last,
               let address = viewport.address(in: measuredRows, lastRowID: lastRowID) else { return }
         position = address
+        if atEnd != address.atEnd { atEnd = address.atEnd }
     }
 
     func reconcileMeasuredPosition(revision: Int) {
@@ -183,6 +186,16 @@ struct LibraryReaderView: View {
                                          onScript: switchScript,
                                          onOutline: { activeSheet = .outline },
                                          onSettings: { activeSheet = .settings })
+                    // Native toolbar action only at the measured chapter end.
+                    // It does not participate in text layout or page counting.
+                    if tracking.atEnd, let next = nextReadyChapter {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button("Киләсе бүлек") {
+                                persist(immediately: true)
+                                onChapterSelection?(next.id)
+                            }
+                        }
+                    }
                 }
                 .sheet(item: $activeSheet, onDismiss: jumpToSection) { sheet in
                     switch sheet {
@@ -208,6 +221,11 @@ struct LibraryReaderView: View {
         }
         .onChange(of: phase) { _, value in if value != .active { persist(immediately: true) } }
         .onDisappear { pendingPageTap?.cancel(); persist(immediately: true) }
+    }
+
+    private var nextReadyChapter: LibraryWorkDescriptor? {
+        guard let collection = destination.collection else { return nil }
+        return destination.course.library?.nextReadyChapter(after: destination.work.id, in: collection)
     }
 
     @ViewBuilder private var readerOutline: some View {
