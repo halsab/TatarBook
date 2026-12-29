@@ -41,6 +41,13 @@ struct LibraryModel: Serializable {
         return collection.chapters.compactMap { byID[$0.id] }
     }
 
+    func nextReadyChapter(after chapterID: String, in collection: LibraryCollection) -> LibraryWorkDescriptor? {
+        guard let index = collection.chapters.firstIndex(where: { $0.id == chapterID }),
+              collection.chapters.indices.contains(index + 1) else { return nil }
+        let nextID = collection.chapters[index + 1].id
+        return works.first { $0.id == nextID }
+    }
+
     /// The cover replaces its first ready chapter in source order. No fake
     /// book payload or eager chapter request is created.
     var shelfEntries: [LibraryShelfEntry] {
