@@ -122,3 +122,32 @@ struct LibraryFontSizeSheet: View {
         }
     }
 }
+
+/// Literal Cyrillic counterpart of one authored source block. Same compact
+/// native presentation as dictionary lookup and the book's answer sheets.
+struct LibraryParagraphReadingSheet: View {
+    let reading: String
+    let size: Int
+    @State private var detent: PresentationDetent = .fraction(1.0 / 3.0)
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Text(verbatim: reading)
+                    .font(.system(size: CGFloat(size), design: .serif))
+                    .lineSpacing(CGFloat(size) * 0.22)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+            }
+            .environment(\.layoutDirection, .leftToRight)
+            .navigationTitle("Кирилл язуы")
+            .navigationBarTitleDisplayMode(.inline)
+            .modifier(BookNavigationBackground())
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { BookSheetCloseButton() } }
+        }
+        .presentationDetents([.fraction(1.0 / 3.0), .large], selection: $detent)
+        .presentationDragIndicator(.visible)
+        .presentationContentInteraction(.scrolls)
+    }
+}
