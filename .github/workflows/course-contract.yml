@@ -2,13 +2,14 @@ name: Course wire contract (Linux)
 
 on:
   push:
-    branches: [dev]
+    branches: [dev, main]
     paths:
       - 'TatarBook/Models/**'
       - 'TatarBook/Protocols/Serializable.swift'
       - 'TatarBook/Helpers/SearchNormalization.swift'
       - 'scripts/test-contract.swift'
       - 'scripts/test-grading.swift'
+      - 'scripts/test-library-reading.swift'
       - 'TatarBook/Views/TabBar/Test/Content/TestGameViewModel.swift'
       - '.github/workflows/course-contract.yml'
   pull_request:
@@ -18,6 +19,7 @@ on:
       - 'TatarBook/Helpers/SearchNormalization.swift'
       - 'scripts/test-contract.swift'
       - 'scripts/test-grading.swift'
+      - 'scripts/test-library-reading.swift'
       - 'TatarBook/Views/TabBar/Test/Content/TestGameViewModel.swift'
       - '.github/workflows/course-contract.yml'
 
@@ -33,14 +35,19 @@ jobs:
         with:
           persist-credentials: false
       - name: Fetch canonical publisher contract fixtures
+        env:
+          TARGET_BRANCH: ${{ github.base_ref || github.ref_name }}
         run: |
-          revision=$(git ls-remote --exit-code https://github.com/halsab/Database.git refs/heads/dev | cut -f1)
-          test -n "$revision"
-          mkdir -p "$RUNNER_TEMP/course-contract"
-          curl -fsSL --retry 3 "https://raw.githubusercontent.com/halsab/Database/$revision/TatarBook/tools/contract-fixtures.json" -o "$RUNNER_TEMP/contract-fixtures.json"
-          for file in manifest book test dictionary; do
-            curl -fsSL --retry 3 "https://raw.githubusercontent.com/halsab/Database/$revision/TatarBook/$file.json" -o "$RUNNER_TEMP/course-contract/$file.json"
-          done
+          case "$TARGET_BRANCH" in main|dev) ;; *) exit 1 ;; esac
+          repository=https://github.com/halsab/Database.git
+          revision=$(git ls-remote --exit-code "$repository" "refs/heads/$TARGET_BRANCH" | cut -f1)
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          echo "Database $TARGET_BRANCH commit: $revision"
+          database="$RUNNER_TEMP/database"
+          git init -q "$database"
+          git -C "$database" fetch --no-tags --depth=1 "$repository" "$revision"
+          git -C "$database" checkout --detach FETCH_HEAD
+          test "$(git -C "$database" rev-parse HEAD)" = "$revision"
       - name: Run exact app validation against shared cases
         run: |
           swiftc --version
@@ -48,7 +55,7 @@ jobs:
             TatarBook/Helpers/SearchNormalization.swift \
             $(find TatarBook/Models -name '*.swift') scripts/test-contract.swift \
             -o "$RUNNER_TEMP/test-contract"
-          "$RUNNER_TEMP/test-contract" "$RUNNER_TEMP/contract-fixtures.json" "$RUNNER_TEMP/course-contract"
+          "$RUNNER_TEMP/test-contract" "$RUNNER_TEMP/database/TatarBook/tools/contract-fixtures.json" "$RUNNER_TEMP/database/TatarBook"
       - name: Run both quiz modes against the published package
         run: |
           swiftc -swift-version 5 TatarBook/Protocols/Serializable.swift \
@@ -56,4 +63,13 @@ jobs:
             $(find TatarBook/Models -name '*.swift') \
             TatarBook/Views/TabBar/Test/Content/TestGameViewModel.swift \
             scripts/test-grading.swift -o "$RUNNER_TEMP/test-quiz"
-          "$RUNNER_TEMP/test-quiz" "$RUNNER_TEMP/course-contract/test.json"
+          root="$RUNNER_TEMP/database/TatarBook"
+          test_path=$(python3 -c 'import json,sys; print(next(f["path"] for f in json.load(open(sys.argv[1]))["files"] if f["name"]=="test"))' "$root/manifest.json")
+          "$RUNNER_TEMP/test-quiz" "$root/$test_path"
+      - name: Run reader shelf and library regressions
+        run: |
+          swiftc -swift-version 5 TatarBook/Protocols/Serializable.swift \
+            TatarBook/Helpers/SearchNormalization.swift \
+            $(find TatarBook/Models -name '*.swift') scripts/test-library-reading.swift \
+            -o "$RUNNER_TEMP/test-library-reading"
+          "$RUNNER_TEMP/test-library-reading" "$RUNNER_TEMP/database/TatarBook"
