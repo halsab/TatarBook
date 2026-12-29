@@ -25,7 +25,8 @@ struct LibraryReaderDestination: Identifiable {
     let course: Course
     let source: String
     let state: LibraryReadingState
-    var id: String { work.id }
+    var collection: LibraryCollection? = nil
+    var id: String { collection?.id ?? work.id }
 }
 
 private struct LibraryShelf: View {
@@ -66,7 +67,7 @@ private struct LibraryShelf: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
-                    if let id = state.lastWorkID, let last = library.works.first(where: { $0.id == id }) {
+                    if let id = state.lastWorkID, let last = library.shelfEntry(containing: id) {
                         continueReading(last)
                     }
                     ForEach(library.authorGroups) { group in
@@ -76,14 +77,14 @@ private struct LibraryShelf: View {
                                 .foregroundStyle(.secondary)
                                 .accessibilityAddTraits(.isHeader)
                             LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
-                                ForEach(group.works) { work in
-                                    let progress = state.progress(for: work.id)
+                                ForEach(group.entries) { work in
+                                    let progress = shelfProgress(work)
                                     Button { open(work) } label: {
                                         cover(work, progress: progress)
                                     }
                                     .buttonStyle(.plain)
                                     .accessibilityLabel(work.title + ", " + work.author)
-                                    .accessibilityValue(Text(progress, format: .percent.precision(.fractionLength(0))))
+                                    .accessibilityValue(progressLabel(work))
                                     .accessibilityHint(statusHint(for: work))
                                 }
                             }
@@ -114,12 +115,31 @@ private struct LibraryShelf: View {
             failedWorkID = nil
         }
         .fullScreenCover(item: $reader, onDismiss: reloadState) { destination in
-            LibraryReaderView(destination: destination)
+            if destination.collection != nil {
+                LibraryCollectionReader(destination: destination, source: source)
+            } else {
+                LibraryReaderView(destination: destination)
+            }
         }
     }
 
-    private func continueReading(_ work: LibraryWorkDescriptor) -> some View {
-        let progress = state.progress(for: work.id)
+    private func shelfProgress(_ entry: LibraryShelfEntry) -> Double? {
+        switch entry {
+        case let .work(work): state.progress(for: work.id)
+        case .collection: nil
+        }
+    }
+
+    private func progressLabel(_ entry: LibraryShelfEntry) -> Text {
+        switch entry {
+        case let .work(work): Text(state.progress(for: work.id), format: .percent.precision(.fractionLength(0)))
+        case let .collection(collection):
+            Text("\(state.completedChapters(in: collection, available: library.availableChapters(in: collection)))/\(collection.chapters.count) бүлек укылган")
+        }
+    }
+
+    private func continueReading(_ work: LibraryShelfEntry) -> some View {
+        let progress = shelfProgress(work)
         return Button { open(work) } label: {
             HStack(spacing: 12) {
                 cover(work, progress: nil)
@@ -130,11 +150,17 @@ private struct LibraryShelf: View {
                         .font(.headline)
                         .foregroundStyle(.primary)
                         .multilineTextAlignment(.leading)
-                    HStack(spacing: 8) {
-                        ProgressView(value: progress)
-                            .progressViewStyle(.linear)
-                        Text(progress, format: .percent.precision(.fractionLength(0)))
-                            .font(.caption.monospacedDigit())
+                    if let progress {
+                        HStack(spacing: 8) {
+                            ProgressView(value: progress)
+                                .progressViewStyle(.linear)
+                            Text(progress, format: .percent.precision(.fractionLength(0)))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    } else {
+                        progressLabel(work)
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -145,7 +171,7 @@ private struct LibraryShelf: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Укуны дәвам итәргә: " + work.title)
-        .accessibilityValue(Text(progress, format: .percent.precision(.fractionLength(0))))
+        .accessibilityValue(progressLabel(work))
         .accessibilityHint(statusHint(for: work))
     }
 
@@ -157,15 +183,15 @@ private struct LibraryShelf: View {
         stateLoaded = true
     }
 
-    private func cover(_ work: LibraryWorkDescriptor, progress: Double?) -> some View {
+    private func cover(_ work: LibraryShelfEntry, progress: Double?) -> some View {
         LibraryCover(work: work, progress: progress)
             .overlay {
-                if requestedWork?.id == work.id {
+                if entryID(for: requestedWork?.id) == work.id {
                     ProgressView()
                         .controlSize(.regular)
                         .padding(12)
                         .background(.regularMaterial, in: Circle())
-                } else if failedWorkID == work.id {
+                } else if entryID(for: failedWorkID) == work.id {
                     Image(systemName: "arrow.clockwise")
                         .font(.headline)
                         .padding(12)
@@ -174,15 +200,20 @@ private struct LibraryShelf: View {
             }
     }
 
-    private func statusHint(for work: LibraryWorkDescriptor) -> String {
-        if requestedWork?.id == work.id { return "Йөкләнә" }
-        if failedWorkID == work.id { return "Йөкләп булмады. Кабатларга" }
+    private func statusHint(for work: LibraryShelfEntry) -> String {
+        if entryID(for: requestedWork?.id) == work.id { return "Йөкләнә" }
+        if entryID(for: failedWorkID) == work.id { return "Йөкләп булмады. Кабатларга" }
         return ""
     }
 
-    private func open(_ work: LibraryWorkDescriptor) {
+    private func entryID(for chapterID: String?) -> String? {
+        chapterID.flatMap { library.shelfEntry(containing: $0)?.id }
+    }
+
+    private func open(_ work: LibraryShelfEntry) {
+        reloadState()
         guard reader == nil,
-              let current = library.works.first(where: { $0.id == work.id }),
+              let current = library.resumeDescriptor(for: work, chapterID: state.lastChapter(for: work.id)),
               current != requestedWork else { return }
         failedWorkID = nil
         requestedWork = current
@@ -208,12 +239,94 @@ private struct LibraryShelf: View {
             reloadState()
             requestedWork = nil
             reader = LibraryReaderDestination(work: work, prepared: prepared, course: course,
-                                              source: source.rawValue, state: state)
+                                              source: source.rawValue, state: state,
+                                              collection: library.collection(containing: work.id))
             AppLog.library.info("reader opened; paragraphs=\(prepared.layout.paragraphs.count)")
         } catch {
             guard !Task.isCancelled, requestedWork == request, app.source == source else { return }
             requestedWork = nil
             failedWorkID = request.id
+        }
+    }
+}
+
+/// Owns the chapter transition while the single book cover remains presented.
+/// The previous reader stays intact until a new verified body is ready.
+private struct LibraryCollectionReader: View {
+    @Environment(AppManager.self) private var app
+    let source: ReadingDataSource
+    @State private var destination: LibraryReaderDestination
+    @State private var request: LibraryWorkDescriptor?
+    @State private var failed: LibraryWorkDescriptor?
+
+    init(destination: LibraryReaderDestination, source: ReadingDataSource) {
+        self.source = source
+        _destination = State(initialValue: destination)
+    }
+
+    var body: some View {
+        LibraryReaderView(destination: destination, onChapterSelection: select,
+                          isCurrentChapter: { destination.work.id == $0 })
+            .id(destination.work.id)
+            .overlay {
+                if request != nil {
+                    ProgressView()
+                        .padding()
+                        .background(.regularMaterial, in: Circle())
+                        .allowsHitTesting(false)
+                }
+            }
+            .task(id: request) {
+                guard let request else { return }
+                await load(request)
+            }
+            .alert("Йөкләп булмады", isPresented: Binding(get: { failed != nil }, set: {
+                if !$0 { failed = nil }
+            }), presenting: failed) { chapter in
+                Button("Кабатларга") {
+                    failed = nil
+                    request = chapter
+                }
+                Button("Ябарга", role: .cancel) { failed = nil }
+            } message: { chapter in
+                Text(verbatim: chapter.title)
+            }
+    }
+
+    private func select(_ id: String) {
+        if id == destination.work.id {
+            request = nil
+            failed = nil
+            return
+        }
+        guard let collection = destination.collection, let library = destination.course.library,
+              let chapter = library.availableChapters(in: collection).first(where: { $0.id == id }),
+              chapter != request else { return }
+        failed = nil
+        request = chapter
+    }
+
+    private func load(_ chapter: LibraryWorkDescriptor) async {
+        let installedCourse = destination.course
+        do {
+            let work = try await app.loadLibraryWork(descriptor: chapter, course: installedCourse, source: source)
+            let prepared = try await LibraryPreparedWork.prepareAsync(work)
+            guard !Task.isCancelled, request == chapter else { return }
+            // The book retains the same immutable catalogue/dictionary as the
+            // open reader even if a background package refresh completes.
+            guard app.source == source else {
+                request = nil
+                failed = chapter
+                return
+            }
+            destination = LibraryReaderDestination(work: work, prepared: prepared, course: installedCourse,
+                source: source.rawValue, state: LibraryReadingState.load(source: source.rawValue),
+                collection: destination.collection)
+            request = nil
+        } catch {
+            guard !Task.isCancelled, request == chapter else { return }
+            request = nil
+            failed = chapter
         }
     }
 }
