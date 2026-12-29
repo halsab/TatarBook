@@ -67,6 +67,21 @@ struct LibraryReadingRegression {
         let unwrapped = lineWrapped.displayText(script: .arabic, kind: .prose)
         let wrappedTokens = InlineWordTokens.ranges(in: lineWrapped.arabic).map { String(lineWrapped.arabic[$0]) }
         precondition(wrappedTokens == InlineWordTokens.ranges(in: unwrapped).map { String(unwrapped[$0]) })
+        // A temporary original-block reveal uses the same prepared literal
+        // text as full script switching, with exact block identity and spacing.
+        let reveal = LibraryPreparedWork.prepare(titled)!
+        precondition(reveal.paragraphReading(for: "p1", displayedScript: .arabic) == p1.readingTt)
+        precondition(reveal.paragraphReading(for: "p2", displayedScript: .arabic) == p2.readingTt)
+        precondition(reveal.paragraphReading(for: "p3", displayedScript: .arabic) == p3.readingTt)
+        precondition(reveal.paragraphReading(for: "s2", displayedScript: .arabic) == nil)
+        precondition(reveal.paragraphReading(for: "missing", displayedScript: .arabic) == nil)
+        precondition(reveal.paragraphReading(for: "p1", displayedScript: .cyrillic) == nil)
+        let wrappedPoem = LibraryWork(id: "wrapped-poem", title: "Исем", author: "Автор", kind: .poem, level: .beginner,
+            sections: [LibrarySection(id: "wrapped-section", title: nil, paragraphs: [lineWrapped], sections: nil)])
+        let poemReveal = LibraryPreparedWork.prepare(wrappedPoem)!
+        precondition(poemReveal.paragraphReading(for: lineWrapped.id, displayedScript: .arabic) == lineWrapped.readingTt)
+        precondition(poemReveal.paragraphReading(for: lineWrapped.id, displayedScript: .arabic) == poemReveal.paragraphs[lineWrapped.id]?.text(for: .cyrillic))
+        print("PASS: paragraph reveal resolves exact prepared literal counterparts and excludes headings")
         let layout = LibraryWorkLayout(titled)
         precondition(layout.paragraphs.map(\.id) == ["p1", "p2", "p3"])
         precondition(layout.outline.map(\.id) == ["s1", "s3"] && layout.outline.first?.children.map(\.id) == ["s2"])
@@ -378,6 +393,8 @@ struct LibraryReadingRegression {
                         let display = block.displayText(script: .arabic, kind: work.kind)
                         let cached = prepared.paragraphs[block.id]!
                         precondition(cached.arabic == display && cached.cyrillic == block.displayText(script: .cyrillic, kind: work.kind))
+                        precondition(prepared.paragraphReading(for: block.id, displayedScript: .arabic) == cached.cyrillic)
+                        precondition(prepared.paragraphReading(for: block.id, displayedScript: .cyrillic) == nil)
                         let references = prepared.words.references(blockID: block.id, paragraph: 0)
                         if let linked = cached.linkedArabic {
                             precondition(String(linked.characters) == display)
