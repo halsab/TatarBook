@@ -236,6 +236,13 @@ final class LibraryPreparedWork: @unchecked Sendable {
         self.paragraphs = paragraphs
     }
 
+    /// Look up the already prepared counterpart of precisely one original
+    /// source paragraph or stanza. Headings and Cyrillic mode have no reveal.
+    func paragraphReading(for id: String, displayedScript: LibraryScript) -> String? {
+        guard displayedScript == .arabic else { return nil }
+        return paragraphs[id]?.cyrillic
+    }
+
     static func prepare(_ work: LibraryWork, isCancelled: () -> Bool = { false }) -> LibraryPreparedWork? {
         guard !isCancelled() else { return nil }
         let layout = LibraryWorkLayout(work)

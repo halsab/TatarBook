@@ -123,11 +123,13 @@ struct LibraryReaderView: View {
 
     private enum ReaderSheet: Identifiable {
         case outline, settings, word(WordLookupDestination)
+        case paragraph(id: String, reading: String)
         var id: String {
             switch self {
             case .outline: "outline"
             case .settings: "settings"
             case let .word(destination): destination.id.absoluteString
+            case let .paragraph(id, _): "paragraph:" + id
             }
         }
     }
@@ -192,6 +194,8 @@ struct LibraryReaderView: View {
                                              cyrillicSize: fontSizeBinding(for: .cyrillic))
                     case let .word(lookup):
                         WordLookupSheet(words: lookup.words)
+                    case let .paragraph(_, reading):
+                        LibraryParagraphReadingSheet(reading: reading, size: preferences.size(for: .cyrillic))
                     }
                 }
             }
@@ -219,7 +223,8 @@ struct LibraryReaderView: View {
             LibraryReaderTextRows(prepared: destination.prepared, kind: destination.work.kind,
                                   script: preferences.script, size: preferences.textSize,
                                   linkColor: app.tint == .monochrome ? .blue : app.tintColor,
-                                  revision: revision, contentSpace: contentSpace)
+                                  revision: revision, contentSpace: contentSpace,
+                                  onParagraphReading: openParagraphReading)
                 .equatable()
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity, alignment: .center)
@@ -409,6 +414,16 @@ struct LibraryReaderView: View {
         persist()
     }
 
+    private func openParagraphReading(_ id: String) {
+        // Long presses, page taps and native dictionary URLs share the same
+        // sheet state. Claim the press before a delayed page tap can toggle
+        // the chrome; never change the reading position or script.
+        pendingPageTap?.cancel()
+        guard activeSheet == nil,
+              let reading = destination.prepared.paragraphReading(for: id, displayedScript: preferences.script) else { return }
+        activeSheet = .paragraph(id: id, reading: reading)
+    }
+
     private func openWordURL(_ url: URL) -> OpenURLAction.Result {
         guard url.scheme == InlineWordReference.scheme else { return .systemAction }
         pendingPageTap?.cancel()
@@ -458,8 +473,11 @@ private struct LibraryReaderTextRows: View, Equatable {
     let linkColor: Color
     let revision: Int
     let contentSpace: Namespace.ID
+    let onParagraphReading: (String) -> Void
 
     static func == (lhs: Self, rhs: Self) -> Bool {
+        // The presentation action targets the same reader state for the
+        // lifetime of this frozen preparation; it is not a layout input.
         lhs.prepared === rhs.prepared && lhs.kind == rhs.kind && lhs.script == rhs.script &&
         lhs.size == rhs.size && lhs.linkColor == rhs.linkColor && lhs.revision == rhs.revision &&
         lhs.contentSpace == rhs.contentSpace
@@ -516,5 +534,11 @@ private struct LibraryReaderTextRows: View, Equatable {
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .environment(\.layoutDirection, arabic ? .rightToLeft : .leftToRight)
+            .contentShape(Rectangle())
+            // The native link tap and ScrollView keep their own recognizers.
+            // A stationary long press alone requests this paragraph's reading.
+            .simultaneousGesture(LongPressGesture().onEnded { _ in
+                onParagraphReading(paragraph.id)
+            }, including: arabic ? .all : .none)
     }
 }
