@@ -5,6 +5,25 @@ import Foundation
 struct LibraryModel: Serializable {
     let version: String
     let works: [LibraryWorkDescriptor]
+
+    struct AuthorGroup: Identifiable {
+        let author: String
+        let works: [LibraryWorkDescriptor]
+
+        var id: String { author }
+    }
+
+    /// Keep the catalogue's authored order within each author, independent of
+    /// reading difficulty. The shelf alphabet does not depend on device locale.
+    var authorGroups: [AuthorGroup] {
+        let locale = Locale(identifier: "tt")
+        return Dictionary(grouping: works, by: \.author)
+            .map { AuthorGroup(author: $0.key, works: $0.value) }
+            .sorted { lhs, rhs in
+                let order = lhs.author.compare(rhs.author, options: .caseInsensitive, locale: locale)
+                return order == .orderedSame ? lhs.author < rhs.author : order == .orderedAscending
+            }
+    }
 }
 
 struct LibraryWorkDescriptor: Serializable, Identifiable {
