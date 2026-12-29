@@ -34,6 +34,7 @@ struct LibraryReadingRegression {
         let order = LibraryModel(version: "0.0.1", works: variants).authorGroups.map(\.id)
         precondition(order == ["Автор", "автор"])
         precondition(LibraryModel(version: "0.0.1", works: Array(variants.reversed())).authorGroups.map(\.id) == order)
+        print("PASS: author grouping, full Tatar alphabet, deterministic ties and retained catalogue order")
     }
 
     static func main() async throws {
@@ -348,9 +349,19 @@ struct LibraryReadingRegression {
 
         if CommandLine.arguments.count > 1 {
             let root = URL(fileURLWithPath: CommandLine.arguments[1])
-            let file = root.appendingPathComponent("library.json")
-            if FileManager.default.fileExists(atPath: file.path) {
-                let library = try JSONDecoder().decode(LibraryModel.self, from: Data(contentsOf: file))
+            let decoder = JSONDecoder()
+            let manifest = try decoder.decode(Manifest.self, from: Data(contentsOf: root.appendingPathComponent("manifest.json")))
+            try manifest.validate()
+            if let descriptor = manifest.file(.library) {
+                let library = try decoder.decode(LibraryModel.self, from: Data(contentsOf: root.appendingPathComponent(descriptor.path)))
+                precondition(library.version == descriptor.version)
+                let groups = library.authorGroups
+                precondition(Set(groups.map(\.author)) == Set(library.works.map(\.author)))
+                precondition(groups.flatMap(\.works).count == library.works.count)
+                for group in groups {
+                    precondition(group.works == library.works.filter { $0.author == group.author })
+                }
+                print("PASS: actual catalogue contains \(groups.count) author groups")
                 var ids = Set<String>()
                 let prepareStarted = ContinuousClock.now
                 for descriptor in library.works {
