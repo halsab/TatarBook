@@ -69,25 +69,22 @@ private struct LibraryShelf: View {
                     if let id = state.lastWorkID, let last = library.works.first(where: { $0.id == id }) {
                         continueReading(last)
                     }
-                    ForEach(LibraryWork.Level.allCases, id: \.self) { level in
-                        let works = library.works.filter { $0.level == level }
-                        if !works.isEmpty {
-                            VStack(alignment: .leading, spacing: 10) {
-                                Text(level.shelfTitle)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                                    .accessibilityAddTraits(.isHeader)
-                                LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
-                                    ForEach(works) { work in
-                                        let progress = state.progress(for: work.id)
-                                        Button { open(work) } label: {
-                                            cover(work, progress: progress)
-                                        }
-                                        .buttonStyle(.plain)
-                                        .accessibilityLabel(work.title + ", " + work.author)
-                                        .accessibilityValue(Text(progress, format: .percent.precision(.fractionLength(0))))
-                                        .accessibilityHint(statusHint(for: work))
+                    ForEach(library.authorGroups) { group in
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(group.author)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .accessibilityAddTraits(.isHeader)
+                            LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
+                                ForEach(group.works) { work in
+                                    let progress = state.progress(for: work.id)
+                                    Button { open(work) } label: {
+                                        cover(work, progress: progress)
                                     }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(work.title + ", " + work.author)
+                                    .accessibilityValue(Text(progress, format: .percent.precision(.fractionLength(0))))
+                                    .accessibilityHint(statusHint(for: work))
                                 }
                             }
                         }
@@ -217,16 +214,6 @@ private struct LibraryShelf: View {
             guard !Task.isCancelled, requestedWork == request, app.source == source else { return }
             requestedWork = nil
             failedWorkID = request.id
-        }
-    }
-}
-
-private extension LibraryWork.Level {
-    var shelfTitle: String {
-        switch self {
-        case .beginner: "Җиңел"
-        case .intermediate: "Уртача"
-        case .advanced: "Катлаулы"
         }
     }
 }

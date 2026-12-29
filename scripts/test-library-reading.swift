@@ -8,7 +8,37 @@ struct LibraryReadingRegression {
             list: nil, vTable: nil, hTable: nil, rule: nil, contents: nil), readingTt: reading)
     }
 
+    private static func checkAuthorGroups() {
+        let alphabet = Array("АӘБВГДЕЁЖҖЗИЙКЛМНҢОӨПРСТУҮФХҺЦЧШЩЪЫЬЭЮЯ").map(String.init)
+        func descriptor(_ id: String, _ author: String, _ level: LibraryWork.Level) -> LibraryWorkDescriptor {
+            LibraryWorkDescriptor(id: id, title: id, author: author, kind: .prose, level: level,
+                                  version: "0.0.1", path: "", sha256: "")
+        }
+        let mixed = [
+            descriptor("z-advanced", "Әлиф", .advanced),
+            descriptor("a-beginner", "Автор", .beginner),
+            descriptor("z-beginner", "Әлиф", .beginner),
+            descriptor("z-intermediate", "Әлиф", .intermediate)
+        ]
+        let groups = LibraryModel(version: "0.0.1", works: mixed).authorGroups
+        precondition(groups.map(\.id) == ["Автор", "Әлиф"])
+        precondition(groups.last?.works.map(\.id) == ["z-advanced", "z-beginner", "z-intermediate"])
+        precondition(groups.flatMap(\.works).count == mixed.count)
+        precondition(LibraryModel(version: "0.0.1", works: []).authorGroups.isEmpty)
+
+        // All Tatar-specific characters must fall in their alphabet positions,
+        // even on a device with a non-Tatar system language.
+        let reversed = alphabet.reversed().map { descriptor($0, $0, .beginner) }
+        precondition(LibraryModel(version: "0.0.1", works: reversed).authorGroups.map(\.author) == alphabet)
+        let variants = [descriptor("lower", "автор", .beginner), descriptor("upper", "Автор", .advanced)]
+        let order = LibraryModel(version: "0.0.1", works: variants).authorGroups.map(\.id)
+        precondition(order == ["Автор", "автор"])
+        precondition(LibraryModel(version: "0.0.1", works: Array(variants.reversed())).authorGroups.map(\.id) == order)
+        print("PASS: author grouping, full Tatar alphabet, deterministic ties and retained catalogue order")
+    }
+
     static func main() async throws {
+        checkAuthorGroups()
         let p1 = paragraph("p1", "بسم الله", "Бисмилла")
         let p2 = paragraph("p2", "قارا تاقتاغه يازو", "Кара тактага язу")
         let p3 = paragraph("p3", "آول", "Авыл")
@@ -319,9 +349,19 @@ struct LibraryReadingRegression {
 
         if CommandLine.arguments.count > 1 {
             let root = URL(fileURLWithPath: CommandLine.arguments[1])
-            let file = root.appendingPathComponent("library.json")
-            if FileManager.default.fileExists(atPath: file.path) {
-                let library = try JSONDecoder().decode(LibraryModel.self, from: Data(contentsOf: file))
+            let decoder = JSONDecoder()
+            let manifest = try decoder.decode(Manifest.self, from: Data(contentsOf: root.appendingPathComponent("manifest.json")))
+            try manifest.validate()
+            if let descriptor = manifest.file(.library) {
+                let library = try decoder.decode(LibraryModel.self, from: Data(contentsOf: root.appendingPathComponent(descriptor.path)))
+                precondition(library.version == descriptor.version)
+                let groups = library.authorGroups
+                precondition(Set(groups.map(\.author)) == Set(library.works.map(\.author)))
+                precondition(groups.flatMap(\.works).count == library.works.count)
+                for group in groups {
+                    precondition(group.works == library.works.filter { $0.author == group.author })
+                }
+                print("PASS: actual catalogue contains \(groups.count) author groups")
                 var ids = Set<String>()
                 let prepareStarted = ContinuousClock.now
                 for descriptor in library.works {
