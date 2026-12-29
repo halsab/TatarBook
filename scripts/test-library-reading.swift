@@ -56,11 +56,14 @@ struct LibraryReadingRegression {
         precondition(partial.shelfEntries.map(\.id) == [unrelated.id, collection.id])
         precondition(partial.shelfEntry(containing: first.id)?.id == collection.id)
         precondition(partial.availableChapters(in: collection) == [first])
+        precondition(partial.nextReadyChapter(after: first.id, in: collection) == nil)
         precondition(partial.resumeDescriptor(for: .collection(collection), chapterID: second.id) == first)
         precondition(partial.reservedIDs.contains(second.id) && partial.reservedIDs.contains(collection.id))
         let complete = LibraryModel(version: "0.0.2", works: [second, unrelated, first], collections: [collection])
         try complete.validateCollections(descriptors: [first.id: first, second.id: second, unrelated.id: unrelated])
         precondition(complete.availableChapters(in: collection) == [first, second])
+        precondition(complete.nextReadyChapter(after: first.id, in: collection) == second)
+        precondition(complete.nextReadyChapter(after: second.id, in: collection) == nil)
         precondition(complete.shelfEntries.filter { $0.id == collection.id }.count == 1)
         precondition(complete.resumeDescriptor(for: .collection(collection), chapterID: second.id) == second)
         let gap = LibraryModel(version: "0.0.1", works: [second], collections: [collection])
@@ -68,6 +71,10 @@ struct LibraryReadingRegression {
             try gap.validateCollections(descriptors: [second.id: second])
             preconditionFailure("Accepted noncontiguous chapter prefix")
         } catch CourseError.invalidContent {}
+        do {
+            _ = try JSONDecoder().decode(LibraryModel.self, from: Data(#"{"version":"0.0.1","works":[],"collections":null}"#.utf8))
+            preconditionFailure("Accepted explicit null collection inventory")
+        } catch is DecodingError {}
         let stateBefore = LibraryReadingState()
         let encoded = try JSONEncoder().encode(stateBefore)
         let roundTrip = try JSONDecoder().decode(LibraryReadingState.self, from: encoded)
