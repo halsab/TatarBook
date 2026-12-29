@@ -8,7 +8,36 @@ struct LibraryReadingRegression {
             list: nil, vTable: nil, hTable: nil, rule: nil, contents: nil), readingTt: reading)
     }
 
+    private static func checkAuthorGroups() {
+        let alphabet = Array("АӘБВГДЕЁЖҖЗИЙКЛМНҢОӨПРСТУҮФХҺЦЧШЩЪЫЬЭЮЯ").map(String.init)
+        func descriptor(_ id: String, _ author: String, _ level: LibraryWork.Level) -> LibraryWorkDescriptor {
+            LibraryWorkDescriptor(id: id, title: id, author: author, kind: .prose, level: level,
+                                  version: "0.0.1", path: "", sha256: "")
+        }
+        let mixed = [
+            descriptor("z-advanced", "Әлиф", .advanced),
+            descriptor("a-beginner", "Автор", .beginner),
+            descriptor("z-beginner", "Әлиф", .beginner),
+            descriptor("z-intermediate", "Әлиф", .intermediate)
+        ]
+        let groups = LibraryModel(version: "0.0.1", works: mixed).authorGroups
+        precondition(groups.map(\.id) == ["Автор", "Әлиф"])
+        precondition(groups.last?.works.map(\.id) == ["z-advanced", "z-beginner", "z-intermediate"])
+        precondition(groups.flatMap(\.works).count == mixed.count)
+        precondition(LibraryModel(version: "0.0.1", works: []).authorGroups.isEmpty)
+
+        // All Tatar-specific characters must fall in their alphabet positions,
+        // even on a device with a non-Tatar system language.
+        let reversed = alphabet.reversed().map { descriptor($0, $0, .beginner) }
+        precondition(LibraryModel(version: "0.0.1", works: reversed).authorGroups.map(\.author) == alphabet)
+        let variants = [descriptor("lower", "автор", .beginner), descriptor("upper", "Автор", .advanced)]
+        let order = LibraryModel(version: "0.0.1", works: variants).authorGroups.map(\.id)
+        precondition(order == ["Автор", "автор"])
+        precondition(LibraryModel(version: "0.0.1", works: Array(variants.reversed())).authorGroups.map(\.id) == order)
+    }
+
     static func main() async throws {
+        checkAuthorGroups()
         let p1 = paragraph("p1", "بسم الله", "Бисмилла")
         let p2 = paragraph("p2", "قارا تاقتاغه يازو", "Кара тактага язу")
         let p3 = paragraph("p3", "آول", "Авыл")
