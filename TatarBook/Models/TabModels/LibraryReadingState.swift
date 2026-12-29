@@ -526,6 +526,7 @@ struct LibraryReadingState: Codable, Equatable {
     private(set) var lastWorkID: String?
     private(set) var positions: [String: LibraryReadingPosition] = [:]
     private var progressByWork: [String: Double] = [:]
+    private var lastChapterByCollection: [String: String]?
     var preferences = LibraryReadingPreferences()
 
     func position(for work: LibraryWork) -> LibraryReadingPosition? {
@@ -537,8 +538,25 @@ struct LibraryReadingState: Codable, Equatable {
     /// The shelf never opens or decodes a work to calculate its progress.
     func progress(for workID: String) -> Double { progressByWork[workID] ?? 0 }
 
-    mutating func remember(workID: String, position: LibraryReadingPosition, progress: Double) {
+    func lastChapter(for collectionID: String) -> String? { lastChapterByCollection?[collectionID] }
+
+    func completedChapters(in collection: LibraryCollection, available: [LibraryWorkDescriptor]) -> Int {
+        let ready = Set(available.map(\.id))
+        return collection.chapters.filter { ready.contains($0.id) && progress(for: $0.id) >= 1 }.count
+    }
+
+    mutating func activate(workID: String, collectionID: String?) {
         lastWorkID = workID
+        if let collectionID {
+            var chapters = lastChapterByCollection ?? [:]
+            chapters[collectionID] = workID
+            lastChapterByCollection = chapters
+        }
+    }
+
+    mutating func remember(workID: String, position: LibraryReadingPosition, progress: Double,
+                           collectionID: String? = nil, makeCurrent: Bool = true) {
+        if makeCurrent { activate(workID: workID, collectionID: collectionID) }
         positions[workID] = position
         progressByWork[workID] = progress.isFinite ? min(1, max(0, progress)) : 0
     }
@@ -560,14 +578,24 @@ struct LibraryReadingState: Codable, Equatable {
         if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: "library.reading." + source) }
     }
 
+    static func activate(source: String, workID: String, collectionID: String,
+                         defaults: UserDefaults = .standard) {
+        let previous = load(source: source, defaults: defaults)
+        var latest = previous
+        latest.activate(workID: workID, collectionID: collectionID)
+        if latest != previous { latest.save(source: source, defaults: defaults) }
+    }
+
     /// Update one work without overwriting positions saved by another window.
     @discardableResult
     static func persist(source: String, workID: String, position: LibraryReadingPosition, progress: Double,
-                        preferences: LibraryReadingPreferences, defaults: UserDefaults = .standard) -> Bool {
+                        preferences: LibraryReadingPreferences, collectionID: String? = nil,
+                        makeCurrent: Bool = true, defaults: UserDefaults = .standard) -> Bool {
         let previous = load(source: source, defaults: defaults)
         var latest = previous
-        latest.preferences = preferences
-        latest.remember(workID: workID, position: position, progress: progress)
+        if makeCurrent { latest.preferences = preferences }
+        latest.remember(workID: workID, position: position, progress: progress,
+                        collectionID: collectionID, makeCurrent: makeCurrent)
         guard latest != previous else { return false }
         latest.save(source: source, defaults: defaults)
         return true
