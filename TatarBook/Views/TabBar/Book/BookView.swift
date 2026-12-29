@@ -174,6 +174,7 @@ struct BookOutline: View {
     private enum Source {
         case course(BookIndex)
         case library([LibraryWorkLayout.OutlineEntry])
+        case collection(LibraryCollection, Set<String>, currentChapter: String, outline: [LibraryWorkLayout.OutlineEntry])
     }
     private let source: Source
 
@@ -183,6 +184,7 @@ struct BookOutline: View {
         let chapter: Bool
         let depth: Int
         let expandable: Bool
+        var available: Bool = true
     }
 
     init(current: String?, index: BookIndex, select: @escaping (String) -> Void) {
@@ -195,6 +197,21 @@ struct BookOutline: View {
         self.current = current
         self.source = .library(libraryOutline)
         self.select = select
+    }
+
+    init(current: String?, collection: LibraryCollection, readyIDs: Set<String>, currentChapter: String,
+         chapterOutline: [LibraryWorkLayout.OutlineEntry], select: @escaping (String) -> Void) {
+        self.current = current
+        self.source = .collection(collection, readyIDs, currentChapter: currentChapter, outline: chapterOutline)
+        self.select = select
+    }
+
+    private func flattenLibrary(_ entries: [LibraryWorkLayout.OutlineEntry], depth: Int) -> [Row] {
+        entries.flatMap { entry in
+            let row = Row(id: entry.id, title: entry.title, chapter: true,
+                          depth: depth, expandable: !entry.children.isEmpty)
+            return [row] + (expanded.contains(entry.id) ? flattenLibrary(entry.children, depth: depth + 1) : [])
+        }
     }
 
     private var rows: [Row] {
@@ -220,17 +237,14 @@ struct BookOutline: View {
             }
             return flatten(index.roots)
         case let .library(entries):
-            // Actual source sections only, already in authored order.
-            func flatten(_ entries: [LibraryWorkLayout.OutlineEntry], depth: Int) -> [Row] {
-                var result: [Row] = []
-                for entry in entries {
-                    result.append(Row(id: entry.id, title: entry.title, chapter: true,
-                                      depth: depth, expandable: !entry.children.isEmpty))
-                    if expanded.contains(entry.id) { result += flatten(entry.children, depth: depth + 1) }
-                }
-                return result
+            return flattenLibrary(entries, depth: 0)
+        case let .collection(collection, readyIDs, currentChapter, outline):
+            return collection.chapters.flatMap { chapter in
+                let children = chapter.id == currentChapter ? outline : []
+                let row = Row(id: chapter.id, title: chapter.title, chapter: true, depth: 0,
+                              expandable: !children.isEmpty, available: readyIDs.contains(chapter.id))
+                return [row] + (expanded.contains(chapter.id) ? flattenLibrary(children, depth: 1) : [])
             }
-            return flatten(entries, depth: 0)
         }
     }
 
@@ -238,55 +252,74 @@ struct BookOutline: View {
         switch source {
         case let .course(index): return index.parents[id] ?? []
         case let .library(entries):
-            func find(_ entries: [LibraryWorkLayout.OutlineEntry], path: [String]) -> [String]? {
-                for entry in entries {
-                    if entry.id == id { return path }
-                    if let result = find(entry.children, path: path + [entry.id]) { return result }
-                }
-                return nil
-            }
-            return find(entries, path: []) ?? []
+            return libraryAncestors(of: id, in: entries)
+        case let .collection(_, _, currentChapter, outline):
+            return outline.isEmpty || id == currentChapter ? [] : [currentChapter] + libraryAncestors(of: id, in: outline)
         }
+    }
+
+    private func libraryAncestors(of id: String, in entries: [LibraryWorkLayout.OutlineEntry]) -> [String] {
+        func find(_ entries: [LibraryWorkLayout.OutlineEntry], path: [String]) -> [String]? {
+            for entry in entries {
+                if entry.id == id { return path }
+                if let result = find(entry.children, path: path + [entry.id]) { return result }
+            }
+            return nil
+        }
+        return find(entries, path: []) ?? []
     }
 
     var body: some View {
         NavigationStack {
             ScrollViewReader { proxy in
-                List(rows) { item in
-                    let open = expanded.contains(item.id)
-                    HStack {
-                        Button {
-                            select(item.id)
-                        } label: {
-                            Text(.init(item.title))
-                                .font(.system(item.chapter ? .body : .callout, design: .serif))
-                                .fontWeight(current == item.id ? .semibold : .regular)
-                                .foregroundStyle(current == item.id ? AnyShapeStyle(.tint) :
-                                    AnyShapeStyle(item.chapter ? Color.primary : Color.secondary))
-                                .multilineTextAlignment(.leading)
-                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-
-                        if item.expandable {
+                List {
+                    if case let .collection(collection, readyIDs, _, _) = source {
+                        Text("\(readyIDs.count)/\(collection.chapters.count) бүлек әзер")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(rows) { item in
+                        let open = expanded.contains(item.id)
+                        HStack {
                             Button {
-                                withAnimation(AppMotion.disclosure) {
-                                    if open { expanded.remove(item.id) } else { expanded.insert(item.id) }
-                                }
+                                if item.available { select(item.id) }
                             } label: {
-                                Image(systemName: "chevron.forward")
-                                    .rotationEffect(.degrees(open ? (layoutDirection == .rightToLeft ? -90 : 90) : 0))
-                                    .font(.body.weight(.semibold))
-                                    .foregroundStyle(.tint)
-                                    .frame(width: 44, height: 44)
+                                Text(.init(item.title))
+                                    .font(.system(item.chapter ? .body : .callout, design: .serif))
+                                    .fontWeight(current == item.id ? .semibold : .regular)
+                                    .foregroundStyle(current == item.id ? AnyShapeStyle(.tint) :
+                                        AnyShapeStyle(item.chapter ? Color.primary : Color.secondary))
+                                    .multilineTextAlignment(.leading)
+                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                     .contentShape(Rectangle())
                             }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel((open ? "Ябарга: " : "Ачарга: ") + item.title)
+                            .buttonStyle(.plain)
+                            .disabled(!item.available)
+                            if !item.available {
+                                Text("Әзер түгел")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+
+                            if item.expandable {
+                                Button {
+                                    withAnimation(AppMotion.disclosure) {
+                                        if open { expanded.remove(item.id) } else { expanded.insert(item.id) }
+                                    }
+                                } label: {
+                                    Image(systemName: "chevron.forward")
+                                        .rotationEffect(.degrees(open ? (layoutDirection == .rightToLeft ? -90 : 90) : 0))
+                                        .font(.body.weight(.semibold))
+                                        .foregroundStyle(.tint)
+                                        .frame(width: 44, height: 44)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel((open ? "Ябарга: " : "Ачарга: ") + item.title)
+                            }
                         }
+                        .padding(.leading, CGFloat(item.depth) * 12)
                     }
-                    .padding(.leading, CGFloat(item.depth) * 12)
                 }
                 .listStyle(.plain)
                 .task {

@@ -68,6 +68,7 @@ struct Course: Sendable {
     let wordsByID: [String: Word]
     private let libraryDescriptors: [String: LibraryWorkDescriptor]
     private let reservedIDs: Set<String> // core only: catalogue IDs are checked separately
+    private let libraryReservedIDs: Set<String>
     private let coreFacts: CoreFacts?
 
     var inlineWords: InlineWordIndex { coreFacts?.inlineWords ?? InlineWordIndex(book.links) }
@@ -105,6 +106,7 @@ struct Course: Sendable {
         self.library = library
         wordsByID = words
         libraryDescriptors = descriptors
+        libraryReservedIDs = library?.reservedIDs ?? []
         self.reservedIDs = reservedIDs
         self.coreFacts = coreFacts
     }
@@ -151,7 +153,7 @@ struct Course: Sendable {
                                     inlineWords: reuseBook ? prior?.inlineWords : nil)
         }
         let descriptors = try (reuseLibrary ? old?.libraryDescriptors : nil) ?? prepareLibrary(library)
-        try ensureDisjoint(library: descriptors, core: facts.ids)
+        try ensureDisjoint(library: library?.reservedIDs ?? [], core: facts.ids)
         return Course(manifest: manifest, book: book, tests: tests, dictionary: dictionary, library: library,
                       words: facts.words, descriptors: descriptors, reservedIDs: facts.ids, coreFacts: facts)
     }
@@ -169,7 +171,7 @@ struct Course: Sendable {
     func resolveLibraryWork(_ payload: LibraryWorkPayload, descriptor: LibraryWorkDescriptor) throws -> LibraryWork {
         guard containsLibraryDescriptor(descriptor) else { throw CourseError.invalidContent }
         return try payload.resolve(descriptor: descriptor,
-                                   isReserved: { reservedIDs.contains($0) || libraryDescriptors[$0] != nil },
+                                   isReserved: { reservedIDs.contains($0) || libraryReservedIDs.contains($0) },
                                    words: wordsByID)
     }
 
@@ -351,11 +353,12 @@ struct Course: Sendable {
             try descriptor.validate()
             guard descriptors.updateValue(descriptor, forKey: descriptor.id) == nil else { throw CourseError.invalidContent }
         }
+        try library.validateCollections(descriptors: descriptors)
         return descriptors
     }
 
-    private static func ensureDisjoint(library: [String: LibraryWorkDescriptor], core: Set<String>) throws {
-        guard library.keys.allSatisfy({ !core.contains($0) }) else { throw CourseError.invalidContent }
+    private static func ensureDisjoint(library: Set<String>, core: Set<String>) throws {
+        guard library.isDisjoint(with: core) else { throw CourseError.invalidContent }
     }
 
     private struct AnchorKey: Hashable {
@@ -429,7 +432,8 @@ struct Course: Sendable {
         try Self.validateVersions(manifest, book: book, tests: tests, dictionary: dictionary, library: library)
         let facts = try Self.prepareCore(book: book, tests: tests, dictionary: dictionary,
                                          bookFacts: nil, testFacts: nil, words: nil, inlineWords: nil)
-        try Self.ensureDisjoint(library: Self.prepareLibrary(library), core: facts.ids)
+        _ = try Self.prepareLibrary(library)
+        try Self.ensureDisjoint(library: library?.reservedIDs ?? [], core: facts.ids)
     }
 
     /// Stable optional relationships, independent of the order or title of a chapter.

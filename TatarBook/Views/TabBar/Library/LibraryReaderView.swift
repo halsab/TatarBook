@@ -14,6 +14,7 @@ private struct LibraryParagraphFrames: PreferenceKey {
 private final class LibraryReaderTracking {
     let layout: LibraryWorkLayout
     private(set) var pages: LibraryPageCount?
+    private(set) var atEnd = false
     @ObservationIgnored private(set) var visibleHeight: Double = 0
     @ObservationIgnored private(set) var position: LibraryReadingPosition?
     @ObservationIgnored private(set) var extents: [String: LibraryParagraphExtent] = [:]
@@ -35,6 +36,7 @@ private final class LibraryReaderTracking {
         position = layout.restored(address)
         pending = position
         pages = nil
+        atEnd = false
         requestedY = nil
         extents = [:]
         measuredRows = nil
@@ -65,6 +67,7 @@ private final class LibraryReaderTracking {
               let lastRowID = layout.rowIDs.last,
               let address = viewport.address(in: measuredRows, lastRowID: lastRowID) else { return }
         position = address
+        if atEnd != address.atEnd { atEnd = address.atEnd }
     }
 
     func reconcileMeasuredPosition(revision: Int) {
@@ -96,6 +99,8 @@ struct LibraryReaderView: View {
     @Environment(AppManager.self) private var app
     @Environment(\.scenePhase) private var phase
     let destination: LibraryReaderDestination
+    let onChapterSelection: ((String) -> Void)?
+    let isCurrentChapter: (String) -> Bool
     @State private var preferences: LibraryReadingPreferences
     @State private var tracking: LibraryReaderTracking
     @State private var scroll = ScrollPosition(idType: String.self)
@@ -134,8 +139,11 @@ struct LibraryReaderView: View {
         }
     }
 
-    init(destination: LibraryReaderDestination) {
+    init(destination: LibraryReaderDestination, onChapterSelection: ((String) -> Void)? = nil,
+         isCurrentChapter: @escaping (String) -> Bool = { _ in true }) {
         self.destination = destination
+        self.onChapterSelection = onChapterSelection
+        self.isCurrentChapter = isCurrentChapter
         _preferences = State(initialValue: destination.state.preferences)
         _tracking = State(initialValue: LibraryReaderTracking(layout: destination.prepared.layout,
             saved: destination.state.position(for: destination.work.id)))
@@ -173,22 +181,28 @@ struct LibraryReaderView: View {
                 .toolbarVisibility(controlsVisible ? .visible : .hidden, for: .navigationBar, .bottomBar)
                 .toolbar {
                     LibraryReaderToolbar(script: preferences.script, pages: tracking.pages,
-                                         hasOutline: !tracking.layout.outline.isEmpty,
+                                         hasOutline: destination.collection != nil || !tracking.layout.outline.isEmpty,
                                          onClose: { persist(immediately: true) },
                                          onScript: switchScript,
                                          onOutline: { activeSheet = .outline },
                                          onSettings: { activeSheet = .settings })
+                    // Native toolbar action only at the measured chapter end.
+                    // It does not participate in text layout or page counting.
+                    if tracking.atEnd, let next = nextReadyChapter {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button("Киләсе бүлек") {
+                                persist(immediately: true)
+                                onChapterSelection?(next.id)
+                            }
+                        }
+                    }
                 }
                 .sheet(item: $activeSheet, onDismiss: jumpToSection) { sheet in
                     switch sheet {
                     case .outline:
-                        BookOutline(current: tracking.position.flatMap { tracking.layout.sectionID(for: $0.paragraphID) },
-                                    libraryOutline: tracking.layout.outline) { section in
-                            pendingSection = section
-                            activeSheet = nil
-                        }
-                        .presentationDetents([.medium, .large])
-                        .presentationDragIndicator(.visible)
+                        readerOutline
+                            .presentationDetents([.medium, .large])
+                            .presentationDragIndicator(.visible)
                     case .settings:
                         LibraryFontSizeSheet(arabicSize: fontSizeBinding(for: .arabic),
                                              cyrillicSize: fontSizeBinding(for: .cyrillic))
@@ -200,8 +214,35 @@ struct LibraryReaderView: View {
                 }
             }
         }
+        .onAppear {
+            if let collectionID = destination.collection?.id, isCurrentChapter(destination.work.id) {
+                LibraryReadingState.activate(source: destination.source, workID: destination.work.id, collectionID: collectionID)
+            }
+        }
         .onChange(of: phase) { _, value in if value != .active { persist(immediately: true) } }
         .onDisappear { pendingPageTap?.cancel(); persist(immediately: true) }
+    }
+
+    private var nextReadyChapter: LibraryWorkDescriptor? {
+        guard let collection = destination.collection else { return nil }
+        return destination.course.library?.nextReadyChapter(after: destination.work.id, in: collection)
+    }
+
+    @ViewBuilder private var readerOutline: some View {
+        let currentSection = tracking.position.flatMap { tracking.layout.sectionID(for: $0.paragraphID) }
+        if let collection = destination.collection, let library = destination.course.library {
+            BookOutline(current: currentSection ?? destination.work.id, collection: collection,
+                        readyIDs: Set(library.availableChapters(in: collection).map(\.id)),
+                        currentChapter: destination.work.id, chapterOutline: tracking.layout.outline) { id in
+                pendingSection = id
+                activeSheet = nil
+            }
+        } else {
+            BookOutline(current: currentSection, libraryOutline: tracking.layout.outline) { section in
+                pendingSection = section
+                activeSheet = nil
+            }
+        }
     }
 
     private func captureClearance(_ value: LibraryReadingClearance, for size: CGSize) {
@@ -408,6 +449,18 @@ struct LibraryReaderView: View {
     private func jumpToSection() {
         guard let id = pendingSection else { return }
         pendingSection = nil
+        if let collection = destination.collection, collection.chapters.contains(where: { $0.id == id }) {
+            if id != destination.work.id {
+                persist(immediately: true)
+                onChapterSelection?(id)
+            } else if let start = tracking.layout.restored(nil) {
+                onChapterSelection?(id)
+                tracking.beginRestore(start)
+                revision += 1
+                persist()
+            }
+            return
+        }
         guard let position = tracking.layout.position(in: id) else { return }
         tracking.beginRestore(position)
         revision += 1
@@ -457,7 +510,8 @@ struct LibraryReaderView: View {
     private func write(_ snapshot: PersistenceSnapshot) {
         guard snapshot != lastPersisted else { return }
         LibraryReadingState.persist(source: destination.source, workID: destination.work.id,
-            position: snapshot.position, progress: snapshot.progress, preferences: snapshot.preferences)
+            position: snapshot.position, progress: snapshot.progress, preferences: snapshot.preferences,
+            collectionID: destination.collection?.id, makeCurrent: isCurrentChapter(destination.work.id))
         lastPersisted = snapshot
     }
 }

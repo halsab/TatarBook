@@ -22,8 +22,8 @@ struct LibraryReadingRegression {
         ]
         let groups = LibraryModel(version: "0.0.1", works: mixed).authorGroups
         precondition(groups.map(\.id) == ["Автор", "Әлиф"])
-        precondition(groups.last?.works.map(\.id) == ["z-advanced", "z-beginner", "z-intermediate"])
-        precondition(groups.flatMap(\.works).count == mixed.count)
+        precondition(groups.last?.entries.map(\.id) == ["z-advanced", "z-beginner", "z-intermediate"])
+        precondition(groups.flatMap(\.entries).count == mixed.count)
         precondition(LibraryModel(version: "0.0.1", works: []).authorGroups.isEmpty)
 
         // All Tatar-specific characters must fall in their alphabet positions,
@@ -37,7 +37,66 @@ struct LibraryReadingRegression {
         print("PASS: author grouping, full Tatar alphabet, deterministic ties and retained catalogue order")
     }
 
+    private static func checkCollections() throws {
+        let hash = String(repeating: "a", count: 64)
+        func work(_ id: String, _ title: String) -> LibraryWorkDescriptor {
+            LibraryWorkDescriptor(id: id, title: title, author: "Автор", kind: .prose, level: .beginner,
+                                  version: "0.0.1", path: "library/works/\(id)/\(hash).json", sha256: hash)
+        }
+        let first = work("chapter-a", "Беренче")
+        let second = work("chapter-b", "Икенче")
+        let unrelated = work("ordinary", "Башка")
+        let collection = LibraryCollection(id: "book-a", title: "Китап", author: "Автор", kind: .prose,
+            level: .beginner, source: "1913, pp. 1–9", chapters: [
+                .init(id: first.id, title: first.title, source: "pp. 1–4"),
+                .init(id: second.id, title: second.title, source: "pp. 5–9")
+            ])
+        let partial = LibraryModel(version: "0.0.1", works: [unrelated, first], collections: [collection])
+        try partial.validateCollections(descriptors: [first.id: first, unrelated.id: unrelated])
+        precondition(partial.shelfEntries.map(\.id) == [unrelated.id, collection.id])
+        precondition(partial.shelfEntry(containing: first.id)?.id == collection.id)
+        precondition(partial.availableChapters(in: collection) == [first])
+        precondition(partial.nextReadyChapter(after: first.id, in: collection) == nil)
+        precondition(partial.resumeDescriptor(for: .collection(collection), chapterID: second.id) == first)
+        precondition(partial.reservedIDs.contains(second.id) && partial.reservedIDs.contains(collection.id))
+        let complete = LibraryModel(version: "0.0.2", works: [second, unrelated, first], collections: [collection])
+        try complete.validateCollections(descriptors: [first.id: first, second.id: second, unrelated.id: unrelated])
+        precondition(complete.availableChapters(in: collection) == [first, second])
+        precondition(complete.nextReadyChapter(after: first.id, in: collection) == second)
+        precondition(complete.nextReadyChapter(after: second.id, in: collection) == nil)
+        precondition(complete.shelfEntries.filter { $0.id == collection.id }.count == 1)
+        precondition(complete.resumeDescriptor(for: .collection(collection), chapterID: second.id) == second)
+        let gap = LibraryModel(version: "0.0.1", works: [second], collections: [collection])
+        do {
+            try gap.validateCollections(descriptors: [second.id: second])
+            preconditionFailure("Accepted noncontiguous chapter prefix")
+        } catch CourseError.invalidContent {}
+        do {
+            _ = try JSONDecoder().decode(LibraryModel.self, from: Data(#"{"version":"0.0.1","works":[],"collections":null}"#.utf8))
+            preconditionFailure("Accepted explicit null collection inventory")
+        } catch is DecodingError {}
+        let stateBefore = LibraryReadingState()
+        let encoded = try JSONEncoder().encode(stateBefore)
+        let roundTrip = try JSONDecoder().decode(LibraryReadingState.self, from: encoded)
+        precondition(roundTrip == stateBefore)
+        var state = stateBefore
+        state.remember(workID: first.id, position: .init(paragraphID: "p-a", atEnd: true), progress: 1, collectionID: collection.id)
+        state.activate(workID: second.id, collectionID: collection.id)
+        state.remember(workID: first.id, position: .init(paragraphID: "p-a-new"), progress: 1,
+                       collectionID: collection.id, makeCurrent: false)
+        precondition(state.lastWorkID == second.id && state.lastChapter(for: collection.id) == second.id)
+        precondition(state.position(for: first.id)?.paragraphID == "p-a-new")
+        precondition(state.completedChapters(in: collection, available: partial.availableChapters(in: collection)) == 1)
+        state.remember(workID: second.id, position: .init(paragraphID: "p-b", atEnd: true), progress: 1, collectionID: collection.id)
+        precondition(state.completedChapters(in: collection, available: complete.availableChapters(in: collection)) == 2)
+        precondition(state.completedChapters(in: collection, available: partial.availableChapters(in: collection)) == 1)
+        let decoded = try JSONDecoder().decode(LibraryReadingState.self, from: JSONEncoder().encode(state))
+        precondition(decoded == state)
+        print("PASS: progressive collections, one cover, exact chapter selection, independent resume and incomplete coverage")
+    }
+
     static func main() async throws {
+        try checkCollections()
         checkAuthorGroups()
         let p1 = paragraph("p1", "بسم الله", "Бисмилла")
         let p2 = paragraph("p2", "قارا تاقتاغه يازو", "Кара тактага язу")
@@ -372,9 +431,9 @@ struct LibraryReadingRegression {
                 precondition(library.version == descriptor.version)
                 let groups = library.authorGroups
                 precondition(Set(groups.map(\.author)) == Set(library.works.map(\.author)))
-                precondition(groups.flatMap(\.works).count == library.works.count)
+                precondition(groups.flatMap(\.entries).count == library.shelfEntries.count)
                 for group in groups {
-                    precondition(group.works == library.works.filter { $0.author == group.author })
+                    precondition(group.entries == library.shelfEntries.filter { $0.author == group.author })
                 }
                 print("PASS: actual catalogue contains \(groups.count) author groups")
                 var ids = Set<String>()

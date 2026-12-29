@@ -5,24 +5,148 @@ import Foundation
 struct LibraryModel: Serializable {
     let version: String
     let works: [LibraryWorkDescriptor]
+    let collections: [LibraryCollection]?
+
+    init(version: String, works: [LibraryWorkDescriptor], collections: [LibraryCollection]? = nil) {
+        self.version = version
+        self.works = works
+        self.collections = collections
+    }
+
+    private enum CodingKeys: String, CodingKey { case version, works, collections }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(version: try values.decode(String.self, forKey: .version),
+                  works: try values.decode([LibraryWorkDescriptor].self, forKey: .works),
+                  collections: try values.decodePresent([LibraryCollection].self, forKey: .collections))
+    }
 
     struct AuthorGroup: Identifiable {
         let author: String
-        let works: [LibraryWorkDescriptor]
-
+        let entries: [LibraryShelfEntry]
         var id: String { author }
     }
 
-    /// Keep the catalogue's authored order within each author, independent of
-    /// reading difficulty. The shelf alphabet does not depend on device locale.
+    var reservedIDs: Set<String> {
+        Set(works.map(\.id) + (collections ?? []).flatMap { [$0.id] + $0.chapters.map(\.id) })
+    }
+
+    func collection(containing chapterID: String) -> LibraryCollection? {
+        collections?.first { $0.chapters.contains { $0.id == chapterID } }
+    }
+
+    func availableChapters(in collection: LibraryCollection) -> [LibraryWorkDescriptor] {
+        let byID = Dictionary(works.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return collection.chapters.compactMap { byID[$0.id] }
+    }
+
+    func nextReadyChapter(after chapterID: String, in collection: LibraryCollection) -> LibraryWorkDescriptor? {
+        guard let index = collection.chapters.firstIndex(where: { $0.id == chapterID }),
+              collection.chapters.indices.contains(index + 1) else { return nil }
+        let nextID = collection.chapters[index + 1].id
+        return works.first { $0.id == nextID }
+    }
+
+    /// The cover replaces its first ready chapter in source order. No fake
+    /// book payload or eager chapter request is created.
+    var shelfEntries: [LibraryShelfEntry] {
+        var parents: [String: LibraryCollection] = [:]
+        for collection in collections ?? [] {
+            for chapter in collection.chapters { parents[chapter.id] = collection }
+        }
+        var shown = Set<String>()
+        return works.compactMap { work in
+            guard let collection = parents[work.id] else { return .work(work) }
+            return shown.insert(collection.id).inserted ? .collection(collection) : nil
+        }
+    }
+
+    func shelfEntry(containing workID: String) -> LibraryShelfEntry? {
+        if let collection = collection(containing: workID) { return .collection(collection) }
+        return works.first { $0.id == workID }.map(LibraryShelfEntry.work)
+    }
+
+    func resumeDescriptor(for entry: LibraryShelfEntry, chapterID: String?) -> LibraryWorkDescriptor? {
+        switch entry {
+        case let .work(work): return works.first { $0 == work }
+        case let .collection(collection):
+            let ready = availableChapters(in: collection)
+            return ready.first { $0.id == chapterID } ?? ready.first
+        }
+    }
+
     var authorGroups: [AuthorGroup] {
         let locale = Locale(identifier: "tt")
-        return Dictionary(grouping: works, by: \.author)
-            .map { AuthorGroup(author: $0.key, works: $0.value) }
+        return Dictionary(grouping: shelfEntries, by: \.author)
+            .map { AuthorGroup(author: $0.key, entries: $0.value) }
             .sorted { lhs, rhs in
                 let order = lhs.author.compare(rhs.author, options: .caseInsensitive, locale: locale)
                 return order == .orderedSame ? lhs.author < rhs.author : order == .orderedAscending
             }
+    }
+
+    private static let placeholderSource = try? NSRegularExpression(
+        pattern: #"^(?:(?:todo|tbd|draft|placeholder|unknown|укажите|нет источника|неизвестно)(?:\s|$)|(?:source|источник)$)"#,
+        options: .caseInsensitive)
+
+    private static func validSource(_ value: String) -> Bool {
+        Course.visible(value) && placeholderSource?.firstMatch(in: value, range: NSRange(value.startIndex..<value.endIndex, in: value)) == nil
+    }
+
+    func validateCollections(descriptors: [String: LibraryWorkDescriptor]) throws {
+        var collectionIDs = Set<String>()
+        var chapterIDs = Set<String>()
+        for collection in collections ?? [] {
+            guard Course.validID(collection.id), Course.visible(collection.title), Course.visible(collection.author),
+                  Self.validSource(collection.source), descriptors[collection.id] == nil,
+                  collectionIDs.insert(collection.id).inserted, !collection.chapters.isEmpty else { throw CourseError.invalidContent }
+            var ready = 0
+            var unavailable = false
+            for chapter in collection.chapters {
+                guard Course.validID(chapter.id), Course.visible(chapter.title), Self.validSource(chapter.source),
+                      chapterIDs.insert(chapter.id).inserted else { throw CourseError.invalidContent }
+                if let descriptor = descriptors[chapter.id] {
+                    guard !unavailable, descriptor.title == chapter.title,
+                          descriptor.author == collection.author, descriptor.kind == collection.kind,
+                          descriptor.level == collection.level else { throw CourseError.invalidContent }
+                    ready += 1
+                } else { unavailable = true }
+            }
+            guard ready > 0 else { throw CourseError.invalidContent }
+        }
+        guard collectionIDs.isDisjoint(with: chapterIDs) else { throw CourseError.invalidContent }
+    }
+}
+
+struct LibraryCollection: Serializable, Identifiable {
+    struct Chapter: Serializable, Identifiable {
+        let id: String
+        let title: String
+        let source: String
+    }
+
+    let id: String
+    let title: String
+    let author: String
+    let kind: LibraryWork.Kind
+    let level: LibraryWork.Level
+    let source: String
+    let chapters: [Chapter]
+}
+
+enum LibraryShelfEntry: Identifiable, Hashable, Sendable {
+    case work(LibraryWorkDescriptor)
+    case collection(LibraryCollection)
+
+    var id: String {
+        switch self { case let .work(work): work.id; case let .collection(collection): collection.id }
+    }
+    var title: String {
+        switch self { case let .work(work): work.title; case let .collection(collection): collection.title }
+    }
+    var author: String {
+        switch self { case let .work(work): work.author; case let .collection(collection): collection.author }
     }
 }
 

@@ -398,7 +398,7 @@ struct LoaderRegression {
             let newDescriptor = LibraryWorkDescriptor(id: descriptor.id, title: descriptor.title, author: descriptor.author,
                 kind: descriptor.kind, level: descriptor.level, version: revised.version,
                 path: "library/works/\(descriptor.id)/\(revisedHash).json", sha256: revisedHash)
-            let nextLibrary = LibraryModel(version: next(library.version), works: library.works.map { $0.id == descriptor.id ? newDescriptor : $0 })
+            let nextLibrary = LibraryModel(version: next(library.version), works: library.works.map { $0.id == descriptor.id ? newDescriptor : $0 }, collections: library.collections)
             let nextBytes = try JSONEncoder().encode(nextLibrary)
             let nextVersion = next(manifest.version)
             let nextHash = CourseArchive.checksum(nextBytes)

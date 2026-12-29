@@ -89,7 +89,8 @@ struct CourseContractRegression {
                 "sections": work["sections"] ?? NSNull(), "links": authored["links"] ?? NSNull()]
             bodies.append(try JSONSerialization.data(withJSONObject: body))
         }
-        let catalogue: [String: Any] = ["version": authored["version"] ?? NSNull(), "works": descriptors]
+        var catalogue: [String: Any] = ["version": authored["version"] ?? NSNull(), "works": descriptors]
+        if let collections = authored["collections"] { catalogue["collections"] = collections }
         return (try JSONSerialization.data(withJSONObject: catalogue), bodies)
     }
 
