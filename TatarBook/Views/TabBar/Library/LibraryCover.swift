@@ -13,7 +13,7 @@ private enum LibraryCoverPalette {
 }
 
 struct LibraryCover: View {
-    let work: LibraryWorkDescriptor
+    let work: LibraryShelfEntry
     var progress: Double? = nil
 
     var body: some View {
