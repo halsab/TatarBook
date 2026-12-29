@@ -117,7 +117,7 @@ import Foundation
         check(requested == 4, "unvalidated raw snapshot authorized reuse")
 
         if let library = migrated.library {
-            let revision = LibraryModel(version: next(library.version), works: library.works)
+            let revision = LibraryModel(version: next(library.version), works: library.works, collections: library.collections)
             let catalogueOnly = try replacing(immutable, type: .library, model: revision, version: revision.version)
             requested = 0
             _ = try Course.checked(manifest: catalogueOnly.manifest, reusing: migrated,
@@ -151,7 +151,7 @@ import Foundation
             let colliding = LibraryWorkDescriptor(id: duplicate, title: item.title, author: item.author,
                 kind: item.kind, level: item.level, version: item.version,
                 path: "library/works/\(duplicate)/\(item.sha256).json", sha256: item.sha256)
-            let badCatalogue = LibraryModel(version: next(revision.version), works: revision.works + [colliding])
+            let badCatalogue = LibraryModel(version: next(revision.version), works: revision.works + [colliding], collections: revision.collections)
             let invalid = try replacing(catalogueOnly, type: .library, model: badCatalogue, version: badCatalogue.version)
             do { _ = try store.install(invalid.verified(), reusing: updated); preconditionFailure("catalogue collision accepted") }
             catch CourseError.invalidContent {}
